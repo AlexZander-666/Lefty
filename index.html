@@ -43,12 +43,12 @@
         </div>
         <div class="command">
           <span aria-hidden="true">$</span>
-          <code id="command" tabindex="0">gh release download v1.1 -R AlexZander-666/Lefty -p "*-win-x64.zip"</code>
+          <code id="command" tabindex="0">gh release download -R AlexZander-666/Lefty -p "*-win-x64.zip"</code>
           <button type="button" id="copy"><svg><use href="#copy-icon"/></svg><span aria-live="polite">复制</span></button>
         </div>
       </div>
       <div class="access">
-        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/tag/v1.1" target="_blank" rel="noopener noreferrer"><span>v1.1</span><svg class="external"><use href="#external"/></svg></a>
+        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer"><span data-en="Latest">最新版</span><svg class="external"><use href="#external"/></svg></a>
         <span data-en="Open the link to download without signing in">点击左侧链接即可免登录下载</span>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
@@ -61,7 +61,7 @@
     <section id="features" class="inner" hidden>
       <h1 id="features-title" tabindex="-1" data-en="Features">功能介绍</h1>
       <div class="editions">
-        <a href="#features" data-en="v1.1 · Release">v1.1 下载版</a>
+        <a href="#features" data-en="v1.1 · Guide">v1.1 使用说明</a>
         <a href="#preview" data-en="v1.3 · Preview">v1.3 新功能预览</a>
       </div>
       <div id="guide">
@@ -83,7 +83,7 @@
         </details>
       </div>
       <div id="preview" hidden>
-        <p class="notice" data-en="v1.3 is in development. The current download is v1.1.">v1.3 仍在开发中，首页提供 v1.1 下载。</p>
+        <p class="notice" data-en="Features shown here may differ from the latest release.">预览功能以正式发布版本为准。</p>
         <details>
           <summary><span data-en="Save and copy in one step">保存时同时复制</span></summary>
           <p data-en="Lefty opens in the workspace. Saving now replaces the clipboard and keeps up to 50 notes until you quit.">启动后进入工作台，随时可以切换到快写。保存时会覆盖剪贴板，最近记录最多保留 50 条，退出即清空。</p>
@@ -145,14 +145,14 @@
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <h2 id="help-title" data-en="Download guide">下载指南</h2>
-    <div class="downloads">
-      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-win-x64.zip"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small>v1.1</small></a>
-      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-win-x64-lite.zip"><span data-en="Windows 11 x64 · Lite">Windows 11 x64 · 轻量版</span><small>v1.1</small></a>
-      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-macos-universal.zip"><span data-en="macOS 13+ · Universal">macOS 13+ · 通用版</span><small>v1.1</small></a>
-      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.0/Luobi-v1.0-win-x64.zip"><span data-en="Windows x64 · Legacy">Windows x64 · 旧版</span><small>v1.0</small></a>
-      <a href="https://github.com/AlexZander-666/Lefty/archive/refs/heads/main.zip"><span data-en="Source code · ZIP">源码 · ZIP</span><small>main</small></a>
+    <div class="downloads" aria-live="polite">
+      <a id="release-link" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest release on GitHub">在 GitHub 查看最新版</a>
+      <a hidden data-package="win-x64"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small></small></a>
+      <a hidden data-package="win-x64-lite"><span data-en="Windows 11 x64 · Lite">Windows 11 x64 · 轻量版</span><small></small></a>
+      <a hidden data-package="macos-universal"><span data-en="macOS 13+ · Universal">macOS 13+ · 通用版</span><small></small></a>
+      <a hidden data-package="source"><span data-en="Source code · ZIP">源码 · ZIP</span><small></small></a>
     </div>
-    <small data-en="Lite requires .NET 8 Desktop Runtime x64.">轻量版需 .NET 8 桌面运行时 x64。</small>
+    <small hidden id="lite-note" data-en="Lite requires .NET 8 Desktop Runtime x64.">轻量版需 .NET 8 桌面运行时 x64。</small>
   </dialog>
 </body>
 </html>
