@@ -1,0 +1,50 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Windows;
+
+namespace Luobi;
+
+internal static class Program
+{
+    private const string InstanceName = @"Local\Luobi.1.";
+    internal static bool Testing { get; private set; }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args is ["--test-receiver"]) { Checks.ReceiveFixture(); return 0; }
+        if (args is ["--test-wpf"]) { Checks.WpfFixture(); return 0; }
+        bool probe = args is ["--test-relaunch"];
+        Testing = probe || Array.IndexOf(args, "--self-test") >= 0;
+        if (Testing)
+        {
+            Native.AttachConsole(uint.MaxValue);
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+        }
+        using var single = new Mutex(false, InstanceName + (Testing ? "Tests" : "Desktop"), out var first);
+        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + (Testing ? "Check" : "Show"));
+        if (!first)
+        {
+            if (!Testing || probe) { wake.Set(); return 0; }
+            return 2;
+        }
+        if (probe) return 3;
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var panel = new Desk();
+        app.MainWindow = panel;
+        var signal = ThreadPool.RegisterWaitForSingleObject(wake, (_,_) =>
+            app.Dispatcher.BeginInvoke(new Action(panel.Reveal)), null, -1, false);
+        if (Testing)
+        {
+            app.Startup += async (_, _) =>
+            {
+                try { await Checks.Run(panel, args); app.Shutdown(0); }
+                catch (Exception ex) { Console.WriteLine("FAIL " + ex); app.Shutdown(1); }
+            };
+        }
+        try { if (!Testing) panel.Show(); return app.Run(); }
+        finally { signal.Unregister(null); panel.CleanUp(); }
+    }
+}
