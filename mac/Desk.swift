@@ -9,17 +9,23 @@ final class DraftPanel: NSPanel {
         if desk.mode == .draft { desk.hide() } else { desk.present(.draft) }
     }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, let desk = desk {
-            switch event.charactersIgnoringModifiers {
-            case "e": desk.present(.correction)
-            case "1": desk.present(.input)
-            case ",": desk.customize()
-            case "w": desk.hide()
-            default: return super.performKeyEquivalent(with: event)
-            }
-            return true
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .control,
+           attachedSheet == nil, let desk, !desk.editor.hasMarkedText(),
+           (firstResponder as? NSTextView)?.hasMarkedText() != true,
+           desk.mode != .input || !desk.input.hasPendingInput,
+           let action = LocalShortcut.allCases.first(where: {
+               desk.shortcuts.local($0)?.matches(event.keyCode, event.modifierFlags) == true
+           }) {
+            if !event.isARepeat { desk.runShortcut(action) }
+            return
         }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "w", let desk { desk.hide(); return true }
         return super.performKeyEquivalent(with: event)
     }
 }
@@ -84,7 +90,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     private var notice: DispatchWorkItem?
     var appearanceChanged: ((Appearance) -> Void)?
     var openTutorial: (() -> Void)?
-    var shortcuts = Shortcuts() { didSet { configureScan() } }
+    var shortcuts = Shortcuts() { didSet { configureTools() } }
     private var located = false
     private(set) var revision = 0
     let simulatedTyping = SimulatedTyping()
@@ -167,9 +173,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         editor.insertionPointColor = style.ink
         icon(more, "ellipsis", style.l("更多工具与外观", "More Tools & Appearance"), #selector(showMenu))
         icon(fold, "minus", style.l("收起  Esc", "Hide  Esc"), #selector(hide))
-        icon(inputButton, "keyboard", style.l("输入方式", "Input Tools") + "  ⌘1", #selector(typeText))
-        configureScan()
-        icon(editButton, "pencil", style.l("回改", "Revise") + "  ⌘E", #selector(edit))
+        configureTools()
         drag.title = style.l("拖出文字", "Drag Text")
         drag.toolTip = style.l("拖到支持文字拖放的输入框，松开后请核对", "Drag the draft to a text field and check the result.")
         copyButton.toolTip = style.l("复制整份草稿，再到输入框按 ⌘V 粘贴", "Copy the entire draft. Paste with ⌘V in the destination.")
@@ -200,8 +204,18 @@ final class Desk: NSObject, NSTextViewDelegate {
         button.setAccessibilityLabel(label)
     }
 
-    private func configureScan() {
+    private func configureTools() {
+        icon(inputButton, "keyboard", style.l("输入方式", "Input Tools") + shortcuts.hint(.input), #selector(typeText))
+        icon(editButton, "pencil", style.l("回改", "Revise") + shortcuts.hint(.revise), #selector(edit))
         icon(scanButton, "text.viewfinder", style.l("屏幕取词", "Capture Text") + "  " + shortcuts.scan.label, #selector(scan))
+    }
+
+    fileprivate func runShortcut(_ action: LocalShortcut) {
+        switch action {
+        case .appearance: customize()
+        case .input: typeText()
+        case .revise: edit()
+        }
     }
 
     func layoutDesk() {
@@ -270,7 +284,7 @@ final class Desk: NSObject, NSTextViewDelegate {
 
     @objc private func showMenu() {
         let menu = NSMenu()
-        for (title, action) in [(style.l("外观与形状", "Appearance & Shape") + "    ⌘,", #selector(customize)),
+        for (title, action) in [(style.l("外观与形状", "Appearance & Shape") + shortcuts.hint(.appearance), #selector(customize)),
                                 (style.l("模拟键盘输入", "Simulate Typing"), #selector(simulate)),
                                 (panel.level == .floating ? style.l("取消置顶", "Unpin Window") : style.l("置顶", "Keep on Top"), #selector(pin)),
                                 (style.l("撤销", "Undo"), #selector(undoDraft)), (style.l("清空草稿", "Clear Draft"), #selector(clearDraft)),
@@ -318,21 +332,21 @@ final class Desk: NSObject, NSTextViewDelegate {
         let help = NSAlert()
         help.messageText = panel.title
         help.informativeText = style.l("""
-        \(shortcuts.write.label)  打开快写。按 \(shortcuts.save.label)、⌃↩ 或 ⌘↩ 暂存，Esc 收起并保留未存内容。
+        \(shortcuts.write.label)  打开快写。按 \(shortcuts.save.label) 暂存，Esc 收起并保留未存内容。
         \(shortcuts.recent.label)  查看最近记录。右击菜单栏图标可自定义快捷键。
         \(shortcuts.workspace.label)  唤起或收起工作台。拖动空白处移动窗口。
-        \(shortcuts.scan.label)  框选取词。⌘E  回改。⌘1  打开输入工具。
-        ⌘,  外观与形状。Esc  关闭工具或收起窗口。
+        \(shortcuts.scan.label)  框选取词。回改\(shortcuts.hint(.revise))。输入方式\(shortcuts.hint(.input))。
+        外观与形状\(shortcuts.hint(.appearance))。Esc  关闭工具或收起窗口。
 
         最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。复制或拖放后请核对目标和文字。
 
         「更多」中的模拟键盘输入需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """, """
-        \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label), ⌃↩ or ⌘↩. Esc hides unfinished text.
+        \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label). Esc hides unfinished text.
         \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar icon to customize shortcuts.
         \(shortcuts.workspace.label)   Show or hide the workspace. Drag the empty space to move the window.
-        \(shortcuts.scan.label)   Capture text. ⌘E   Revise. ⌘1   Input tools.
-        ⌘,   Appearance and shape. Esc   Close tools or hide the window.
+        \(shortcuts.scan.label)   Capture text. Revise\(shortcuts.hint(.revise)). Input Tools\(shortcuts.hint(.input)).
+        Appearance & Shape\(shortcuts.hint(.appearance)). Esc   Close tools or hide the window.
 
         Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after copying or dragging.
 

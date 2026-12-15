@@ -243,9 +243,9 @@ final class Quick: NSObject, NSTextViewDelegate {
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         if mode == .write && editor.hasMarkedText() { return false }
         if code == 53 && flags.isEmpty { hide(); return true }
-        if code == 43 && flags == .command { openStudio?(); return true }
+        if shortcuts.local(.appearance)?.matches(code, flags) == true { openStudio?(); return true }
         if mode == .write {
-            if shortcuts.save.matches(code, flags) || ((code == 36 || code == 76) && (flags == .command || flags == .control)) {
+            if shortcuts.save.matches(code, flags) {
                 submit()
                 return true
             }

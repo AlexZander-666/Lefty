@@ -39,6 +39,10 @@ struct KeyChord: Codable, Hashable {
     }
 }
 
+enum LocalShortcut: String, CaseIterable {
+    case appearance = "W", revise = "R", input = "Q"
+}
+
 struct Shortcuts: Codable, Equatable {
     private static let storage = "Luobi.keys.v1"
     var write = KeyChord("1")
@@ -49,7 +53,17 @@ struct Shortcuts: Codable, Equatable {
     var global: [KeyChord] { [write, recent, workspace, scan] }
     var all: [KeyChord] { global + [save] }
 
-    func problem(_ style: Appearance) -> String? {
+    // An older custom binding takes priority. Keep the menu/button route for
+    // the local command and omit its shortcut from labels until it is free.
+    func local(_ action: LocalShortcut) -> KeyChord? {
+        let chord = KeyChord(action.rawValue)
+        return all.contains(chord) ? nil : chord
+    }
+    func hint(_ action: LocalShortcut) -> String {
+        local(action).map { "  " + $0.label } ?? ""
+    }
+
+    func problem(_ style: Appearance, keeping current: Shortcuts? = nil) -> String? {
         if !all.allSatisfy(\.valid) {
             return style.l("每项至少选择 Ctrl、Option 或 Cmd 中的一种。", "Each shortcut needs Ctrl, Option or Cmd.")
         }
@@ -59,12 +73,18 @@ struct Shortcuts: Codable, Equatable {
         if all.contains(where: { $0.mask == UInt32(cmdKey) && "ACVXZQWHME1".contains($0.name) }) {
             return style.l("请避开编辑和窗口常用快捷键。", "Choose a shortcut that won’t override standard editing or window commands.")
         }
+        for (i, key) in all.enumerated() where current?.all[i] != key {
+            if LocalShortcut.allCases.contains(where: { KeyChord($0.rawValue) == key }) {
+                return style.l("\(key.label) 已用于面板操作，请换一个组合。",
+                               "\(key.label) is used by a panel command. Choose another shortcut.")
+            }
+        }
         return nil
     }
 
     static func decode(_ data: Data?) -> Shortcuts {
         if let data = data, data.count <= 2048, let value = try? JSONDecoder().decode(Self.self, from: data),
-           value.problem(.standard) == nil { return value }
+           value.problem(.standard, keeping: value) == nil { return value }
         return Shortcuts()
     }
     static func load() -> Shortcuts { decode(UserDefaults.standard.data(forKey: storage)) }
@@ -142,6 +162,7 @@ private final class KeyMenu: NSPopUpButton {
 @MainActor
 final class ShortcutEditor: NSWindowController {
     private let style: Appearance
+    private let original: Shortcuts
     private let apply: (Shortcuts) -> String?
     private let note = NSTextField(wrappingLabelWithString: "")
     private var groups: [NSSegmentedControl] = []
@@ -149,6 +170,7 @@ final class ShortcutEditor: NSWindowController {
 
     init(style: Appearance, current: Shortcuts, apply: @escaping (Shortcuts) -> String?) {
         self.style = style
+        original = current
         self.apply = apply
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 404),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -222,8 +244,8 @@ final class ShortcutEditor: NSWindowController {
             }
             groups[i].needsDisplay = true
         }
-        note.stringValue = style.l("前四项为全局快捷键。Ctrl 加数字可能与切换桌面冲突。纸波纹不会修改系统快捷键。保存也可用 ⌃↩ 或 ⌘↩。",
-                                   "The first four are global. Ctrl + number may switch desktops. Zephyr leaves system settings unchanged. You can also save with ⌃↩ or ⌘↩.")
+        note.stringValue = style.l("前四项为全局快捷键。Ctrl 加数字可能与切换桌面冲突。面板预留 ⌃Q、⌃W、⌃R，旧版自定义键优先。",
+                                   "The first four are global. Ctrl + number may switch desktops. Panels reserve ⌃Q, ⌃W and ⌃R. Existing custom keys take priority.")
     }
     func read() -> Shortcuts {
         let keys: [KeyChord] = groups.enumerated().map { i, group in
@@ -237,7 +259,7 @@ final class ShortcutEditor: NSWindowController {
     @objc private func dismiss() { close() }
     @objc func commit() {
         let value = read()
-        if let problem = value.problem(style) ?? apply(value) { note.stringValue = problem }
+        if let problem = value.problem(style, keeping: original) ?? apply(value) { note.stringValue = problem }
         else { close() }
     }
 }

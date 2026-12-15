@@ -34,6 +34,7 @@ final class InputPanel: NSView {
     private var mode = Mode.pinyin
     private var currentPage = 0
     private var composition = ""
+    var hasPendingInput: Bool { !composition.isEmpty || (mode == .ink && !canvas.empty) }
     private var choices = [Pinyin.Candidate]()
     private var inkWords = [String]()
     private var inkHint = InkStatus.ready

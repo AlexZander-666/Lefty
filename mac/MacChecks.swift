@@ -60,7 +60,32 @@ func macChecks(arguments: [String]) throws {
     try snapshot("start")
     let defaults = Shortcuts()
     try check(defaults.all.map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4", "⌃S"] &&
-              defaults.problem(.standard) == nil, "one-hand shortcuts for all five actions")
+              defaults.problem(.standard) == nil && LocalShortcut.allCases.compactMap({ defaults.local($0)?.label }) == ["⌃W", "⌃R", "⌃Q"],
+              "one-hand Control shortcuts for global, save and panel actions")
+    var priorKeys = defaults
+    priorKeys.save = KeyChord("W")
+    priorKeys.write = KeyChord("Q")
+    let priorData = try JSONEncoder().encode(priorKeys)
+    try check(Shortcuts.decode(priorData) == priorKeys && priorKeys.local(.appearance) == nil &&
+              priorKeys.local(.input) == nil && priorKeys.problem(.standard) != nil &&
+              priorKeys.problem(.standard, keeping: priorKeys) == nil,
+              "legacy custom chords win over new local defaults but new collisions are rejected")
+    func sendControl(_ key: KeyChord, to panel: NSPanel) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control],
+                                           timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                           characters: key.name.lowercased(), charactersIgnoringModifiers: key.name.lowercased(),
+                                           isARepeat: false, keyCode: UInt16(key.code)) else { throw OutlineError.invalid }
+        panel.sendEvent(event)
+    }
+    let workspaceKeys = Desk(style: .standard)
+    try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
+    try check(workspaceKeys.mode == .input, "AppKit Control Q opens input tools")
+    try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
+    try check(workspaceKeys.mode == .draft, "AppKit Control Q closes input tools")
+    try sendControl(KeyChord("R"), to: workspaceKeys.panel)
+    try check(workspaceKeys.mode == .correction, "AppKit Control R opens revision")
+    try sendControl(KeyChord("R"), to: workspaceKeys.panel)
+    try check(workspaceKeys.mode == .draft && !workspaceKeys.panel.isVisible, "AppKit Control R closes revision offscreen")
     var custom = defaults
     custom.write = KeyChord("D", UInt32(controlKey | shiftKey))
     custom.recent = KeyChord("5", UInt32(cmdKey | optionKey))
@@ -158,6 +183,19 @@ func macChecks(arguments: [String]) throws {
     try check(!quick.hasDraft && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
               "quick launch uses a native glass editor")
     try snapshot("quick", view: quick.panel.contentView)
+    var studioCalls = 0
+    quick.openStudio = { studioCalls += 1 }
+    try sendControl(KeyChord("W"), to: quick.panel)
+    try check(studioCalls == 1 && !quick.key(43, modifiers: [.command]) &&
+              !quick.key(36, modifiers: [.control]) && !quick.key(76, modifiers: [.command]),
+              "AppKit Control W opens appearance without the old aliases")
+    quick.shortcuts = priorKeys
+    quick.editor.string = "old"
+    try sendControl(KeyChord("W"), to: quick.panel)
+    try check(studioCalls == 1 && quick.history == ["old"], "legacy custom save overrides Control W")
+    quick.clear()
+    quick.prepare(.write)
+    quick.shortcuts = defaults
     quick.editor.string = "草稿"
     try check(quick.key(UInt16(kVK_ANSI_S), modifiers: [.control]) && quick.history == ["草稿"],
               "Control S saves a quick note")
@@ -173,10 +211,11 @@ func macChecks(arguments: [String]) throws {
     quick.hide()
     quick.prepare(.write)
     try check(quick.hasDraft && quick.editor.string == "不应丢失" && quick.history.isEmpty, "Escape preserves unsaved quick text")
-    try check(quick.key(36, modifiers: [.control]) && quick.history == ["不应丢失"] &&
-              quick.editor.string.isEmpty && quick.hasDraft, "Control Return saves in memory and clears editor")
+    try sendControl(defaults.save, to: quick.panel)
+    try check(quick.history == ["不应丢失"] &&
+              quick.editor.string.isEmpty && quick.hasDraft, "Control S saves in memory and clears editor")
     quick.editor.string = "  "
-    _ = quick.key(76, modifiers: [.command])
+    try sendControl(defaults.save, to: quick.panel)
     try check(quick.history.count == 1 && quick.editor.string == "  ", "empty records are not saved")
     let long = String(repeating: "👋", count: 16384)
     quick.editor.string = long
@@ -187,7 +226,7 @@ func macChecks(arguments: [String]) throws {
     try check(quick.history.first?.utf16.count == 32767, "maximum quick record accepted")
     for i in 1...52 {
         quick.editor.string = "记录 \(i)"
-        _ = quick.key(36, modifiers: [.command])
+        _ = quick.key(UInt16(defaults.save.code), modifiers: [.control])
     }
     try check(quick.history.count == 50 && quick.history.last == "记录 3", "everyone gets 50 recents, newest first")
     quick.prepare(.recent)

@@ -8,7 +8,7 @@
 
 再次打开应用、左击菜单栏图标或按 Control+1 即可在毛玻璃输入框中写字。系统开启「减少透明度」时会使用实色底。快写、工作台草稿互相独立。
 
-- 按 Control+S 将快写存到本次运行的最近记录，清空并隐藏快写框。也可用 Control+Return 或 Command+Return。每条最多 32,767 个 UTF-16 单元。空白或过长的记录会提示修改。Esc 只收起，下一次可续写。
+- 按 Control+S 将快写存到本次运行的最近记录，清空并隐藏快写框。每条最多 32,767 个 UTF-16 单元。空白或过长的记录会提示修改。Esc 只收起，下一次可续写。
 - Control+2 打开最近记录。滚轮或上下键逐条选择，按回车或点按记录复制并收起。到目标输入框自行粘贴。复制会覆盖剪贴板，纸波纹不会自动写入或发送。
 - 所有用户均可保留最近 50 条，超限会移除最早的记录。点「清空」确认删除历史。
 - 右击菜单栏图标选择「快捷键…」，可分别自定义快写、最近记录、工作台、屏幕取词和快写内保存。任选 Ctrl、Option 或 Cmd，可叠加 Shift，再选字母或数字。点击「应用」保存，点击「恢复默认」后仍需应用。保存键仅在快写框中生效。快捷键按美式键位注册。
@@ -17,22 +17,23 @@
 
 ## 工作台
 
-- 按 Control+3 唤起工作台，Command+1 打开拼音、英文直输、手写和符号。拼音使用随包离线词库。手写使用本机 Vision 识别画布，请核对候选。
-- 按 Command+E 回改。Control+4 启动框选识别，需允许屏幕录制。仅在主动取词时读取选区。
+- 按 Control+3 唤起工作台，Control+Q 打开拼音、英文直输、手写和符号。拼音使用随包离线词库。手写使用本机 Vision 识别画布，请核对候选。
+- 按 Control+R 回改。Control+4 启动框选识别，需允许屏幕录制。仅在主动取词时读取选区。
 - 复制或拖放到目标应用。单行模拟输入需辅助功能权限。先选择普通可编辑文本框，再点确认输入。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
-- 按 Command+, 独立切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题及预设轮廓。还可以自定义强调色、手绘轮廓和导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义颜色和轮廓，并沿用当前主题和语言。
+- 在快写或工作台按 Control+W 切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题及预设轮廓。还可以自定义强调色、手绘轮廓和导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义颜色和轮廓，并沿用当前主题和语言。
+- 以上组合用的是 Control（⌃）。复制、粘贴、撤销等系统编辑操作仍用 Command（⌘）。旧版自定义键优先，若占用了新加入的窗口快捷键，可以从菜单或按钮使用对应功能。
 
 ## English
 
 The animated tour opens the first time you run 1.2. Use the arrow keys to move between steps. Choose Skip or press Esc to start writing. Reopen Getting Started from the menu bar icon’s right-click menu or More in the workspace.
 
-Open Quick Note with Control+1 or click the menu bar icon. Control+S, Control+Return or Command+Return saves up to 32,767 UTF-16 units to memory and hides the editor. Esc hides unfinished text. Press Control+2 for recent notes, then scroll or use ↑ and ↓. Click a note or press Return to copy it. Paste it yourself.
+Open Quick Note with Control+1 or click the menu bar icon. Control+S saves up to 32,767 UTF-16 units to memory and hides the editor. Esc hides unfinished text. Press Control+2 for recent notes, then scroll or use ↑ and ↓. Click a note or press Return to copy it. Paste it yourself.
 
 Right-click the menu bar icon and choose Keyboard Shortcuts to change any of the four global shortcuts or the local Save key. Combine Ctrl, Option or Cmd with a letter or number. Shift is optional. Click Apply to save changes or confirm restored defaults. Check for conflicts with macOS desktop shortcuts. Zephyr leaves system shortcuts unchanged and keeps your previous bindings if registration fails.
 
 All features are free. The latest 50 notes stay in memory until you clear the list or quit. The separate workspace draft is lost when you quit.
 
-Press Command+, and select English to change the interface. You can customize colors, draw an outline or import a sketch. Control+3 opens the workspace. Command+1 opens Pinyin, direct English input, handwriting and symbols. Use Control+4 for local OCR. Copy or drag your draft into the destination. Simulated typing requires Accessibility permission and an editable non-password field.
+Press Control+W and select English to change the interface. You can customize colors, draw an outline or import a sketch. Control+3 opens the workspace. Control+Q opens Pinyin, direct English input, handwriting and symbols. Use Control+R for revision and Control+4 for local OCR. Standard editing commands still use Command. Copy or drag your draft into the destination. Simulated typing requires Accessibility permission and an editable non-password field.
 
 ## 构建与本地数据
 

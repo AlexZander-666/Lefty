@@ -51,6 +51,7 @@ final class Tutorial: NSPanel {
         label(heading, NSRect(x: 23, y: 348, width: 490, height: 34), 24, .semibold, style.ink)
         demo.style = style
         demo.saveKey = shortcuts.save.label
+        demo.reviseHint = shortcuts.hint(.revise)
         contentView?.addSubview(demo)
         label(detail, NSRect(x: 24, y: 70, width: 488, height: 78), 15, .regular, style.ink)
         func button(_ control: NSButton, _ title: String, _ x: CGFloat, _ width: CGFloat, _ action: Selector) {
@@ -141,8 +142,8 @@ final class Tutorial: NSPanel {
         case .workspace:
             command.stringValue = route(shortcuts.workspace, l("打开工作台", "Open Workspace"))
             heading.stringValue = l("在工作台里修改草稿", "Revise a longer draft")
-            detail.stringValue = l("工作台有独立的草稿。按 ⌘1 使用拼音、英文、手写或符号。选中文字后按 ⌘E，输入替换内容，核对预览再点选应用。按 ⌘Z 可撤销。",
-                                   "The workspace has its own draft. Press ⌘1 for Pinyin, English, handwriting or symbols. Select text and press ⌘E. Enter a replacement, check the preview and click it to apply. Use ⌘Z to undo.")
+            detail.stringValue = l("工作台有独立的草稿。打开「输入方式」\(shortcuts.hint(.input)) 使用拼音、英文、手写或符号。选中文字，打开「回改」\(shortcuts.hint(.revise))，输入替换内容，核对预览再点选应用。按 ⌘Z 可撤销。",
+                                   "Open Input Tools\(shortcuts.hint(.input)) for Pinyin, English, handwriting or symbols. Select text and open Revise\(shortcuts.hint(.revise)). Enter a replacement, check the preview and click it to apply. Use ⌘Z to undo.")
         case .capture:
             command.stringValue = route(shortcuts.scan, l("屏幕取词", "Capture Text"))
             heading.stringValue = l("把屏幕上的文字放进草稿", "Capture text from the screen")
@@ -154,10 +155,10 @@ final class Tutorial: NSPanel {
             detail.stringValue = l("可以复制或拖出草稿。模拟键盘输入只支持单行，需辅助功能权限。先选中其他应用的普通可编辑文本框，再点「确认输入」。切换焦点可中止，请核对已输入的文字。",
                                    "Copy or drag a draft. For single-line typing, allow Accessibility access. Choose Simulate Typing, click an editable field in another app, then click Confirm typing. Change focus to stop and check the result.")
         case .appearance:
-            command.stringValue = l("外观与形状    ⌘,", "Appearance & Shape    ⌘,")
+            command.stringValue = l("外观与形状", "Appearance & Shape") + shortcuts.hint(.appearance)
             heading.stringValue = l("让工作台更合心意", "Make the workspace yours")
-            detail.stringValue = l("在快写或工作台按 ⌘, 调整语言、主题和强调色。一笔画出轮廓，或导入素描，预览后点「应用」。要重新开始教程，右击菜单栏图标并选择「新手教程」。",
-                                   "Press ⌘, in Quick Note or the workspace to choose a language, theme and accent. Draw an outline or import a sketch, then click Apply. To replay, right-click the menu bar icon and choose Getting Started.")
+            detail.stringValue = l("从工作台「更多」打开「外观与形状」，调整语言、主题和强调色。一笔画出轮廓，或导入素描，预览后点「应用」。右击菜单栏图标，选择「新手教程」即可重看。",
+                                   "Choose More → Appearance & Shape to set a language, theme and accent. Draw an outline or import a sketch, then click Apply. To replay, right-click the menu bar icon and choose Getting Started.")
         }
         forward.setAccessibilityHelp(counter.stringValue + "   " + heading.stringValue)
         play()
@@ -202,6 +203,7 @@ private final class TutorialDemo: NSView {
     var style = Appearance.standard
     var lesson = Lesson.write
     var saveKey = ""
+    var reviseHint = ""
     var progress: CGFloat = 1 { didSet { needsDisplay = true } }
 
     private func phase(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
@@ -265,7 +267,7 @@ private final class TutorialDemo: NSView {
             if progress > 0.7 { chip(l("✓ 已复制", "✓ Copied"), 348, 70, 94, active: true) }
         case .workspace:
             box(48, 20, 392, 128, style.paper, 14)
-            text(l("回改", "Revise") + "    ⌘E", 68, 126, 13, style.secondary, weight: .medium)
+            text(l("回改", "Revise") + reviseHint, 68, 126, 13, style.secondary, weight: .medium)
             let changed = progress > 0.80
             let later = l("下午四点", "4 pm")
             let x = text(l("见面时间    ", "Meet at "), 68, 94, 17, style.ink)
