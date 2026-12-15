@@ -19,7 +19,7 @@ for arch in arm64 x86_64; do
         -target "$arch-apple-macosx13.0" mac/*.swift -o "$stage/$arch"
 done
 lipo -create "$stage/arm64" "$stage/x86_64" -output "$bin"
-lipo -verify_arch arm64 x86_64 "$bin"
+lipo "$bin" -verify_arch arm64 x86_64
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name.zip"
