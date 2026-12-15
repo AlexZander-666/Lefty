@@ -145,12 +145,14 @@
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <h2 id="help-title" data-en="Download guide">下载指南</h2>
-    <ol>
-      <li data-en="Open GitHub below and choose a ZIP under Assets. For source code, choose Code → Download ZIP. No sign-in is required.">点击下方链接，在 GitHub 的 Assets 中选择安装包。下载源码可选 Code → Download ZIP。无需登录。</li>
-      <li><span data-en="Prefer the terminal? Install ">如需使用首页命令，请安装 </span><a href="https://cli.github.com/" target="_blank" rel="noopener noreferrer">GitHub CLI</a><span data-en=", run ">，运行 </span><code>gh auth login</code><span data-en=", then run the home page command in your chosen folder.">，再在目标文件夹中执行首页命令。</span></li>
-      <li id="instructions"></li>
-    </ol>
-    <a id="manual" href="https://github.com/AlexZander-666/Lefty/releases/tag/v1.1" target="_blank" rel="noopener noreferrer"><span data-en="Open on GitHub">在 GitHub 中查看</span><svg class="external"><use href="#external"/></svg></a>
+    <div class="downloads">
+      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-win-x64.zip"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small>v1.1</small></a>
+      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-win-x64-lite.zip"><span data-en="Windows 11 x64 · Lite">Windows 11 x64 · 轻量版</span><small>v1.1</small></a>
+      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-macos-universal.zip"><span data-en="macOS 13+ · Universal">macOS 13+ · 通用版</span><small>v1.1</small></a>
+      <a href="https://github.com/AlexZander-666/Lefty/releases/download/v1.0/Luobi-v1.0-win-x64.zip"><span data-en="Windows x64 · Legacy">Windows x64 · 旧版</span><small>v1.0</small></a>
+      <a href="https://github.com/AlexZander-666/Lefty/archive/refs/heads/main.zip"><span data-en="Source code · ZIP">源码 · ZIP</span><small>main</small></a>
+    </div>
+    <small data-en="Lite requires .NET 8 Desktop Runtime x64.">轻量版需 .NET 8 桌面运行时 x64。</small>
   </dialog>
 </body>
 </html>

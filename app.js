@@ -5,28 +5,7 @@
   const description = $('meta[name="description"]');
   const chineseDescription = description.content;
   const release = 'v1.1';
-  const packages = {
-    win: {
-      pattern: '*-win-x64.zip',
-      advice: [
-        '适用于 Windows 11 x64。v1.1 发布于更名前，完整解压后打开 ZBW.exe，保留同目录文件。标准版自带运行时，程序尚未签名。',
-        'For Windows 11 x64. Extract the entire ZIP and keep the files together. The v1.1 release predates the rename, so open ZBW.exe. This unsigned build includes its runtime.'
-      ]
-    },
-    mac: {
-      pattern: '*-macos-universal.zip',
-      advice: [
-        '适用于 macOS 13 及以上的 Apple 芯片和 Intel Mac。v1.1 发布于更名前，解压后在 Finder 打开 ZBW.app。此预览版未经 Apple 公证，系统可能限制打开。',
-        'For Apple silicon and Intel Macs on macOS 13 or later. The v1.1 release predates the rename, so extract the ZIP and open ZBW.app in Finder. macOS may block this preview because it is not notarized.'
-      ]
-    },
-    source: {
-      advice: [
-        'Git 会把默认分支克隆到当前目录下的 Lefty 文件夹。需先安装 Git。源码需要自行构建，内容可能与发布版不同。',
-        'Install Git first. The command clones the default branch into a Lefty folder. Build it from source following the repository instructions. It may differ from the release.'
-      ]
-    }
-  };
+  const patterns = { win: '*-win-x64.zip', mac: '*-macos-universal.zip' };
   const command = $('#command');
   const copy = $('#copy');
   const version = $('#version');
@@ -69,14 +48,13 @@
   function selectPlatform(os) {
     platform = os;
     resetCopy();
-    const {pattern, advice} = packages[os];
+    const pattern = patterns[os];
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
     command.textContent = pattern
       ? 'gh release download ' + release + ' -R ' + repo + ' -p "' + pattern + '"'
       : 'gh repo clone ' + repo;
     $('#version span').textContent = pattern ? release : 'main';
-    $('#manual').href = version.href = 'https://github.com/' + repo + (pattern ? '/releases/tag/' + release : '');
-    $('#instructions').textContent = t(...advice);
+    version.href = 'https://github.com/' + repo + (pattern ? '/releases/tag/' + release : '');
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
   $('#help').onclick = () => download.showModal();

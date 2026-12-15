@@ -188,9 +188,16 @@ dialog {
   padding: 30px;
 }
 dialog::backdrop { background: #01090dbb; backdrop-filter: blur(6px); }
-dialog ol { padding-left: 1.4em; color: #d7e3eb; }
-dialog li { margin-bottom: 14px; }
-dialog code { white-space: nowrap; color: white; }
+.downloads { clear: both; padding: 12px 0; }
+.downloads a {
+  display: flex;
+  justify-content: space-between;
+  min-height: 52px;
+  border-bottom: 1px solid #bed1dc40;
+}
+.downloads small { white-space: nowrap; }
+.downloads small::after { content: " ↓"; }
+#download > small { color: var(--muted); }
 dialog a { color: var(--accent); }
 dialog form button { float: right; width: 36px; height: 36px; }
 #reader { width: min(760px, 94vw); max-height: 84dvh; padding: clamp(20px, 4vw, 44px); overscroll-behavior: contain; }
