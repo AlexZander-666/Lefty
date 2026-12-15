@@ -1,0 +1,350 @@
+import AppKit
+
+final class DraftPanel: NSPanel {
+    weak var desk: Desk?
+    override var canBecomeKey: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        guard let desk = desk else { return }
+        if desk.mode == .draft { desk.hide() } else { desk.present(.draft) }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, let desk = desk {
+            switch event.charactersIgnoringModifiers {
+            case "e": desk.present(.correction)
+            case "1": desk.present(.input)
+            case ",": desk.customize()
+            case "w": desk.hide()
+            default: return super.performKeyEquivalent(with: event)
+            }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+private final class PaperView: NSView {
+    var contour = NSBezierPath()
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        contour.fill()
+        NSColor.separatorColor.setStroke()
+        contour.lineWidth = 1
+        contour.stroke()
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        contour.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
+    }
+    override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+}
+
+private final class HintLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private final class DraftDrag: NSButton, NSDraggingSource {
+    weak var editor: NSTextView?
+    override func mouseDown(with event: NSEvent) {
+        guard let text = editor?.string, !text.isEmpty else { return }
+        let item = NSDraggingItem(pasteboardWriter: text as NSString)
+        let icon = NSImage(systemSymbolName: "doc.text", accessibilityDescription: "草稿")
+        item.setDraggingFrame(NSRect(x: 8, y: 4, width: 22, height: 24), contents: icon)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
+        -> NSDragOperation { .copy }
+}
+
+@MainActor
+final class Desk: NSObject, NSTextViewDelegate {
+    enum Mode { case draft, input, correction, words }
+    private(set) var mode = Mode.draft
+    var style: Appearance
+    let panel = DraftPanel(contentRect: NSRect(x: 0, y: 0, width: 492, height: 228),
+                           styleMask: [.borderless], backing: .buffered, defer: false)
+    private let paper = PaperView()
+    let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
+    private let scroll = NSScrollView()
+    private let hint = HintLabel(labelWithString: "写下此刻的想法…")
+    private let brand = NSTextField(labelWithString: "落笔")
+    private let amount = NSTextField(labelWithString: "")
+    private let message = NSTextField(labelWithString: "")
+    private let drag = DraftDrag()
+    private let copyButton = NSButton()
+    private let more = NSButton()
+    private let fold = NSButton()
+    private let scanButton = NSButton()
+    private let editButton = NSButton()
+    private let inputButton = NSButton()
+    private var studio: AppearanceStudio?
+    private var notice: DispatchWorkItem?
+    private var located = false
+    private(set) var revision = 0
+    let simulatedTyping = SimulatedTyping()
+    var selection: RegionSelection?
+    var scanGeneration = 0
+    lazy var input = InputPanel { [weak self] text in
+        guard let self = self, self.mode == .input else { return }
+        self.insert(text)
+    }
+    lazy var tools = DraftTools(desk: self)
+
+    init(style: Appearance) {
+        self.style = style
+        super.init()
+        panel.desk = self
+        panel.title = "落笔"
+        panel.contentView = paper
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        editor.delegate = self
+        editor.isRichText = false
+        editor.allowsUndo = true
+        editor.drawsBackground = false
+        editor.isVerticallyResizable = true
+        editor.isHorizontallyResizable = false
+        editor.minSize = .zero
+        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        editor.textContainer?.containerSize = editor.maxSize
+        editor.textContainer?.widthTracksTextView = true
+        editor.autoresizingMask = [.width]
+        editor.font = .systemFont(ofSize: 18)
+        editor.textContainerInset = NSSize(width: 0, height: 5)
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.setAccessibilityLabel("草稿")
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = editor
+        hint.font = editor.font
+        hint.textColor = .secondaryLabelColor
+        brand.font = .systemFont(ofSize: 16, weight: .semibold)
+        amount.font = .systemFont(ofSize: 12)
+        amount.textColor = .secondaryLabelColor
+        message.font = .systemFont(ofSize: 12)
+        message.textColor = .secondaryLabelColor
+        message.lineBreakMode = .byTruncatingTail
+        for item in [brand, amount, scroll, hint, message] as [NSView] { paper.addSubview(item) }
+        icon(more, "ellipsis", "更多工具与外观", #selector(showMenu))
+        icon(fold, "minus", "收起  Esc", #selector(hide))
+        icon(scanButton, "text.viewfinder", "屏幕取词  ⌃⌥O", #selector(scan))
+        icon(editButton, "pencil", "回改  ⌘E", #selector(edit))
+        icon(inputButton, "keyboard", "拼音、手写与符号  ⌘1", #selector(typeText))
+        drag.title = "拖出文字"
+        drag.isBordered = false
+        drag.toolTip = "拖到支持文字拖放的输入框，松开后请核对"
+        drag.editor = editor
+        paper.addSubview(drag)
+        copyButton.isBordered = false
+        copyButton.wantsLayer = true
+        copyButton.layer?.cornerRadius = 15
+        copyButton.target = self
+        copyButton.action = #selector(copyDraft)
+        copyButton.toolTip = "复制整份草稿，再到输入框按 ⌘V 粘贴"
+        paper.addSubview(copyButton)
+        refresh()
+        layoutDesk()
+    }
+
+    private func icon(_ button: NSButton, _ symbol: String, _ label: String, _ action: Selector) {
+        button.title = ""
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        button.isBordered = false
+        button.toolTip = label
+        button.target = self
+        button.action = action
+        button.setAccessibilityLabel(label)
+        paper.addSubview(button)
+    }
+
+    func layoutDesk() {
+        let area = (located ? panel.screen : NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let desired = CGSize(width: 492, height: mode == .draft ? 228 : 500)
+        let size = style.size(for: desired, maxSize: area.size)
+        let x = (located ? panel.frame.midX : area.midX) - size.width / 2
+        let y = located ? panel.frame.maxY - size.height : area.midY - size.height / 2
+        let origin = CGPoint(x: max(area.minX, min(x, area.maxX - size.width)),
+                             y: max(area.minY, min(y, area.maxY - size.height)))
+        panel.setFrame(CGRect(origin: origin, size: size).integral, display: false)
+        located = true
+        panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
+        paper.contour = style.path(in: paper.bounds.insetBy(dx: 0.5, dy: 0.5))
+        paper.needsDisplay = true
+        panel.invalidateShadow()
+        editor.textColor = .labelColor
+        editor.insertionPointColor = .labelColor
+        copyButton.layer?.backgroundColor = style.accent.cgColor
+        copyButton.attributedTitle = NSAttributedString(string: "复制", attributes: [
+            .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: style.onAccent
+        ])
+        let body = style.content(in: paper.bounds).insetBy(dx: 17, dy: 13)
+        let top = body.maxY - 30, left = body.minX, right = body.maxX
+        brand.frame = NSRect(x: left + 4, y: top + 3, width: 44, height: 23)
+        amount.frame = NSRect(x: left + 49, y: top + 5, width: 84, height: 18)
+        more.frame = NSRect(x: right - 66, y: top, width: 32, height: 30)
+        fold.frame = NSRect(x: right - 32, y: top, width: 32, height: 30)
+        for (i, item) in [scanButton, editButton, inputButton].enumerated() {
+            item.frame = NSRect(x: left + CGFloat(i * 37), y: body.minY, width: 34, height: 32)
+        }
+        drag.frame = NSRect(x: right - 153, y: body.minY, width: 78, height: 32)
+        copyButton.frame = NSRect(x: right - 70, y: body.minY, width: 70, height: 32)
+        let tray = NSRect(x: left, y: body.minY + 43, width: body.width, height: 250)
+        if mode == .input {
+            input.frame = tray
+            input.configure(dark: style.dark, accent: style.accent)
+        } else if mode != .draft { tools.frame = tray }
+        let low = mode == .draft ? tray.minY : tray.maxY + 9
+        message.frame = NSRect(x: left + 4, y: low, width: body.width - 8, height: 18)
+        let originY = low + (message.stringValue.isEmpty ? 0 : 20)
+        scroll.frame = NSRect(x: left, y: originY, width: body.width, height: max(35, top - originY - 10))
+        hint.frame = NSRect(x: left + 5, y: scroll.frame.maxY - 29, width: body.width - 10, height: 25)
+    }
+
+    @objc func show() {
+        selection?.cancel()
+        if #available(macOS 14, *) { NSApp.activate() }
+        else { NSApp.activate(ignoringOtherApps: true) }
+        layoutDesk()
+        panel.makeKeyAndOrderFront(nil)
+        if mode == .input { input.begin() } else { panel.makeFirstResponder(editor) }
+    }
+    @objc func hide() {
+        scanGeneration += 1
+        present(.draft)
+        panel.orderOut(nil)
+    }
+    func toggle() {
+        if panel.isKeyWindow && panel.isVisible { hide() } else { show() }
+    }
+
+    @objc private func showMenu() {
+        let menu = NSMenu()
+        for (title, action) in [("外观与形状    ⌘,", #selector(customize)),
+                                ("模拟键盘输入 · Pro", #selector(simulate)),
+                                (panel.level == .floating ? "取消置顶" : "置顶", #selector(pin)),
+                                ("撤销", #selector(undoDraft)), ("清空草稿", #selector(clearDraft)),
+                                ("使用指南", #selector(guide))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        menu.popUp(positioning: nil, at: .zero, in: more)
+    }
+
+    @objc func customize() {
+        show()
+        if studio?.window?.isVisible == true { studio?.showWindow(nil); return }
+        studio = AppearanceStudio(style: style) { [weak self] value in
+            guard let self = self else { return }
+            self.simulatedTyping.cancel()
+            self.style = value
+            self.style.save()
+            self.layoutDesk()
+        }
+        studio?.window?.level = .floating
+        studio?.showWindow(nil)
+    }
+
+    @objc func restore() {
+        simulatedTyping.cancel()
+        studio?.close()
+        let pro = style.proPreview
+        style = .standard
+        style.switchPlan(pro: pro)
+        style.save()
+        located = false
+        present(.draft)
+        show()
+    }
+    @objc private func simulate() {
+        simulatedTyping.start(text: editor.string, pro: style.proPreview, owner: panel) { [weak self] text in
+            self?.inform(text)
+        }
+    }
+    @objc private func pin() { panel.level = panel.level == .floating ? .normal : .floating }
+    @objc private func edit() { present(mode == .correction ? .draft : .correction) }
+    @objc private func typeText() { present(mode == .input ? .draft : .input) }
+    @objc private func guide() {
+        let help = NSAlert()
+        help.messageText = "落笔"
+        help.informativeText = """
+        ⌃⌥L  唤起或收起草稿。拖动空白处移动窗口。
+        ⌃⌥O  框选取词。⌘E  回改。⌘1  打开输入工具。
+        ⌘,  外观与形状。Esc  关闭工具或收起窗口。
+
+        拖出文字到输入框，或点「复制」后自行粘贴。请确认写入位置和内容。草稿仅保存在内存，退出时清除。
+        """
+        help.beginSheetModal(for: panel, completionHandler: nil)
+    }
+
+    func present(_ next: Mode, lines: [String] = []) {
+        if mode == .input { input.reset(); input.removeFromSuperview() }
+        if mode == .correction || mode == .words { tools.reset(); tools.removeFromSuperview() }
+        mode = next
+        message.stringValue = ""
+        if next == .input { paper.addSubview(input) }
+        if next == .correction || next == .words { paper.addSubview(tools) }
+        layoutDesk()
+        switch next {
+        case .draft: panel.makeFirstResponder(editor)
+        case .input: input.begin()
+        case .correction, .words: tools.begin(lines: lines)
+        }
+    }
+
+    func inform(_ text: String) {
+        notice?.cancel()
+        message.stringValue = text
+        message.toolTip = text
+        layoutDesk()
+        let clear = DispatchWorkItem { [weak self] in
+            self?.message.stringValue = ""
+            self?.message.toolTip = nil
+            self?.layoutDesk()
+        }
+        notice = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: clear)
+    }
+
+    func textDidChange(_ notification: Notification) {
+        revision += 1
+        if mode == .correction || mode == .words { present(.draft) }
+        refresh()
+    }
+
+    func refresh() {
+        let text = editor.string
+        hint.isHidden = !text.isEmpty || editor.hasMarkedText()
+        amount.stringValue = text.isEmpty ? "" : "\(text.count) 字"
+        drag.isEnabled = !text.isEmpty
+    }
+
+    func insert(_ text: String, replacing range: NSRange? = nil) {
+        let target = range ?? editor.selectedRange()
+        guard target.location != NSNotFound, NSMaxRange(target) <= editor.string.utf16.count else { return }
+        editor.breakUndoCoalescing()
+        editor.insertText(text, replacementRange: target)
+        editor.breakUndoCoalescing()
+        editor.scrollRangeToVisible(editor.selectedRange())
+        refresh()
+    }
+
+    @objc func clearDraft() {
+        present(.draft)
+        if !editor.string.isEmpty { insert("", replacing: NSRange(location: 0, length: editor.string.utf16.count)) }
+    }
+    @objc func undoDraft() { present(.draft); editor.undoManager?.undo() }
+    @objc private func copyDraft() {
+        guard !editor.string.isEmpty else { inform("请先写下要复制的内容。"); return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        inform(board.setString(editor.string, forType: .string) ? "已复制。到目标输入框按 ⌘V 粘贴。" : "复制失败，请重试。")
+    }
+}
