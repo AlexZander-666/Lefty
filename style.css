@@ -40,7 +40,7 @@ svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .external { width: .92em; height: .92em; }
 .symbols { position: absolute; width: 0; height: 0; }
 
-/* Decorative stars absorb clicks so they don't trigger the canvas ripple. */
+/* Each label and its star share one hit target. */
 .star {
   --glow: #8cdcff;
   position: absolute;
@@ -60,13 +60,28 @@ svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.8; }
   will-change: transform;
   border-radius: 24px;
 }
-.star:nth-child(3n) { --glow: #ffcd8e; }
-nav > span.star {
-  width: 44px;
-  height: 44px;
-  margin: -24px 0 0 -22px;
-  padding: 0;
-  cursor: default;
+.star.support-star { --glow: #ffcd8e; color: #ffe2b3; }
+#support { text-align: center; width: min(390px, 92vw); }
+#support form button { position: absolute; right: 12px; top: 12px; }
+#support a { min-height: 46px; padding: 0 18px; background: #caebfa; color: #071721; border-radius: 12px; font-weight: 600; }
+#support small { display: block; margin-top: 12px; color: var(--muted); }
+#support-status { margin: 10px 0 24px; color: #ffe2b3; }
+.spark { position: relative; font-size: 48px; color: #ffdf9e; text-shadow: 0 0 24px #ffbd61; }
+@media (prefers-reduced-motion: no-preference) {
+  #support[open] .spark::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    box-shadow: 40px 0, -40px 0, 0 32px, 0 -32px, 26px 23px, -26px -23px, 26px -23px, -26px 23px;
+    animation: scatter .85s ease-out both;
+  }
+}
+@keyframes scatter {
+  from { transform: scale(.12) rotate(-30deg); }
+  to { transform: scale(1.8) rotate(15deg); opacity: 0; }
 }
 .star::before, .star::after, .star span::before {
   content: "";

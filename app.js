@@ -11,6 +11,7 @@
   const language = $('#language');
   const reader = $('#reader');
   const download = $('#download');
+  const support = $('#support');
   const english = () => document.documentElement.lang === 'en';
   const t = (zh, en) => english() ? en : zh;
   let platform = /Mac/.test(navigator.userAgentData?.platform || navigator.platform) ? 'mac' : 'win';
@@ -103,10 +104,49 @@
       clearTimeout(timeout);
     }
   };
+  const supportKey = 'lefty.support.v1';
+  const status = $('#support-status');
+  let vote = '', sending = false;
+  for (const star of all('.support-star')) {
+    star.onclick = async () => {
+      if (!support.open) support.showModal();
+      if (sending) return;
+      sending = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      try {
+        if (vote !== 'done') {
+          try { vote = localStorage.getItem(supportKey) || vote; } catch {}
+        }
+        const recorded = vote === 'done';
+        status.textContent = t('正在获取支持数…', 'Checking website support…');
+        if (!vote) vote = crypto.randomUUID();
+        if (!recorded) {
+          try { localStorage.setItem(supportKey, vote); } catch {}
+        }
+        const response = await fetch('https://lefty-support-az666.pure-lucky666.chatgpt.site/support', {
+          method: recorded ? 'GET' : 'POST',
+          body: recorded ? undefined : vote,
+          credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
+        });
+        if (!response.ok) throw new Error();
+        const {count} = await response.json();
+        if (!Number.isSafeInteger(count) || count < 1) throw new Error();
+        vote = 'done';
+        try { localStorage.setItem(supportKey, vote); } catch {}
+        status.textContent = t('已支持 · 网站支持数 ', 'Supported · Website total ') + count.toLocaleString();
+      } catch {
+        status.textContent = t('暂时无法确认支持数，请稍后再试。', 'Could not confirm the count. Try again later.');
+      } finally {
+        clearTimeout(timeout);
+        sending = false;
+      }
+    };
+  }
   reader.onclose = () => {
     if (!reader.open && page() !== 'home') location.replace('#home');
   };
-  for (const popup of [reader, download]) {
+  for (const popup of [reader, download, support]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;
       const box = popup.getBoundingClientRect();
@@ -159,6 +199,10 @@
     language.setAttribute('aria-label', t('Switch to English', '切换到中文'));
     $('.platforms').setAttribute('aria-label', t('下载选项','Download options'));
     $('nav').setAttribute('aria-label', t('星系导航', 'Galaxy navigation'));
+    for (const star of all('.support-star')) {
+      star.title = t('点我支持左助，网站支持数加一', 'Click me to support Lefty on this site');
+      star.setAttribute('aria-label', star.title);
+    }
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
     selectPlatform(platform);
     showPage();

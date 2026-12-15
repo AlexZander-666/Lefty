@@ -23,11 +23,11 @@
 
   <canvas id="galaxy" aria-hidden="true"></canvas>
   <nav aria-label="星系导航">
-    <span class="star" aria-hidden="true"></span>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
     <a class="star" href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><span>GitHub</span></a>
-    <span class="star" aria-hidden="true"></span>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
     <a class="star" href="#alex" aria-haspopup="dialog"><span data-en="About Alex">关于 Alex</span></a>
-    <span class="star" aria-hidden="true"></span>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
     <button class="star" type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
   </nav>
   <main>
@@ -55,6 +55,14 @@
     </section>
 
   </main>
+  <dialog id="support" aria-labelledby="support-title">
+    <form method="dialog"><button type="submit" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
+    <div class="spark" aria-hidden="true">✦</div>
+    <h2 id="support-title" data-en="Support Lefty">支持左助</h2>
+    <p id="support-status" role="status"></p>
+    <a href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg><span data-en="Star Lefty on GitHub">去 GitHub 点 Star</span></a>
+    <small data-en="Optional · Sign in on GitHub and select Star.">自愿参与 · 登录 GitHub 后点击 Star</small>
+  </dialog>
   <dialog id="reader" aria-labelledby="features-title">
     <form method="dialog"><button type="submit" id="dismiss" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <section id="features" class="inner" hidden>
