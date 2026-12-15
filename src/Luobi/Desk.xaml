@@ -107,6 +107,7 @@
         FontSize="18" MinHeight="100" MaxHeight="190" VerticalScrollBarVisibility="Auto"
         TextChanged="DraftChanged" SelectionChanged="SelectionChanged" UndoLimit="100"/>
      </Grid>
+     <local:DictationBar x:Name="Voice" Margin="3,0,3,10"/>
      <Border x:Name="Drawer" Visibility="Collapsed" CornerRadius="13" Background="{DynamicResource Layer}" Margin="0,0,0,12" Padding="10">
       <StackPanel>
        <DockPanel>
@@ -114,27 +115,11 @@
          <Path Data="M5,5 L15,15 M15,5 L5,15"/>
         </Button>
         <TextBlock x:Name="DrawerTitle" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0"/>
-        <WrapPanel x:Name="Modes" Orientation="Horizontal" Visibility="Collapsed">
-         <Button x:Name="TypeMode" Click="InputClick" Content="{DynamicResource Text.Pinyin}" ToolTip="{DynamicResource Text.PinyinHint}"/>
-         <Button x:Name="EnglishMode" Click="InputClick" Content="{DynamicResource Text.EnglishMode}" ToolTip="{DynamicResource Text.EnglishInput}"/>
-         <Button x:Name="InkMode" Click="InputClick" Content="{DynamicResource Text.Ink}" ToolTip="{DynamicResource Text.InkHint}"/>
-         <Button x:Name="SymbolMode" Click="InputClick" Content="{DynamicResource Text.Symbols}" ToolTip="{DynamicResource Text.SymbolsHint}"/>
-        </WrapPanel>
        </DockPanel>
-       <local:Phonetic x:Name="PinyinPad" Visibility="Collapsed" Margin="0,7,0,0"/>
-       <local:EnglishPad x:Name="LatinPad" Visibility="Collapsed" Margin="0,7,0,0"/>
-       <local:Handwriting x:Name="InkPad" Visibility="Collapsed" Margin="0,7,0,0"/>
-       <StackPanel x:Name="Symbols" Visibility="Collapsed">
-        <WrapPanel Margin="0,6,0,3">
-         <Button Content="{DynamicResource Text.Punctuation}" Tag="Punctuation" Click="CategoryClick"/>
-         <Button Content="{DynamicResource Text.Math}" Tag="Math" Click="CategoryClick"/>
-         <Button Content="{DynamicResource Text.Arrows}" Tag="Arrows" Click="CategoryClick"/>
-         <Button Content="{DynamicResource Text.Emoji}" Tag="Emoji" Click="CategoryClick"/>
-        </WrapPanel>
-        <WrapPanel x:Name="Characters"/>
-       </StackPanel>
        <WrapPanel x:Name="Extra" Visibility="Collapsed" Margin="0,5,0,0">
         <Button x:Name="Customize" Content="{DynamicResource Text.Customize}" Click="CustomizeClick" Background="{DynamicResource Paper}" ToolTip="{DynamicResource Text.CustomizeHint}"/>
+        <Button x:Name="VoicePreferences" Click="VoicePreferencesClick" />
+        <Button Content="{DynamicResource Text.ImageTools}" Click="ImageToolsClick" Background="{DynamicResource Paper}"/>
         <Button x:Name="Simulate" Click="SimulateClick" Content="{DynamicResource Text.Simulate}" ToolTip="{DynamicResource Text.SimulateHint}"/>
         <Button x:Name="Pin" Click="PinClick" ToolTip="{DynamicResource Text.PinHint}"><TextBlock x:Name="PinTitle" Text="{DynamicResource Text.Pinned}"/></Button>
         <Button x:Name="Follow" Click="FollowClick" ToolTip="{DynamicResource Text.FollowHint}"><TextBlock x:Name="FollowTitle" Text="{DynamicResource Text.Follow}"/></Button>
@@ -145,6 +130,7 @@
         <Button Content="{DynamicResource Text.Clear}" Click="ClearClick" ToolTip="{DynamicResource Text.ClearHint}"/>
         <Button Content="{DynamicResource Text.Tour}" Click="TourClick"/>
         <Button Content="{DynamicResource Text.Guide}" Click="HelpClick"/>
+        <Button x:Name="Updates" Content="{DynamicResource Text.Updates}" Click="UpdatesClick"/>
        </WrapPanel>
        <StackPanel x:Name="Tools" Visibility="Collapsed">
         <WrapPanel Margin="0,7,0,0">
@@ -160,6 +146,19 @@
         </Grid>
         <TextBlock Text="{DynamicResource Text.Explain}" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" FontSize="12" Margin="4,5,0,0"/>
        </StackPanel>
+       <WrapPanel x:Name="CaptureActions" Margin="3,6,3,0" Visibility="Collapsed" Focusable="True">
+        <Button x:Name="PinCapture" Content="{DynamicResource Text.PinCapture}" Click="PinCaptureClick"
+                Background="{DynamicResource Paper}" Padding="9,4"/>
+        <Button Content="{DynamicResource Text.CopyCapture}" Click="CopyCaptureClick" Padding="9,4" Margin="3,0"/>
+        <Button x:Name="CopyFull" Content="{DynamicResource Text.CopyFull}" Click="CopyFullClick" Padding="9,4"/>
+        <Button x:Name="Markup" Click="MarkupClick" Padding="6,4" Background="{DynamicResource Paper}" AutomationProperties.Name="{DynamicResource Text.Markup}">
+         <StackPanel Orientation="Horizontal">
+          <Image x:Name="PicturePreview" Width="30" Height="22" Margin="0,0,5,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Text="{DynamicResource Text.Markup}" VerticalAlignment="Center"/>
+         </StackPanel>
+        </Button>
+        <Button Content="{DynamicResource Text.PictureMore}" Click="CaptureMoreClick" Padding="8,4"/>
+       </WrapPanel>
        <TextBox x:Name="Query" Visibility="Collapsed" Margin="3,8,3,0" AutomationProperties.Name="{DynamicResource Text.Filter}" TextChanged="FilterChanged"/>
        <ScrollViewer x:Name="ResultScroll" MaxHeight="145" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel x:Name="Results"/>
@@ -175,8 +174,8 @@
       <TextBlock x:Name="TypingGuide" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,6,0"/>
      </DockPanel>
      <DockPanel LastChildFill="False">
-      <Button x:Name="InputMenu" Click="InputClick" ToolTip="{DynamicResource Text.InputsHint}" AutomationProperties.Name="{DynamicResource Text.Input}" Padding="7,5" Margin="0,0,3,0">
-       <Path Data="M3,4 H17 Q19,4 19,6 V14 Q19,16 17,16 H3 Q1,16 1,14 V6 Q1,4 3,4 M5,8 h.1 M8.3,8 h.1 M11.7,8 h.1 M15,8 h.1 M6,12 H14"/>
+      <Button x:Name="Mic" Click="MicClick" Padding="7,5" Margin="0,0,3,0">
+       <Path Data="M7,5 A3,3 0 0 1 13,5 V9 A3,3 0 0 1 7,9 Z M4,9 A6,6 0 0 0 16,9 M10,15 V18 M7,18 H13"/>
       </Button>
       <Button x:Name="Scan" Click="ScanClick" ToolTip="{DynamicResource Text.OCRHint}" AutomationProperties.Name="{DynamicResource Text.OCR}" Padding="7,5">
        <Path Data="M2,7 V4 Q2,2 4,2 H7 M13,2 H16 Q18,2 18,4 V7 M18,13 V16 Q18,18 16,18 H13 M7,18 H4 Q2,18 2,16 V13 M6.5,7 H13.5 M10,7 V14"/>

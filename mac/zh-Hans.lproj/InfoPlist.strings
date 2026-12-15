@@ -1,3 +1,4 @@
 "CFBundleName" = "纸波纹";
 "CFBundleDisplayName" = "纸波纹";
 "NSScreenCaptureUsageDescription" = "仅识别你主动框选区域中的文字。";
+"NSMicrophoneUsageDescription" = "只在你开启听写时录音。语音在本机转写，不保存或上传。";

@@ -11,16 +11,16 @@ internal static partial class Checks
     {
         var draft = new TextBox { Text = "用户内容 • Draft" };
         var hex = new TextBox { Text = "#224466" };
-        var pinyin = new Phonetic { Visibility = Visibility.Collapsed };
+        var query = new TextBox { Visibility = Visibility.Collapsed };
         var quick = new TextBox { ContextMenu = null };
         var original = new ContextMenu();
         var custom = new TextBox { ContextMenu = original };
         var panel = new StackPanel
         {
-            Children = { draft, new Border { Child = hex }, pinyin, quick, custom }
+            Children = { draft, new Border { Child = hex }, query, quick, custom }
         };
         var window = new Window { Content = panel };
-        var fields = new[] { draft, hex, pinyin.Composition };
+        var fields = new[] { draft, hex, query };
         var commands = new[] { ApplicationCommands.Undo, ApplicationCommands.Redo,
             ApplicationCommands.Cut, ApplicationCommands.Copy, ApplicationCommands.Paste, ApplicationCommands.SelectAll };
         var shortcuts = new[] { "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A" };

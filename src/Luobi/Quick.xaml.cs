@@ -19,6 +19,7 @@ internal partial class Quick : Window
     private string saveShortcutLabel = "Ctrl+S";
     private int index, first, wheelRemainder;
     internal event Action? OpenDesk;
+    internal Chord? VoiceShortcut { get; set; } = KeyMap.DefaultVoice;
     internal Func<Key, ModifierKeys, bool> IsSaveShortcut { get; set; } =
         (key, modifiers) => key == Key.S && modifiers == ModifierKeys.Control;
     internal string SaveShortcutLabel
@@ -33,12 +34,11 @@ internal partial class Quick : Window
     internal bool HasDraft => Entry.Text.Length > 0 || notes.Count > 0;
     internal int Count => notes.Count;
 
-    internal Quick() : this(Clipboard.SetText) { }
-
-    internal Quick(Action<string> copy)
+    internal Quick(Action<string> copy, Appearance? initial = null)
     {
         this.copy = copy;
         InitializeComponent();
+        Voice.Attach(this, Entry, Mic, () => composing, Error);
         AllowsTransparency = !SystemAcrylicAvailable();
         SourceInitialized += (_, _) => ApplyGlass();
         DpiChanged += (_, e) => { if (!AllowsTransparency) SetCorners(e.NewDpi); };
@@ -53,7 +53,7 @@ internal partial class Quick : Window
             composing = e.TextComposition.CompositionText.Length != 0);
         TextCompositionManager.AddPreviewTextInputHandler(Entry, (_, _) => composing = false);
         Entry.LostKeyboardFocus += (_, _) => composing = false;
-        Configure(Appearance.Default);
+        Configure(initial ?? Appearance.Default);
     }
 
     private string L(string zh, string en) => english ? en : zh;
@@ -63,6 +63,7 @@ internal partial class Quick : Window
         english = style.English;
         dark = style.Dark;
         Palette.Apply(this, style);
+        Voice.Configure(english, VoiceShortcut);
         InputMethod.SetPreferredImeState(Entry, english ? InputMethodState.Off : InputMethodState.DoNotCare);
         Title = L("纸波纹 · 快写", "Zephyr · Quick Note");
         Prompt.Text = L("此刻想记下什么？", "What’s on your mind?");
@@ -122,14 +123,34 @@ internal partial class Quick : Window
     }
 
     private void KeyPressed(object sender, KeyEventArgs e) =>
-        e.Handled = HandleKey(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers, composing);
+        e.Handled = HandleKey(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers, composing, e.IsRepeat);
 
-    internal bool HandleKey(Key key, ModifierKeys modifiers, bool imeActive = false)
+    private void MicClick(object sender, RoutedEventArgs e)
     {
+        ResetFeedback();
+        Voice.Toggle();
+    }
+
+    internal bool HandleKey(Key key, ModifierKeys modifiers, bool imeActive = false, bool repeat = false)
+    {
+        if (key == Key.Escape && modifiers == ModifierKeys.None && Voice.Cancel())
+        {
+            Entry.Focus();
+            return true;
+        }
         if (imeActive || key is Key.ImeProcessed or Key.DeadCharProcessed) return false;
-        if (modifiers == ModifierKeys.None && key == Key.Escape) { Hide(); return true; }
+        if (modifiers == ModifierKeys.None && key == Key.Escape)
+        {
+            if (!repeat) Hide();
+            return true;
+        }
         if (Writing.IsVisible)
         {
+            if (VoiceShortcut == new Chord(key, modifiers))
+            {
+                if (!repeat) { ResetFeedback(); Voice.Toggle(); }
+                return true;
+            }
             if (modifiers == ModifierKeys.Control && key == Key.E) { Workspace(); return true; }
             if (IsSaveShortcut(key, modifiers))
             {
@@ -183,6 +204,7 @@ internal partial class Quick : Window
             return;
         }
         notes.Insert(0, value);
+        Rows.Children.Clear();
         if (notes.Count > HistoryLimit) notes.RemoveAt(HistoryLimit);
         ClearField();
         Hide();
@@ -215,15 +237,18 @@ internal partial class Quick : Window
     private void MoveSelection(int direction)
     {
         if (notes.Count == 0) return;
-        index = Math.Clamp(index + direction, 0, notes.Count - 1);
+        int next = Math.Clamp(index + direction, 0, notes.Count - 1);
         ResetFeedback();
-        RefreshRows();
+        if (next != index)
+        {
+            index = next;
+            RefreshRows();
+        }
         if (IsActive) Recent.Focus();
     }
 
     private void RefreshRows()
     {
-        Rows.Children.Clear();
         Heading.Text = L("最近快写", "Recent notes");
         ClearRecent.Visibility = notes.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Position.Text = notes.Count == 0 ? "" : $"{index + 1} / {notes.Count}";
@@ -231,24 +256,40 @@ internal partial class Quick : Window
             ? L($"还没有快写。在快写框按 {SaveShortcutLabel} 保存。", $"No notes yet. Press {SaveShortcutLabel} in Quick Note to save one.")
             : L("滚轮或 ↑ ↓ 选择，回车复制", "Scroll or use ↑ ↓ to select. Enter copies.");
         first = Math.Clamp(first, Math.Max(0, index - PageSize + 1), Math.Min(index, Math.Max(0, notes.Count - PageSize)));
+        if (notes.Count == 0) Rows.Children.Clear();
         for (int i = first; i < Math.Min(first + PageSize, notes.Count); ++i)
         {
-            var note = notes[i].Trim();
-            int length = Math.Min(160, note.Length);
-            if (length < note.Length && char.IsHighSurrogate(note[length - 1])) --length;
-            string summary = note[..length].Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' ');
-            var row = new Button
+            if (Rows.Children.Count == i - first)
             {
-                Content = new TextBlock { Text = summary, TextTrimming = TextTrimming.CharacterEllipsis },
-                Height = 40, Margin = new Thickness(0, 1, 0, 1), Tag = i, FontSize = 15
-            };
-            if (i == index)
+                var button = new Button
+                {
+                    Content = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis },
+                    Height = 40, Margin = new Thickness(0, 1, 0, 1), FontSize = 15
+                };
+                button.Click += RowClick;
+                Rows.Children.Add(button);
+            }
+            var row = (Button)Rows.Children[i - first];
+            if (row.Tag is not int number || number != i)
+            {
+                row.Tag = i;
+                var note = notes[i].AsSpan().Trim();
+                int length = Math.Min(160, note.Length);
+                if (length < note.Length && char.IsHighSurrogate(note[length - 1])) --length;
+                ((TextBlock)row.Content).Text = note[..length].ToString()
+                    .Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' ');
+            }
+            bool highlighted = row.ReadLocalValue(BackgroundProperty) != DependencyProperty.UnsetValue;
+            if (i == index && !highlighted)
             {
                 row.SetResourceReference(BackgroundProperty, "Accent");
                 row.SetResourceReference(ForegroundProperty, "OnAccent");
             }
-            row.Click += RowClick;
-            Rows.Children.Add(row);
+            else if (i != index && highlighted)
+            {
+                row.ClearValue(BackgroundProperty);
+                row.ClearValue(ForegroundProperty);
+            }
         }
     }
 
@@ -301,6 +342,7 @@ internal partial class Quick : Window
     {
         if (closing) return;
         closing = true;
+        Voice.Cancel();
         notes.Clear();
         Rows.Children.Clear();
         ClearField();

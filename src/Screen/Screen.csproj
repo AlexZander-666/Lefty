@@ -3,9 +3,17 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
+    <OcrOutput>$(BaseIntermediateOutputPath)$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\native\</OcrOutput>
   </PropertyGroup>
   <ItemGroup>
+    <FileWrites Include="$(OcrOutput)Zephyr.Windows.dll;$(OcrOutput)Ocr.obj;$(OcrOutput)Ocr.lib;$(OcrOutput)Ocr.exp" />
+    <None Include="$(OcrOutput)Zephyr.Windows.dll" Link="Zephyr.Windows.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="ToolGood.Words.Pinyin" Version="3.1.0.4" />
     <None Include="../../docs/licenses/ToolGood.Words.Pinyin.txt" Link="licenses/ToolGood.Words.Pinyin.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="BuildNativeOcr" BeforeTargets="CoreCompile"
+          Inputs="Ocr.cpp;build-ocr.cmd" Outputs="$(OcrOutput)Zephyr.Windows.dll">
+    <MakeDir Directories="$(OcrOutput)" />
+    <Exec Command="call build-ocr.cmd &quot;$(OcrOutput).&quot;" />
+  </Target>
 </Project>

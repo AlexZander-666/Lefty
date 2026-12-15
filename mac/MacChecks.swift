@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CoreImage
 
 @MainActor
 func macChecks(arguments: [String]) throws {
@@ -8,8 +9,47 @@ func macChecks(arguments: [String]) throws {
         print("PASS \(name)")
     }
 
-    // Exercise offscreen sample views only. No status item, hotkeys, user
+    // Exercise offscreen sample views only. No microphone, downloads, status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
+    let updateJSON = """
+    {"tag_name":"v1.10","draft":false,"prerelease":false,"assets":[
+        {"name":"ZBW-v1.10-win-x64.zip","id":7,"size":3},
+        {"name":"ZBW-v1.10-macos-universal.zip","id":8,"size":3,
+         "digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}
+    """
+    func update(_ json: String, _ current: String = "1.9.9") throws -> MacUpdate? {
+        try MacUpdate.available(in: Data(json.utf8), current: current)
+    }
+    guard let package = try update(updateJSON) else { throw OutlineError.invalid }
+    try check(package.id == 8 && package.name == "ZBW-v1.10-macos-universal.zip", "numeric update and exact Mac package")
+    try check(try update(updateJSON, "1.10.0") == nil && update(updateJSON, "2.0") == nil,
+              "equal and older releases never prompt for download")
+    try check(try update(updateJSON.replacingOccurrences(of: "v1.10", with: "v1.10.1")
+        .replacingOccurrences(of: "\"v1.10.1\"", with: "\"1.10.1\""), "1.10") != nil, "patch update without v prefix")
+    for (from, to) in [("v1.10", "v1.10-rc.1"), ("v1.10", "v1.010"), ("false", "true"),
+                       ("macos", "../macos"), ("sha256:", "md5:"), ("\"size\":3", "\"size\":1073741825")] {
+        try check((try? update(updateJSON.replacingOccurrences(of: from, with: to))) == nil,
+                  "ignore unsafe or unsupported update metadata \(to)")
+    }
+    do {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func save(_ payload: String) throws -> URL {
+            try package.save(in: folder) { write in try write(Data(payload.utf8)) }
+        }
+        for invalid in ["ab", "bad", "abcd"] {
+            let rejected = (try? save(invalid)) == nil
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            try check(rejected && files.isEmpty, "discard interrupted or corrupt updates")
+        }
+        let zip = try save("abc")
+        try check(zip.lastPathComponent == package.name && (try? Data(contentsOf: zip)) == Data("abc".utf8),
+                  "save verified update ZIP")
+        try Data("keep".utf8).write(to: zip)
+        try check((try? save("abc")) == nil && (try? Data(contentsOf: zip)) == Data("keep".utf8),
+                  "do not overwrite downloads")
+    }
     let desk = Desk(style: .standard)
     func fullSuggestionRows(_ tools: DraftTools, count: Int) -> Bool {
         tools.layoutSubtreeIfNeeded()
@@ -22,7 +62,7 @@ func macChecks(arguments: [String]) throws {
                rows.allSatisfy { $0.frame.minY >= visible.minY && $0.frame.maxY <= visible.maxY }
     }
     // This guard applies only to synthetic English fixtures. User drafts, real
-    // OCR output and explicitly chosen Pinyin candidates must remain verbatim.
+    // OCR output and dictated content must remain verbatim.
     func containsHan(_ view: NSView) -> Bool {
         guard !view.isHidden else { return false }
         var labels = [view.toolTip ?? ""]
@@ -59,15 +99,67 @@ func macChecks(arguments: [String]) throws {
               "editor tracks panel width")
     try snapshot("start")
     let defaults = Shortcuts()
-    try check(defaults.all.map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4", "⌃S"] &&
+    try check(defaults.all.map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4", "⌃S", "⌃⇧A"] &&
               defaults.problem(.standard) == nil && LocalShortcut.allCases.compactMap({ defaults.local($0)?.label }) == ["⌃W", "⌃R", "⌃Q"],
               "one-hand Control shortcuts for global, save and panel actions")
+    let catalog = VoiceFile.catalog
+    try check(Set(catalog.map(\.id)).isSuperset(of: ["arm", "intel", "qwen", "nano5", "nano8", "full"]) &&
+              catalog.allSatisfy { $0.sha256.count == 64 && $0.url.scheme == "https" && $0.size > 0 },
+              "pinned offline speech downloads")
+    do {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = VoiceFile(id: "sample", name: "sample.bin", url: folder, size: 3,
+                                sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        let source = folder.appendingPathComponent("import")
+        try Data("abc".utf8).write(to: source)
+        try fixture.install(source, in: folder)
+        try Data("bad".utf8).write(to: source)
+        var rejected = false
+        do { try fixture.install(source, in: folder) } catch VoiceError.invalidFile { rejected = true }
+        let kept = try Data(contentsOf: fixture.path(in: folder))
+        try check(rejected && fixture.present(in: folder) && kept == Data("abc".utf8),
+                  "speech file integrity check preserves previous model after corrupt import")
+    }
+    try check(VoiceSelection(model: "dual", language: "en").resolved == "nano8" &&
+              VoiceSelection(model: "dual", language: "auto").resolved == "qwen" &&
+              VoiceSelection(model: "nano5", language: "zh").resolved == "nano5",
+              "voice language selects one local model")
+    let recording = VoicePCM.Recording([Float](repeating: 0.25, count: 24000), rate: 48000)
+    let wav = try recording.consume()
+    try check((try? recording.consume()) == nil, "raw samples are discarded after WAV conversion")
+    let pcmLength = wav[40..<44].reversed().reduce(0) { $0 * 256 + Int($1) }
+    try check(wav.starts(with: Data("RIFF".utf8)) && wav[24] == 0x80 && wav[25] == 0x3e &&
+              wav[34] == 16 && abs(wav.count - 16044) < 256 && pcmLength == wav.count - 44,
+              "speech captured at 48 kHz becomes 16 kHz mono PCM in memory")
+    try check((try? VoicePCM.wav([Float](repeating: 0, count: 8000), rate: 16000)) == nil &&
+              (try? VoicePCM.wav([Float](repeating: 0.2, count: 8000 * VoicePCM.limit + 1), rate: 8000)) == nil,
+              "silence and overlong recordings never reach the speech helper")
+    let voiceDraft = Quick(style: .standard)
+    voiceDraft.panel.makeFirstResponder(voiceDraft.editor)
+    voiceDraft.editor.string = "A👋B"
+    voiceDraft.editor.setSelectedRange(NSRange(location: 1, length: 2))
+    let target = VoiceTarget(voiceDraft.editor)
+    try check(target.matches(voiceDraft.editor), "voice target includes UTF-16 selection")
+    voiceDraft.editor.setSelectedRange(NSRange(location: 0, length: 0))
+    try check(!target.matches(voiceDraft.editor), "moved caret requires speech preview")
+    voiceDraft.editor.setSelectedRange(target.range)
+    try check(VoiceTarget.insert("你好", into: voiceDraft.editor) && voiceDraft.editor.string == "A你好B",
+              "speech replaces the original selection")
+    voiceDraft.editor.undoManager?.undo()
+    try check(voiceDraft.editor.string == "A👋B" && !VoiceTarget.insert(String(repeating: "x", count: 32768), into: voiceDraft.editor),
+              "speech edit undoes in one step and respects note size")
+    let oldKeys = Data(#"{"write":{"name":"A","mask":4608},"recent":{"name":"2","mask":4096},"workspace":{"name":"3","mask":4096},"scan":{"name":"4","mask":4096},"save":{"name":"S","mask":4096}}"#.utf8)
+    let migrated = Shortcuts.decode(oldKeys)
+    try check(migrated.write == defaults.voice && migrated.localVoice == nil && migrated.problem(.standard, keeping: migrated) == nil,
+              "old global voice chord keeps priority over the new local default")
     var priorKeys = defaults
     priorKeys.save = KeyChord("W")
     priorKeys.write = KeyChord("Q")
     let priorData = try JSONEncoder().encode(priorKeys)
     try check(Shortcuts.decode(priorData) == priorKeys && priorKeys.local(.appearance) == nil &&
-              priorKeys.local(.input) == nil && priorKeys.problem(.standard) != nil &&
+              priorKeys.local(.workspace) == nil && priorKeys.problem(.standard) != nil &&
               priorKeys.problem(.standard, keeping: priorKeys) == nil,
               "legacy custom chords win over new local defaults but new collisions are rejected")
     func sendControl(_ key: KeyChord, to panel: NSPanel) throws {
@@ -78,19 +170,8 @@ func macChecks(arguments: [String]) throws {
         panel.sendEvent(event)
     }
     let workspaceKeys = Desk(style: .standard)
-    try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
-    try check(workspaceKeys.mode == .input, "AppKit Control Q opens input tools")
-    for index in [1, 2, 3, 0] {
-        try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
-        try check(workspaceKeys.mode == .input && workspaceKeys.input.selectedMode == index,
-                  "Control Q cycles input modes in tab order \(index)")
-    }
-    workspaceKeys.input.key("n")
-    try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
-    try check(workspaceKeys.input.hasPendingInput && workspaceKeys.input.selectedMode == 0,
-              "Control Q preserves pending Pinyin")
-    workspaceKeys.panel.cancelOperation(nil)
-    try check(workspaceKeys.mode == .draft, "Escape returns to the draft")
+    try check(workspaceKeys.voice.button.toolTip?.contains("⌃⇧A") == true && workspaceKeys.mode == .draft,
+              "workspace exposes local voice shortcut without recording at startup")
     try sendControl(KeyChord("R"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .correction, "AppKit Control R opens revision")
     try sendControl(KeyChord("R"), to: workspaceKeys.panel)
@@ -128,6 +209,22 @@ func macChecks(arguments: [String]) throws {
             style.english = english
             style.dark = theme == 1
             style.ivory = theme == 2
+            let updates = UpdatePanel(style: style, current: "1.9.9")
+            updates.offer(package)
+            guard let updateView = updates.window?.contentView else { throw OutlineError.invalid }
+            let updateActions = updateView.subviews.compactMap { $0 as? StudioButton }
+            try check(updates.window?.backgroundColor == style.paper && updates.window?.isVisible == false &&
+                      updateActions.count == 3 && updateActions.allSatisfy { $0.isEnabled && updateView.bounds.contains($0.frame) },
+                      "localized update offer without network access")
+            try snapshot("updates-\(theme)-\(english ? "en" : "zh")", view: updateView)
+            let packs = VoicePacks(style: style, selection: VoiceSelection(model: "qwen", language: "auto"), fixture: true)
+            guard let voiceView = packs.window?.contentView else { throw OutlineError.invalid }
+            let packActions = voiceView.subviews.compactMap { $0 as? StudioButton }
+            try check(packs.window?.backgroundColor == style.paper && packs.window?.isVisible == false &&
+                      packActions.count == 8 && packActions.filter(\.isEnabled).count == 5 &&
+                      packActions.allSatisfy { voiceView.bounds.contains($0.frame) },
+                      "speech settings follow theme without making requests")
+            try snapshot("dictation-\(theme)-\(english ? "en" : "zh")", view: voiceView)
             var dismissed = 0
             let tour = Tutorial(style: style, shortcuts: custom, active: Set(registry.active.keys)) { dismissed += 1 }
             guard let surface = tour.contentView else { throw OutlineError.invalid }
@@ -193,9 +290,9 @@ func macChecks(arguments: [String]) throws {
         view.layoutSubtreeIfNeeded()
         view.cacheDisplay(in: view.bounds, to: image)
         func pixel(_ x: Int, _ y: Int) -> NSColor? {
-            image.colorAt(x: x * image.pixelsWide / 540, y: y * image.pixelsHigh / 404)?.usingColorSpace(.sRGB)
+            image.colorAt(x: x * image.pixelsWide / 540, y: y * image.pixelsHigh / 448)?.usingColorSpace(.sRGB)
         }
-        let differences = [80, 324].map { y in
+        let differences = [80, 368].map { y in
             abs((pixel(161, y)?.brightnessComponent ?? 0) - (pixel(230, y)?.brightnessComponent ?? 0))
         }
         try check((pixel(5, 5)?.alphaComponent ?? 0) > 0.98 &&
@@ -210,6 +307,28 @@ func macChecks(arguments: [String]) throws {
               "bundled Zephyr template for the input and status bar")
     try check(!quick.hasDraft && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
               "quick launch uses a native glass editor")
+    let leftScreen = CGRect(x: -1600, y: 140, width: 1600, height: 900)
+    let placement = LaunchMark.placement(on: leftScreen)
+    try check(LaunchMark.make(on: leftScreen, reduceMotion: true) == nil,
+              "reduced motion skips the launch window")
+    guard let logo = LaunchMark.make(on: leftScreen, reduceMotion: false) else { throw OutlineError.invalid }
+    try check(!logo.isVisible && !logo.canBecomeKey && !logo.canBecomeMain && logo.ignoresMouseEvents &&
+              !logo.isOpaque && !logo.hasShadow && logo.title.isEmpty &&
+              placement.midX == leftScreen.midX && placement.midY == leftScreen.midY,
+              "transparent launch logo centers on the selected display without taking focus")
+    try check(logo.checkTimeline(), "launch fades in, sweeps, and fades out in 1.6 seconds")
+    try check(LaunchMark.editorOpacity(at: 1.1) == 0 && LaunchMark.editorOpacity(at: 1.35) == 0.5 &&
+              LaunchMark.editorOpacity(at: 1.6) == 1, "the quick window fades in as the logo fades away")
+    quick.prepareLaunch(logo)
+    try check(quick.launching && quick.panel.alphaValue == 0 && quick.panel.ignoresMouseEvents,
+              "the editor stays transparent while the logo is active")
+    try check(!quick.key(0, modifiers: []) && !quick.launching &&
+              quick.panel.alphaValue == 1 && !quick.panel.ignoresMouseEvents,
+              "typing cancels the logo without consuming the first key")
+    quick.prepareLaunch(logo)
+    quick.hide()
+    quick.prepare(.write)
+    try check(!quick.launching && quick.panel.alphaValue == 1, "hidden launch never replays")
     try snapshot("quick", view: quick.panel.contentView)
     var studioCalls = 0
     var workspaceCalls = 0
@@ -341,18 +460,16 @@ func macChecks(arguments: [String]) throws {
     desk.tools.query.stringValue = "bj"
     desk.tools.update()
     try check(desk.tools.suggestions.map(\.text) == ["北京大学"], "pinyin initials filter recognized words")
+    desk.tools.query.stringValue = "beijing"
+    desk.tools.update()
+    try check(desk.tools.suggestions.map(\.text) == ["北京大学"], "full Pinyin works after filtering by initials")
+    desk.tools.query.stringValue = "bj"
+    desk.tools.update()
     try snapshot("words")
     desk.editor.setSelectedRange(NSRange(location: 0, length: 0))
     desk.tools.apply(at: 0)
     try check(desk.editor.string.hasPrefix("北京大学"), "insert selected OCR result")
     let saved = desk.editor.string
-    desk.present(.input)
-    for (index, name) in ["pinyin", "latin-zh", "handwriting", "symbols"].enumerated() {
-        desk.input.showMode(index)
-        if index == 0 { desk.input.key("n") }
-        try check(desk.input.frame.width >= 300 && desk.input.frame.height == 250, "input layout \(name)")
-        try snapshot(name)
-    }
     desk.present(.draft)
     let selected = NSRange(location: 0, length: 4)
     desk.editor.setSelectedRange(selected)
@@ -395,13 +512,19 @@ func macChecks(arguments: [String]) throws {
     try check(englishDesk.tools.suggestions.count > 4 && fullSuggestionRows(englishDesk.tools, count: 4),
               "OCR starts on four complete rows with further results available")
     try snapshot("words-en", view: englishDesk.panel.contentView)
-    englishDesk.present(.input)
-    try snapshot("english", view: englishDesk.panel.contentView)
-    for (mode, name) in [(0, "pinyin-en"), (2, "ink-en"), (3, "symbols-en")] {
-        englishDesk.input.showMode(mode)
-        try snapshot(name, view: englishDesk.panel.contentView)
-    }
+    englishDesk.present(.words, lines: ["Workshop notes", "Workshop notes", "Workshop"])
+    englishDesk.tools.query.stringValue = "WORK"
+    englishDesk.tools.update()
+    try check(englishDesk.tools.suggestions.map(\.text) == ["Workshop notes", "Workshop"],
+              "deduplicate lines and tokens while preserving original order")
+    englishDesk.present(.words, lines: (0..<60).map { "line\($0)" })
+    try check(englishDesk.tools.suggestions.count == 40, "cap displayed OCR suggestions")
+    englishDesk.tools.query.stringValue = "line59"
+    englishDesk.tools.update()
+    try check(englishDesk.tools.suggestions.map(\.text) == ["line59"], "filter beyond the first page of new OCR results")
     englishDesk.hide()
+    try check(englishDesk.tools.captureText.isEmpty && englishDesk.tools.suggestions.isEmpty,
+              "hiding the panel releases OCR text and filtered results")
     var dark = Appearance.standard
     dark.dark = true
     dark.current.shape = .bubble
@@ -435,11 +558,124 @@ func macChecks(arguments: [String]) throws {
     guard let image = sample.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         throw CocoaError(.fileReadUnknown)
     }
+    try check(CapturePin.checkActions(sample), "thumbnail restores zoom and copy closes only on success")
+    try check(CaptureEditor.checkEdits(image), "opaque redaction, crop and reversible markup")
+    try check(CaptureEditor.checkStroke(), "long strokes keep every point up to the limit and shapes retain only endpoints")
+    for (label, style) in [("light", Appearance.standard), ("dark", dark), ("ivory-en", english)] {
+        let markup = CaptureEditor(image, style: style)
+        try snapshot("capture-" + label, view: markup.window?.contentView)
+        markup.close()
+    }
+    try check(!CapturePixels.fits(0, 4) && !CapturePixels.fits(32_769, 1) &&
+              !CapturePixels.fits(5_000, 5_000) && CapturePixels.fits(6_000, 4_000), "image memory bounds")
+    guard let raster = CapturePixels.context(96, 180) else { throw CocoaError(.fileReadUnknown) }
+    for y in 0..<180 {
+        raster.setFillColor(red: CGFloat(y) / 255, green: CGFloat(y % 13) / 13, blue: 0, alpha: 1)
+        raster.fill(CGRect(x: 0, y: y, width: 96, height: 1))
+    }
+    guard let rows = raster.makeImage(),
+          let first = rows.cropping(to: CGRect(x: 0, y: 0, width: 96, height: 110)),
+          let second = rows.cropping(to: CGRect(x: 0, y: 70, width: 96, height: 110)),
+          let overlap = CapturePixels.overlap(first, second),
+          let stitched = CapturePixels.stitch(first, second, overlap: overlap) else { throw CocoaError(.fileReadUnknown) }
+    try check(overlap == 40 && stitched.height == 180 && CapturePixels.overlap(first, first) == nil &&
+              CapturePixels.stitch(first, second, horizontal: true)?.width == 192 &&
+              CapturePixels.stitch(first, second, overlap: 110) == nil, "deduplicate rows and reject stationary scrolling")
+    for y in [0, 65, 70, 109, 110, 179] {
+        let point = CGPoint(x: 15, y: y)
+        try check(CapturePixels.color(stitched, point: point)?.1 == CapturePixels.color(rows, point: point)?.1,
+                  "stitched pixel alignment")
+    }
+    try check(ScreenWords.outputSize(3840, 2160) == (3840, 2160) &&
+              ScreenWords.outputSize(3840, 2160, maxEdge: CaptureAnimation.maxEdge) == (960, 540) &&
+              ScreenWords.outputSize(2160, 3840, maxEdge: CaptureAnimation.maxEdge) == (540, 960) &&
+              ScreenWords.outputSize(1, 4096, maxEdge: CaptureAnimation.maxEdge) == (1, 960) &&
+              ScreenWords.outputSize(200, 150, maxEdge: CaptureAnimation.maxEdge) == (200, 150),
+              "full-resolution stills and aspect-preserving animation capture without upscaling")
+    guard let largeFrame = CapturePixels.whiteboard(width: 1920, height: 1080) else { throw CocoaError(.fileReadUnknown) }
+    let resized = try CaptureAnimation.resize(largeFrame)
+    try check(resized.width == 960 && resized.height == 540, "macOS 13 animation resize fallback")
+    let frames = [CaptureAnimation.Frame(image: first, time: 0), CaptureAnimation.Frame(image: second, time: 0.25)]
+    for format in [CaptureAnimation.Format.gif, .apng] {
+        let sequence = try CaptureAnimation.encode(frames, format: format, duration: 0.5)
+        try check(!sequence.isEmpty, "two-frame animation round trip")
+    }
+    let payload = "Zephyr QR 425"
+    let generator = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(payload.utf8)])
+    guard let matrix = generator?.outputImage,
+          let pixels = CIContext().createCGImage(matrix, from: matrix.extent),
+          let qrCanvas = CapturePixels.context(360, 360) else { throw CocoaError(.fileReadUnknown) }
+    qrCanvas.setFillColor(gray: 1, alpha: 1)
+    qrCanvas.fill(CGRect(x: 0, y: 0, width: 360, height: 360))
+    qrCanvas.interpolationQuality = .none
+    qrCanvas.draw(pixels, in: CGRect(x: 40, y: 40, width: 280, height: 280))
+    guard let qrImage = qrCanvas.makeImage() else { throw CocoaError(.fileReadUnknown) }
+    let qrResults = try ScreenWords.qrCodes(qrImage)
+    try check(qrResults == [payload], "local QR payload stays plain text")
     let lines = try ScreenWords.recognize(image, english: true)
     try check(lines.joined().localizedCaseInsensitiveContains("Resolve"), "local Vision OCR on synthetic text")
+    let singleLine = try ScreenWords.table(image, english: true)
+    try check(singleLine == nil, "one line is not a table")
+    func cell(_ text: String, _ x: Int, _ y: Int, _ width: Int = 40) -> CaptureTable.Cell {
+        .init(text: text, box: CGRect(x: x, y: y, width: width, height: 16))
+    }
+    let tableBoxes = [cell("8", 145, 10, 15), cell("A|B", 10, 41), cell("C\\D", 11, 12), cell("Amount", 100, 40, 60)]
+    guard let tableRows = CaptureTable.markdown(tableBoxes) else { throw CocoaError(.fileReadUnknown) }
+    try check(tableRows == ["| A\\|B | Amount |", "| --- | --- |", "| C\\\\D | 8 |"],
+              "Vision bottom-up order, aligned numeric column and escaped Markdown cells")
+    let incomplete = Array(tableBoxes.dropFirst())
+    let invalidTables = [
+        incomplete,
+        incomplete + [cell("multi\nline", 145, 10, 15)],
+        incomplete + [cell("shifted", 220, 11)],
+        incomplete + [cell("between rows", 100, 24)],
+        tableBoxes + [cell("extra", 210, 41)],
+        [cell("left", 0, 10), cell("touches", 41, 10), cell("row", 0, 40), cell("two", 41, 40)],
+        [cell("a", 0, 0), cell("b", 0, 30), cell("c", 0, 60), cell("d", 0, 90)]
+    ]
+    for boxes in invalidTables {
+        try check(CaptureTable.markdown(boxes) == nil, "reject incomplete, multiline or ambiguous geometry")
+    }
+    desk.present(.words, lines: [])
+    desk.tools.attachCapture(image, scale: 2, recognizing: true)
+    try check(desk.tools.hasCapture && desk.tools.suggestions.isEmpty && desk.tools.captureActions == [true, true, false, true],
+              "pin or copy an image without OCR")
+    desk.present(.draft)
+    desk.tools.finishCapture(["stale"])
+    try check(!desk.tools.hasCapture && desk.tools.captureText.isEmpty, "draft releases unpinned capture and rejects late OCR")
+    desk.present(.words)
+    desk.tools.attachCapture(image, scale: 1, recognizing: true)
+    desk.tools.query.stringValue = "absent"
+    desk.tools.finishCapture(["one", "two"])
+    try check(desk.tools.query.stringValue == "absent" && desk.tools.captureText == "one\ntwo" &&
+              desk.tools.captureActions == [true, true, true, true],
+              "copy all ignores OCR filter")
+    guard let rejected = desk.tools.beginTable() else { throw CocoaError(.fileReadUnknown) }
+    try check(desk.tools.beginTable() == nil, "one pending table job per capture")
+    desk.tools.finishTable(rejected, lines: nil)
+    try check(desk.tools.query.stringValue == "absent" && desk.tools.captureText == "one\ntwo",
+              "an ambiguous table leaves the text and filter intact")
+    guard let oldFilter = desk.tools.beginTable() else { throw CocoaError(.fileReadUnknown) }
+    desk.tools.query.stringValue = "one"
+    desk.tools.finishTable(oldFilter, lines: tableRows)
+    try check(desk.tools.query.stringValue == "one" && desk.tools.captureText == "one\ntwo",
+              "a newer filter takes priority over a pending table")
+    guard let staleTable = desk.tools.beginTable() else { throw CocoaError(.fileReadUnknown) }
+    desk.present(.words)
+    desk.tools.attachCapture(image, scale: 1, recognizing: true)
+    guard let currentTable = desk.tools.beginTable() else { throw CocoaError(.fileReadUnknown) }
+    desk.tools.finishTable(staleTable, lines: tableRows)
+    try check(desk.tools.captureText.isEmpty, "old table completion cannot replace another capture")
+    let unchanged = desk.editor.string
+    let previewRows = tableRows + [tableRows[2]]
+    desk.tools.finishTable(currentTable, lines: previewRows)
+    desk.tools.finishCapture(["late ordinary OCR"])
+    try check(desk.tools.captureText == previewRows.joined(separator: "\n") &&
+              desk.tools.suggestions.dropFirst().map(\.text) == previewRows &&
+              desk.tools.suggestions.first?.text == desk.tools.captureText && desk.editor.string == unchanged,
+              "table preview survives slow OCR and waits for user insertion")
+    desk.hide()
     try appearanceChecks()
-    try inputChecks()
-    try check(Pinyin.find("zhibowen").first?.text == "纸波纹", "Zephyr appears in the local pinyin dictionary")
     try simulationChecks()
     print("Zephyr macOS self-test passed.")
 }

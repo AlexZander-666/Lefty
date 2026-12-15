@@ -18,7 +18,8 @@ private final class QuickWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override func sendEvent(_ event: NSEvent) {
         if let owner = owner {
-            if event.type == .keyDown, owner.key(event.keyCode, modifiers: event.modifierFlags) { return }
+            if event.type == .leftMouseDown || event.type == .rightMouseDown { owner.cancelLaunch() }
+            if event.type == .keyDown, owner.key(event.keyCode, modifiers: event.modifierFlags, repeated: event.isARepeat) { return }
             if event.type == .scrollWheel && owner.mode == .recent {
                 if event.momentumPhase.isEmpty {
                     owner.wheel(event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
@@ -43,9 +44,16 @@ final class Quick: NSObject, NSTextViewDelegate {
     private let tint = NSView()
     private let highlight = CAGradientLayer()
     private let mark = NSImageView()
+    private var launch: LaunchMark?
+    var launching: Bool { launch != nil }
     private let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 32))
     private let hint = QuickHint(labelWithString: "")
     private let feedback = NSTextField(labelWithString: "")
+    lazy var voice = VoiceControl(editor: editor) { [weak self] text in
+        guard let self else { return }
+        self.feedback.stringValue = text
+        self.resize(center: false)
+    }
     private var recentView: NSView?
     private var rows: [NSButton] = []
     private var wheelDelta: CGFloat = 0
@@ -99,6 +107,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         tint.layer?.addSublayer(highlight)
         mark.image = LuobiMark.template(21, label: "Zephyr")
         glass.addSubview(mark)
+        glass.addSubview(voice.button)
 
         editor.delegate = self
         editor.drawsBackground = false
@@ -147,9 +156,10 @@ final class Quick: NSObject, NSTextViewDelegate {
     }
 
     private func updateHint() {
+        voice.configure(style, shortcuts, owner: self, action: #selector(dictate))
         let key = shortcuts.save.label
         hint.stringValue = style.l("此刻想记下什么？", "What’s on your mind?")
-        let route = shortcuts.local(.input).map { style.l("按 \($0.label) 打开工作台。", "Press \($0.label) for the workspace.") } ?? ""
+        let route = shortcuts.local(.workspace).map { style.l("按 \($0.label) 打开工作台。", "Press \($0.label) for the workspace.") } ?? ""
         editor.setAccessibilityHelp(style.l("按 \(key) 暂存，Esc 收起。", "Save with \(key). Escape hides the note. ") + route)
     }
 
@@ -159,6 +169,7 @@ final class Quick: NSObject, NSTextViewDelegate {
     }
 
     func prepare(_ next: Mode) {
+        voice.cancel()
         mode = next
         selected = 0
         wheelDelta = 0
@@ -168,6 +179,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         rows.removeAll()
         scroll.isHidden = mode != .write
         mark.isHidden = mode != .write
+        voice.button.isHidden = mode != .write
         hint.isHidden = mode != .write || !editor.string.isEmpty
         if mode == .recent {
             let view = NSView()
@@ -186,7 +198,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         let statusHeight: CGFloat = feedback.stringValue.isEmpty ? 0 : 21
         var height: CGFloat = 32
         if mode == .write {
-            editor.setFrameSize(NSSize(width: width - 70, height: editor.frame.height))
+            editor.setFrameSize(NSSize(width: width - 104, height: editor.frame.height))
             if let manager = editor.layoutManager, let container = editor.textContainer {
                 manager.ensureLayout(for: container)
                 height = min(132, max(32, ceil(manager.usedRect(for: container).height) + 8))
@@ -206,14 +218,17 @@ final class Quick: NSObject, NSTextViewDelegate {
         window.invalidateShadow()
         if mode == .write {
             mark.frame = NSRect(x: 20, y: total - 41, width: 21, height: 21)
-            scroll.frame = NSRect(x: 50, y: 14 + statusHeight, width: width - 70, height: height)
+            voice.button.frame = NSRect(x: 45, y: total - 46, width: 32, height: 32)
+            scroll.frame = NSRect(x: 84, y: 14 + statusHeight, width: width - 104, height: height)
             editor.minSize = scroll.contentSize
-            hint.frame = NSRect(x: 55, y: scroll.frame.maxY - 30, width: width - 76, height: 27)
+            hint.frame = NSRect(x: 89, y: scroll.frame.maxY - 30, width: width - 110, height: 27)
         }
         feedback.frame = NSRect(x: 12, y: 10, width: width - 24, height: 19)
     }
 
-    func show(_ next: Mode) {
+    func show(_ next: Mode, logo: LaunchMark? = nil) {
+        cancelLaunch()
+        if let logo { prepareLaunch(logo) }
         prepare(next)
         glass.state = .active
         if #available(macOS 14, *) { NSApp.activate() }
@@ -226,27 +241,54 @@ final class Quick: NSObject, NSTextViewDelegate {
     }
 
     func hide() {
+        voice.cancel()
         window.orderOut(nil)
+        cancelLaunch()
         glass.state = .inactive
         recentView?.removeFromSuperview()
         recentView = nil
         rows.removeAll()
     }
 
+    func prepareLaunch(_ logo: LaunchMark) {
+        launch = logo
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+    }
+
+    // Keep the real editor as first responder so the triggering key, including
+    // IME input, continues through the regular event and undo paths.
+    func cancelLaunch() {
+        guard let logo = launch else { return }
+        launch = nil
+        logo.stop()
+        window.ignoresMouseEvents = false
+        window.alphaValue = 1
+    }
+
     func textDidChange(_ notification: Notification) {
+        cancelLaunch()
         guard mode == .write else { return }
         hint.isHidden = !editor.string.isEmpty
-        feedback.stringValue = ""
+        if !voice.active { feedback.stringValue = "" }
         resize(center: false)
         editor.scrollRangeToVisible(editor.selectedRange())
     }
 
-    func key(_ code: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+    @objc private func dictate() { if mode == .write { voice.toggle() } }
+
+    func key(_ code: UInt16, modifiers: NSEvent.ModifierFlags, repeated: Bool = false) -> Bool {
+        cancelLaunch()
         let flags = modifiers.intersection([.command, .control, .option, .shift])
+        if code == 53 && flags.isEmpty && voice.cancel() { return true }
+        if mode == .write && shortcuts.localVoice?.matches(code, flags) == true {
+            if !repeated { dictate() }
+            return true
+        }
         if mode == .write && editor.hasMarkedText() { return false }
         if code == 53 && flags.isEmpty { hide(); return true }
         if shortcuts.local(.appearance)?.matches(code, flags) == true { openStudio?(); return true }
-        if shortcuts.local(.input)?.matches(code, flags) == true { openWorkspace?(); return true }
+        if shortcuts.local(.workspace)?.matches(code, flags) == true { openWorkspace?(); return true }
         if mode == .write {
             if shortcuts.save.matches(code, flags) {
                 submit()

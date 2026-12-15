@@ -23,6 +23,8 @@ internal static partial class Checks
         var op = state.Propose("wrap");
         Expect(op != null && state.Preview(op) == "今天出发（带上材料）", "pause + parentheses");
         Expect(state.Preview(new Edit(8, 9, "")) == null, "reject stale range");
+        state.Set("xx🙂甲🙂yy", 4, 2600);
+        Expect(state.Preview(new Edit(4, 1, "乙"), 1) == "…🙂乙🙂…", "bounded preview preserves surrounding emoji");
         state.Set("明天下午三点见", 7, 3000);
         Expect(state.Find("四点", "三点").Any(e => state.Preview(e) == "明天下午四点见"), "replace earlier text");
         Expect(ScreenReader.Suggest("DaVinci Resolve Studio", "dav").Count > 0, "screen suggestions");

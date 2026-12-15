@@ -12,10 +12,11 @@ internal partial class ShortcutEditor : Window
     private readonly Func<KeyMap, string?> apply;
     private readonly bool english;
     private readonly string[] actions;
-    private readonly TextBlock[] labels = new TextBlock[7];
-    private readonly Chord[] bindings = new Chord[7];
+    private readonly TextBlock[] labels = new TextBlock[8];
+    private readonly Chord[] bindings = new Chord[8];
     private int recording = -1;
-    internal KeyMap Value => new(bindings[0], bindings[1], bindings[2], bindings[3], bindings[4], bindings[5], bindings[6]);
+    internal KeyMap Value => new(bindings[0], bindings[1], bindings[2], bindings[3], bindings[4], bindings[5], bindings[6])
+        { VoiceOverride = bindings[7] == KeyMap.DefaultVoice ? null : bindings[7] };
 
     internal ShortcutEditor(Appearance style, KeyMap initial, Func<KeyMap, string?> apply)
     {
@@ -29,7 +30,7 @@ internal partial class ShortcutEditor : Window
         Reset.Content = L("恢复默认", "Reset to defaults");
         actions = new[] { L("快写", "Quick note"), L("最近记录", "Recent notes"), L("工作台", "Workspace"),
             L("屏幕取词", "Capture text"), L("选定落点", "Select destination"),
-            L("确认模拟输入", "Confirm typing"), L("保存到历史", "Save note") };
+            L("确认模拟输入", "Confirm typing"), L("保存到历史", "Save note"), L("开始或结束听写", "Start or stop dictation") };
         for (int i = 0; i < actions.Length; i++) AddAction(i);
         SetBindings(initial);
         SourceInitialized += (_, _) =>
@@ -61,7 +62,12 @@ internal partial class ShortcutEditor : Window
         {
             var hint = new TextBlock
             {
-                Text = index == 5 ? L("仅在等待确认时", "Only while awaiting confirmation") : L("仅在快写中", "Only in Quick note"),
+                Text = index switch
+                {
+                    5 => L("仅在等待确认时", "Only while awaiting confirmation"),
+                    6 => L("仅在快写中", "Only in Quick note"),
+                    _ => L("仅在快写或工作台中", "Quick Note and workspace only")
+                },
                 FontSize = 12, TextWrapping = TextWrapping.Wrap
             };
             hint.SetResourceReference(ForegroundProperty, "Secondary");
@@ -90,6 +96,7 @@ internal partial class ShortcutEditor : Window
     private void SetBindings(KeyMap value)
     {
         (bindings[0], bindings[1], bindings[2], bindings[3], bindings[4], bindings[5], bindings[6]) = value;
+        bindings[7] = value.Voice ?? KeyMap.DefaultVoice;
         recording = -1;
         Refresh();
     }
@@ -112,7 +119,7 @@ internal partial class ShortcutEditor : Window
             else key.ClearValue(BorderBrushProperty);
             AutomationProperties.SetName(Rows.Children[i], actions[i] + "  " + label.Text);
         }
-        Apply.IsEnabled = recording < 0 && Value.Valid;
+        Apply.IsEnabled = recording < 0 && conflict == null && Value.Valid;
         Message.Text = recording >= 0 ? L("按 Esc 取消本次录入。", "Press Esc to cancel recording.") :
             conflict != null ? L($"{conflict} 已重复，请修改其中一项。", $"{conflict} is already in use. Change one shortcut.") : "";
     }
@@ -161,7 +168,7 @@ internal partial class ShortcutEditor : Window
 
     internal bool TryApply()
     {
-        if (recording >= 0 || !Value.Valid) return false;
+        if (!Apply.IsEnabled) return false;
         string? failure = apply(Value);
         Message.Text = failure ?? "";
         return failure == null;

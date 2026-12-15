@@ -1,4 +1,94 @@
-# 纸波纹 · Zephyr v1.2 验证报告
+# 纸波纹 · Zephyr v1.3 验证报告
+
+## 2026-12-15 · 资源占用与稳定性
+
+Windows 11 x64，.NET 8.0.423。以本轮开始时的集成试用版和对应代码为基线。除另有说明，数字为本机合成负载的三轮中位数。托管分配按累计新分配的字节统计，峰值工作集按进程统计，两者不可互换。
+
+| 操作 | 原版 | 优化后 |
+| --- | ---: | ---: |
+| 3840 × 2160 白板连续加 24 个箭头，每次渲染 960 × 600 编辑器预览，最后合成，进程峰值工作集 | 1777.2 MiB | 249.0 MiB |
+| 同一标注操作，墙钟耗时 / CPU 时间 | 4.928 / 5.297 秒 | 0.504 / 0.578 秒 |
+| 30 帧长截图，完成前峰值工作集 / 含最终合成峰值 | 276.5 / 276.5 MiB | 141.2 / 274.4 MiB |
+| 同一长截图，拼接耗时 / 线程托管分配 | 1087 毫秒 / 58.52 MiB | 235 毫秒 / 0.50 MiB |
+| 分割 ZIP，两个 1024 × 768 随机 BGR24 图像，预热后单次线程托管分配 | 21,379,648 字节 | 13,056,344 字节 |
+| 1080p MP4 合成 72 帧，FFmpeg 峰值工作集 / CPU 时间 / 峰值线程 | 98.5 MiB / 2.953 秒 / 72 | 88.6 MiB / 2.141 秒 / 19 |
+| 4K MP4 合成 48 帧，FFmpeg 峰值工作集 / CPU 时间 / 峰值线程 | 298.1 MiB / 10.297 秒 / 87 | 286.7 MiB / 7.062 秒 / 31 |
+
+- 标注使用相同的独立 WPF 驱动，逐次更新并离屏渲染，最终 BGRA 像素 SHA-256 六次相同。长图是 1601 × 900 的合成视图，每次下移 420 行，最终 1601 × 13080，逐行验证，交替五轮。真实鼠标节奏、屏幕取图和 OCR 时间另计。
+- 32 逻辑核机器上以合成 BMP 管道输入测编码，保留 24 fps、CRF 20 和原分辨率。以合成 PCM 检查 H.264 / AAC，另解码 GIF、APNG 和动态 WebP。测试不代表实机持续录屏帧率。用本机已校验语音包运行 `dotnet run --project tests/Voice/Voice.Tests.csproj -c Release -- "artifacts/voice13/Zephyr Voice"`，四个模型的中文、英文、自动模式共 12 组通过。
+- WPF PNG 编码器直接写 ZIP 条目会因不可定位流而抛出 NotSupportedException。改为复用一块可定位缓冲，直接向用户确认的导出文件写 ZIP。自测覆盖锁定目标、成功覆盖、裁片像素、遮挡、撤销以及关闭截图抽屉后取消后续 OCR 分块。正在执行的系统识别调用仍需返回。
+- 教程自测改为等待 Loaded。独立送达曾因未取得前台或前台与剪贴板联合检查失败而停止，已将两项断言分开。测试接收器在确认焦点后仅向配对的测试程序交还激活权限。WPF 写入偶发拒绝，按 [Windows 跨线程前台激活说明](https://devblogs.microsoft.com/oldnewthing/20161118-00/?p=94745) 执行限时 WM_NULL 同步，然后完整核验目标。原因尚未唯一确定。禁止自动重写，桌面受干扰时仍须拒绝。
+- 复测依次使用 `./scripts/test.ps1`、`./scripts/package.ps1 -LocalTrial` 和新目录内的 `.\ZBW.exe --self-test --snapshots --capture-fixture | Write-Output`。不同运行的检查数不相加。保留真实麦克风、系统回环、多屏混合缩放、长时间录制和第三方应用写入的实机验证缺口。
+
+## 2026-12-15 · 截图、标注、表格与区域录制
+
+[入口与依赖](capture-tools.md) · [长图](scroll-capture.md) · [录屏](recording.md) · [组件许可](licenses/Capture.md)
+
+Windows 11 x64，.NET SDK 8.0.423。使用 `.\scripts\build-paddle.ps1` 验证本机增强识别组件，`.\scripts\test.ps1` 一次完整通过 Screen 40、Thought 54、Delivery 60、桌面 576 项，主程序零警告。自包含的 Windows 试用目录单独加入了可选 OCR，`ZBW.exe --self-test --startup-only` 通过 15 项，`ZBW.exe --self-test --snapshots --capture-fixture` 通过 577 项。源码版最后一次相同取图检查通过 573 项，少计的四条为启动动画条件检查。各次运行的检查数不相加。
+
+检查包含专用测试窗取图、中文和英文系统 OCR、PaddleOCR 管道、二维码纯文本、Markdown 表格、长图连续像素与分块识别、标注撤销和扁平化遮挡、分割 ZIP。窄窗测试发现适应模式可能显示双滚动条，改为只在原大模式启用滚动，复查 480 × 525 窗口及三主题中英文渲染。FFmpeg 使用合成源和合成音频。未采集个人窗口、真实麦克风或系统声音，未验证异构显示器实际滚动。Mac 仅通过 22 个 Swift 文件的语法解析，仍需在 Mac 上运行 `bash scripts/package-mac.sh` 并检查屏幕权限。
+
+整套脚本重复运行时，「keyboard returns to draft after reading」曾间歇失败。独立接收窗仍在前台，控件检查通过，没有按住鼠标，工作台未能重新取得前台。多等 140 毫秒也未解决，已撤回临时等待和诊断。另一轮通过了双光标检查，但在「foreground WPF write」安全拒绝写入。独立运行桌面自测可以通过。具体系统原因未确认，未放松写入或焦点检查，复测时请避免并行操作桌面。
+
+## 2026-12-15 · GitHub 更新下载
+
+仓库已更名为 [AlexZander-666/Zephyr](https://github.com/AlexZander-666/Zephyr)。采用仍在维护的 [GitHub CLI](https://github.com/cli/cli)（MIT）和系统文件、哈希接口，复用已登录账号，不随应用分发 CLI，不读取或保存令牌。普通启动和本地编辑不依赖网络。仅手动调用 [gh api](https://cli.github.com/manual/gh_api) 查询[最新正式版](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，按固定仓库和[资产 ID](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)获取 ZIP。
+
+发布时将正式 Release 标为 Latest。标签用 `v1.4` 或 `v1.4.1` 等两段或三段数字，可省略标签开头的 v。ZIP 名须保留 v 和相同的数字段，例如 `ZBW-v1.4-win-x64.zip`、`ZBW-v1.4-win-x64-lite.zip`、`ZBW-v1.4-macos-universal.zip`。每个平台只匹配唯一的同版包，要求 GitHub 提供 SHA-256 和有效大小，单包上限为 1 GiB。仅推送代码、草稿和预发布版不会触发下载。
+
+用 `.\scripts\test.ps1` 复测 Windows 版本排序、平台匹配、损坏与取消清理、同名文件保护及双语三主题界面。用 `bash scripts/package-mac.sh` 在 macOS 上复测通用包。真实仓库当时最新为 v1.1，Windows 隔离构建模拟 1.0 获取轻量 ZIP 校验通过，1.3 不提示降级。Mac ZIP 仅核对远端大小和哈希，未在本机运行 AppKit。
+
+Windows 两种 ZIP 解压后各通过 566 项自测。多次运行中曾遇到接收窗口未获焦、双光标未能返回草稿和 WPF 写入时焦点校验失败，未确认单一原因。分开构建目录仍会共享桌面焦点。复测前等待其他桌面测试结束，再依次运行 `.\scripts\test.ps1`、`.\scripts\package.ps1`、`.\scripts\package-lite.ps1`，运行时避免切换窗口。两种包均已单独通过，未修改写入条件。
+
+## 2026-12-15 · 居中启动动画复测
+
+Windows 冷启动使用透明、不可激活的独立小窗。窗口在鼠标所在显示器的物理中心定位，首次绘制后启动 WPF 计时。前 0.4 秒淡入，中间 0.7 秒按原始 SVG 的三笔依次扫光，最后 0.5 秒与快写或教程交叉淡化。首次教程在启动窗口消失后才开始计时。沿用 [WPF 动画示例](https://github.com/microsoft/WPF-Samples/tree/main/Animation/AnimationExamples)的原生时间线和项目自有图形，无新增运行依赖。
+
+此前 21 像素的小标志在 0.68 秒内播放，容易错过。复测时发现直接给非透明 WPF 窗口增加分层透明样式，显示后读取不到设置的透明度。现在仅在启动期间用空窗口区域遮住原生背景，淡入时还原圆角并显示内容。专用窗口已复测空区域、按键中断和圆角恢复。测试机常规启动使用 WPF 透明回退，未实测开启真实桌面毛玻璃的设备或混合 DPI 多屏。
+
+用下方命令的 `--startup-only` 复查居中、可见像素、透明角、焦点、交叉淡化、关闭及唤回。用 `--snapshots --capture-fixture` 检查三种底色的 `launch.png`。仅在新进程启动时播放，系统关闭动画或高对比度时直接显示目标窗口。下节 0.68 秒动效和性能数据属于上一版。
+
+## 2026-12-15 · 历史基线 · 性能与小标志动效
+
+Windows 11 x64、.NET 8.0.423、MSVC 14.44、Windows SDK 10.0.26100.0。本轮基线为优化前同机 v1.3。以下是合成数据结果，时间受缓存和负载影响。
+
+| 检查 | 结果 |
+| --- | --- |
+| Windows Release | `scripts/test.ps1` 通过 640 项，Screen 38，Thought 54，Delivery 60，桌面 488。零警告、零错误 |
+| 动效 | 首次教程折翼合拢，常规启动银光沿 Z 掠过，680 ms。检查三套主题的关键帧、隐藏中断、静态回退、焦点和快捷键唤回。预览按比例放大，实际标志是 20 或 21 个设备无关像素 |
+| 截图 | 1920 × 1080 已取到的 BGR24 合成文字画面转可贴图位图，预热后 9 次中位数 25.8 → 1.4 ms。原图逐像素相同。此项不含系统取图和 OCR |
+| OCR | 对 1151 × 220 中英样本交替调用 PNG 和 Gray8 接口 100 次，输出一致。另测损坏图片、非对齐行、超限和重复搜索。系统仅安装简体中文 OCR |
+| 语音 | 4 个模型各跑中、英、自动模式，新旧各 12 次关键词检查通过。按同轮 12 次总耗时计，34.040 → 24.360 秒。含完整校验、解包、加载与识别。引擎和 Nano Q5 的 HTTPS 续传及整文件校验另测通过 |
+| macOS | 16 个 Swift 文件仅检查语法树。折翼和扫光、OCR 候选复用、录音样本释放尚未通过 macOS 编译和实机验证 |
+
+复测用下方及[技术说明](voice-and-capture.md)中的命令。两个 Windows 包均应包含 `Zephyr.Windows.dll`，不再分发 `Microsoft.Windows.SDK.NET.dll` 和 `WinRT.Runtime.dll`。桌面检查使用专用测试窗口，启动检查中快写和历史分别显示及收起，读到的工作集包含共享页，不能等同于私有内存。未验证实体麦克风、真实剪贴板及所有系统主题组合。
+
+```powershell
+.\scripts\test.ps1
+.\scripts\package.ps1
+.\scripts\package-lite.ps1
+.\dist\ZBW-v1.3-win-x64\ZBW.exe --self-test --startup-only | Write-Output
+.\dist\ZBW-v1.3-win-x64\ZBW.exe --self-test --snapshots --capture-fixture | Write-Output
+. ./scripts/dotnet.ps1
+& (Find-LuobiDotnet) run --project tests/Voice -c Release -- "artifacts/voice13/Zephyr Voice" --verify-only
+& (Find-LuobiDotnet) run --project tests/Voice -c Release -- "artifacts/voice13/Zephyr Voice" --resume
+```
+
+## v1.3 初版基线
+
+2026-12-15，Windows 11 x64，.NET SDK 8.0.423。新版加入可选离线听写、框选后立即贴图与复制，移除双端内置输入面板。详见[技术取舍、复测和下载问题记录](voice-and-capture.md)。
+
+| 验证 | 结果 |
+| --- | --- |
+| Windows Release | `scripts/test.ps1` 共 616 项通过，Screen 27，Thought 52，Delivery 60，桌面 477。构建 0 警告、0 错误 |
+| 取图与渲染 | `--self-test --snapshots --capture-fixture` 478 项通过。专用窗口取图，中英文及三套主题，含 390 × 420 语音设置、录音、转写、选区改变后的预览、空识别和缩略贴图 |
+| 离线 ASR | Qwen3-ASR 0.6B Q4、Transcribe 2 Nano Q5 / Q8、Transcribe 2 2B Q4 各跑中文、英文、自动三种模式，合成语音 12 项关键词检查通过 |
+| 安装与恢复 | Windows 引擎和 Nano Q5 从缺最后 1 MiB 的部分文件完成真实 HTTPS 续传，整文件 SHA-256 通过。2B 文件通过应用下载实现获取。另验导入篡改、取消及原文件保留 |
+| macOS | 本机检查 16 份 Swift 语法树、Info.plist、两个引擎归档及脚本语法。尚未验证本版 AppKit 编译、签名、原生测试、录音、权限及公证 |
+
+测试仅向本机引擎传入内存中生成的 SAPI 合成语音，普通话和美国英语各一句。自动模式用英语样本。结果不能作为实际麦克风、混说、噪声或方言准确率评估。桌面测试不改个人剪贴板，贴图复制功能使用隔离的写入目标验证成功、失败和关闭行为。本机 Ctrl+1、2、3 仍被其他程序占用，保留冲突提示、托盘菜单和改键入口。
+
+## 历史记录 · v1.2
 
 2026-12-15，Windows 11 x64 与 macOS 26 托管构建机。仅使用合成草稿和专用测试窗口。旧版本的功能限制与备用按键不适用于 1.2。
 
@@ -9,7 +99,7 @@
 | Windows 独立送达 | 60 | 写入校验、拒写、回读 |
 | Windows 桌面集成 | 439 | 版本迁移、50 条记录、双语动画、三主题、键位冲突、跨进程写入与模拟输入 |
 | Windows 合计 | 578 | .NET 8.0.423，Release 构建零警告、零错误，测试无跳过 |
-| macOS 通用程序 | 183 | [解压验签及自测](https://github.com/AlexZander-666/Luobi/actions/runs/49487323018)，双架构编译，含 AppKit 合成按键和离屏绘制 |
+| macOS 通用程序 | 183 | [解压验签及自测](https://github.com/AlexZander-666/Zephyr/actions/runs/49487323018)，双架构编译，含 AppKit 合成按键和离屏绘制 |
 
 ### 功能与回归
 
@@ -61,7 +151,7 @@ Mac 从快写按 Control+Q 进工作台，不保存或清除原文。继续按�
 .\dist\ZBW-v1.1-win-x64\ZBW.exe --self-test --snapshots --capture-fixture | Write-Output
 ```
 
-在 Mac 上运行 `bash scripts/package-mac.sh`。脚本分别编译 arm64 和 x86_64，合成通用程序、检查两个架构、临时签名后打包、解压、验签、运行自测并输出合成界面图。对应[构建记录](https://github.com/AlexZander-666/Luobi/actions/runs/49479954798)。在 GitHub 托管的 Apple 芯片机器运行了测试，Intel 仅做编译和二进制架构校验。详见 [Mac 复核](mac-review.md)。
+在 Mac 上运行 `bash scripts/package-mac.sh`。脚本分别编译 arm64 和 x86_64，合成通用程序、检查两个架构、临时签名后打包、解压、验签、运行自测并输出合成界面图。对应[构建记录](https://github.com/AlexZander-666/Zephyr/actions/runs/49479954798)。在 GitHub 托管的 Apple 芯片机器运行了测试，Intel 仅做编译和二进制架构校验。详见 [Mac 复核](mac-review.md)。
 
 ## 本轮发现和回归
 

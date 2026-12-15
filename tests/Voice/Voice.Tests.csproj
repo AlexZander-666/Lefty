@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Luobi/VoiceStore.cs;../../src/Luobi/VoiceEngine.cs;../../src/Luobi/Microphone.cs" />
+    <EmbeddedResource Include="../../assets/voice.json" LogicalName="Luobi.voice.json" />
+  </ItemGroup>
+</Project>

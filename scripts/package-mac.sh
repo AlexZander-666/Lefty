@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo 'Requires macOS and Xcode command line tools.' >&2; exit 1; }
 mkdir -p dist artifacts
 stage="$(mktemp -d "$PWD/artifacts/mac.XXXXXXXX")"
-name=ZBW-v1.2-macos-universal
+name=ZBW-v1.3-macos-universal
 app="$stage/ZBW.app"
 res="$app/Contents/Resources"
 bin="$app/Contents/MacOS/ZBW"
@@ -13,10 +13,10 @@ cp mac/Info.plist "$app/Contents/"
 cp -R mac/en.lproj mac/zh-Hans.lproj "$res/"
 plutil -lint "$res/"*.lproj/InfoPlist.strings
 plutil -lint "$app/Contents/Info.plist"
-gzip -dc src/Luobi/Lexicon/pinyin.gz > "$res/pinyin"
-cp docs/licenses/PinyinIME-NOTICE.txt "$res/"
 cp mac/README.md "$res/"
 cp assets/Mark.png "$res/"
+cp assets/voice.json "$res/"
+cp docs/licenses/Voice.md "$res/"
 icons="$stage/ZBW.iconset"
 mkdir -p "$icons"
 for n in 16 32 128 256 512; do

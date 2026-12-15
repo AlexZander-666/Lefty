@@ -46,8 +46,8 @@ internal static class Program
                 Check(GetForegroundWindow() == draft.Handle, "draft in foreground");
                 uint clipboard = GetClipboardSequenceNumber();
                 Check(target.TryWrite("🍵\n落笔", out string reason), control + " replace: " + reason);
-                Check(GetForegroundWindow() == draft.Handle && clipboard == GetClipboardSequenceNumber(),
-                    "foreground and clipboard unchanged");
+                Check(GetForegroundWindow() == draft.Handle, "foreground unchanged after " + control);
+                Check(clipboard == GetClipboardSequenceNumber(), "clipboard sequence unchanged after " + control);
                 Check(test.Command("read") == "左\n🍵\n落笔右", "selection and newlines preserved");
                 Check(test.Command("undo") == "左\n原文右", "single target undo");
             }

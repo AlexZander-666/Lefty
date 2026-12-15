@@ -1,10 +1,6 @@
 using System;
-using System.Diagnostics;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -19,11 +15,7 @@ internal static partial class Checks
         Expect(SimulatedTyping.Rejection("a\tb") != null && SimulatedTyping.Rejection("a\nb") != null &&
             SimulatedTyping.Rejection(new string('a', 4097)) != null && SimulatedTyping.Rejection("") != null &&
             SimulatedTyping.Rejection("\ud800") != null, "simulation rejects bad lengths, invalid text and controls");
-        using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--test-receiver")
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true,
-            StandardOutputEncoding = Encoding.UTF8
-        })!;
+        using var child = StartFixture("--test-receiver");
         async Task<string?> Read() => await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
         try
         {
@@ -65,26 +57,19 @@ internal static partial class Checks
 
     private static async Task InputChecks(Desk panel)
     {
-        static void Click(Button item) => item.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         panel.Editor.Text = "甲替换乙";
         panel.Editor.Select(1,2);
-        Click(panel.InputMenu);
-        Expect(panel.PinyinPad.IsVisible, "Chinese UI opens Pinyin after a language switch");
-        panel.PinyinPad.Composition.Text = "nihao";
+        panel.Editor.Focus();
         await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
-        Save(panel, "pinyin");
-        Expect(panel.PinyinPad.Handle(Key.Space, ModifierKeys.None) && panel.Editor.Text == "甲你好乙" &&
-            panel.PinyinPad.Composition.IsKeyboardFocused, "pinyin replaces selected text and keeps input active");
-        Click(panel.InkMode);
-        Save(panel, "handwriting");
-        Expect(panel.InkPad.Pad.ActualHeight > 100 && panel.InkPad.Pad.ActualWidth > 250, "writing surface fits drawer");
-        Click(panel.SymbolMode);
-        Save(panel, "symbols");
-        Click((Button)panel.Characters.Children[0]);
-        Expect(panel.Editor.Text == "甲你好，乙", "symbol insertion at caret");
-        Click(panel.InputMenu);
+        Expect(InputMethod.GetIsInputMethodEnabled(panel.Editor) && panel.Editor.IsKeyboardFocused &&
+            panel.Editor.SelectedText == "替换", "system input available in Chinese draft");
+        foreach (var key in new[] { Key.Q, Key.W, Key.R, Key.F })
+            Expect(!panel.HandleKey(key, ModifierKeys.Control) && !panel.Drawer.IsVisible &&
+                panel.Editor.SelectedText == "替换", "retired input command leaves selection intact " + key);
+        panel.Editor.SelectedText = "你好，Zephyr";
+        Expect(panel.Editor.Text == "甲你好，Zephyr乙", "mixed text replaces selection in native editor");
         panel.Editor.Undo();
-        Expect(panel.Editor.Text == "甲你好乙" && !panel.Modes.IsVisible, "undo only last insertion");
+        Expect(panel.Editor.Text == "甲替换乙", "one native undo restores selected text");
         panel.Editor.Clear();
         panel.Editor.IsUndoEnabled = false;
         panel.Editor.IsUndoEnabled = true;

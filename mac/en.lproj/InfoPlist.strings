@@ -1,3 +1,4 @@
 "CFBundleName" = "Zephyr";
 "CFBundleDisplayName" = "Zephyr";
 "NSScreenCaptureUsageDescription" = "Recognize text only in the screen area you select.";
+"NSMicrophoneUsageDescription" = "Record only when you start dictation. Audio is transcribed on your Mac and never saved or uploaded.";

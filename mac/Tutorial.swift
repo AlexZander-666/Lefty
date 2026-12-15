@@ -154,17 +154,13 @@ final class Tutorial: NSPanel {
         case .workspace:
             command.stringValue = route(shortcuts.workspace, l("打开工作台", "Open Workspace"))
             heading.stringValue = l("在工作台里修改草稿", "Revise a longer draft")
-            let cycle = shortcuts.local(.input).map { key in
-                l("在快写按 \(key.label) 进工作台，继续按可打开并轮换拼音、英文、手写和符号。",
-                  "In Quick Note press \(key.label) for the workspace. Press it again to open and cycle through input tools. ")
-            } ?? l("点键盘图标打开输入方式。", "Click the keyboard for input tools. ")
-            detail.stringValue = cycle + l("按 Esc 回草稿。选中文字，打开「回改」\(shortcuts.hint(.revise))，输入替换内容，核对预览再点选应用。",
-                                   "Esc returns to the draft. Select text and open Revise\(shortcuts.hint(.revise)). Enter a replacement and click its preview.")
+            detail.stringValue = l("用系统输入法写字，或点麦克风安装语音包，开始离线听写。再次点按结束录音，Esc 取消。选中文字，打开「回改」\(shortcuts.hint(.revise))，输入替换内容，核对预览再点选应用。",
+                                   "Type or click the mic to install offline dictation. Click again to stop recording. Esc cancels. Select text and open Revise\(shortcuts.hint(.revise)). Enter a replacement and click its preview.")
         case .capture:
             command.stringValue = route(shortcuts.scan, l("屏幕取词", "Capture Text"))
             heading.stringValue = l("把屏幕上的文字放进草稿", "Capture text from the screen")
-            detail.stringValue = l("拖出方框圈住文字，在识别结果里点选要插入的词句。识别在本机完成。首次取词需要屏幕录制权限。这里演示的是示例文字。",
-                                   "Drag a box around the text, then choose a result to insert it into your draft. Recognition runs locally. Capture requires Screen Recording access. This demo uses sample text.")
+            detail.stringValue = l("拖出方框，点选本机识别的词句插入草稿。还可置顶原图、复制截图或复制全文。滚轮缩放贴图，Esc 关闭。首次取词需要屏幕录制权限。演示使用示例文字。",
+                                   "Select an area and click a result to insert it. Pin or copy the image, or copy all text. Scroll to zoom a pin. Esc closes it. Local capture requires Screen Recording access. This demo uses sample text.")
         case .delivery:
             command.stringValue = l("工作台 → 更多 → 模拟键盘输入", "Workspace → More → Simulate Typing")
             heading.stringValue = l("核对目标再输入", "Check the destination first")
@@ -221,7 +217,6 @@ private final class TutorialDemo: NSView {
     var saveKey = ""
     var reviseHint = ""
     var progress: CGFloat = 1 { didSet { needsDisplay = true } }
-
     private func phase(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
         let t = min(1, max(0, (progress - from) / (to - from)))
         return t * t * (3 - 2 * t)

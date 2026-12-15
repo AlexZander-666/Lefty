@@ -1,4 +1,4 @@
-param([switch]$Lite)
+param([switch]$Lite, [switch]$LocalTrial)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\dotnet.ps1"
@@ -10,11 +10,14 @@ function New-LuobiZip([string]$Directory, [string]$ZipPath) {
     $prefix = Split-Path -Parent $Directory
     $files = [IO.Directory]::GetFiles($Directory, '*', [IO.SearchOption]::AllDirectories)
     [Array]::Sort($files, [StringComparer]::Ordinal)
+    $compression = if ([Enum]::IsDefined([IO.Compression.CompressionLevel], 'SmallestSize')) {
+        [IO.Compression.CompressionLevel]::SmallestSize
+    } else { [IO.Compression.CompressionLevel]::Optimal }
     $zip = [IO.Compression.ZipFile]::Open($ZipPath, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in $files) {
             $relative = $file.Substring($prefix.Length + 1).Replace('\', '/')
-            $entry = $zip.CreateEntry($relative, [IO.Compression.CompressionLevel]::Optimal)
+            $entry = $zip.CreateEntry($relative, $compression)
             $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
             $source = [IO.File]::OpenRead($file)
             try {
@@ -88,7 +91,7 @@ function Install-LuobiBundle([string]$Stage, [string]$Dist, [string[]]$Items) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$name = 'ZBW-v1.2-win-x64'
+$name = 'ZBW-v1.3-win-x64'
 $checksum = "$name.sha256"
 if ($Lite) {
     $name += '-lite'
@@ -102,32 +105,46 @@ $publish = Join-Path $stage $name
 $archive = Join-Path $stage "$name.zip"
 $check = Join-Path $stage 'unpacked'
 $stageCreated = $false
+if ($LocalTrial) {
+    if ($Lite) { throw 'LocalTrial includes its own runtime.' }
+    $name = 'Zephyr-Capture-Windows-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $publish = Join-Path $root "artifacts\$name"
+}
 
 Push-Location -LiteralPath $root
 try {
     $dotnet = Find-LuobiDotnet
     if ($Lite) { $env:DOTNET_ROOT_X64 = Find-LuobiDesktopRuntime $dotnet }
-    $guides = @('README.md', 'mac/README.md', 'src/Luobi/Lexicon/README.md')
+    $guides = @('README.md', 'mac/README.md')
     foreach ($guide in $guides) {
         if (!(Test-Path -LiteralPath $guide -PathType Leaf)) { throw "Missing $guide." }
     }
     if (!(Get-ChildItem -LiteralPath 'docs/licenses' -Recurse -File)) {
         throw 'Missing third-party notices in docs/licenses.'
     }
-    New-Item -ItemType Directory -Path $stage | Out-Null
-    $stageCreated = $true
+    if ($LocalTrial) {
+        # Use a fresh local directory. Never compact an existing installation,
+        # the workspace, or the operating system.
+        New-Item -ItemType Directory -Path $publish | Out-Null
+    } else {
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        $stageCreated = $true
+    }
     Invoke-LuobiDotnet $dotnet "1/3 Publish $name" @(
         'publish', 'src/Luobi/Luobi.csproj', '-c', 'Release', '-r', 'win-x64',
         '--self-contained', $selfContained, '-o', $publish, '-p:PublishSingleFile=false',
         '-p:DebugType=None', '-p:DebugSymbols=false', '-p:CopyOutputSymbolsToPublishDirectory=false'
     )
-    foreach ($file in 'ZBW.exe', 'ZBW.dll', 'ZBW.runtimeconfig.json', 'ZBW.deps.json') {
+    foreach ($file in 'ZBW.exe', 'ZBW.dll', 'ZBW.runtimeconfig.json', 'ZBW.deps.json', 'Zephyr.Windows.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $publish $file) -PathType Leaf)) {
             throw "Incomplete publish. Missing $file."
         }
     }
     $bundled = Test-Path -LiteralPath (Join-Path $publish 'coreclr.dll') -PathType Leaf
     if ($bundled -eq [bool]$Lite) { throw "Incorrect runtime packaging for $name." }
+    foreach ($projection in 'Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll') {
+        if (Test-Path -LiteralPath (Join-Path $publish $projection)) { throw "Unexpected Windows SDK projection: $projection" }
+    }
     if (Get-ChildItem -LiteralPath $publish -Filter '*.pdb' -Recurse -File) {
         throw 'Publish unexpectedly contains PDB symbols.'
     }
@@ -165,13 +182,51 @@ try {
             'Extract the entire ZIP, keep all files together and double-click Start-ZBW.cmd.'
             'The launcher can also use a local .NET 8 Desktop runtime in %USERPROFILE%\.dotnet.'
             'With a system-wide Desktop Runtime installation, you can open ZBW.exe directly.'
-            'For a portable edition with the runtime included, use ZBW-v1.2-win-x64.zip.'
+            'For a portable edition with the runtime included, use ZBW-v1.3-win-x64.zip.'
         ) | Set-Content -LiteralPath (Join-Path $publish 'README-LITE.txt') -Encoding Ascii
     }
     $docs = New-Item -Path (Join-Path $publish 'docs') -ItemType Directory -Force
     Copy-Item -LiteralPath 'docs/licenses' -Destination $docs.FullName -Recurse
     Get-ChildItem -LiteralPath 'docs' -File -Filter '*.md' | Copy-Item -Destination $docs.FullName
+    $embeddedPacks = Get-ChildItem -LiteralPath $publish -File -Recurse | Where-Object {
+        $_.Name -match '(?i)\.gguf$|^crispasr[.-]|^pinyin(\.gz)?$|^PinyinIME-NOTICE\.txt$'
+    }
+    if ($embeddedPacks) { throw 'Optional voice files or the retired input dictionary entered the application package.' }
+    if (!(Test-Path -LiteralPath (Join-Path $publish 'docs/licenses/Voice.md'))) { throw 'Missing optional voice guide.' }
+    if (!(Test-Path -LiteralPath (Join-Path $publish 'docs/licenses/CppWinRT.txt'))) { throw 'Missing C++/WinRT notice.' }
 
+    if ($LocalTrial) {
+        $ocr = Join-Path $root 'artifacts\zephyr-ocr'
+        if (!(Test-Path -LiteralPath "$ocr\zephyr-ocr.exe" -PathType Leaf)) {
+            throw 'Build the optional local OCR reader with scripts/build-paddle.ps1 first.'
+        }
+        $target = New-Item -ItemType Directory -Path "$publish\ZephyrOCR"
+        foreach ($part in 'zephyr-ocr.exe','models','LICENSE','NOTICE','licenses') {
+            Copy-Item -LiteralPath (Join-Path $ocr $part) -Destination $target.FullName -Recurse
+        }
+        Write-Host '==> 2/3 Compact local binaries and verify their contents'
+        $files = Get-ChildItem -LiteralPath $publish -Recurse -File
+        $sums = foreach ($file in $files) { Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 }
+        Push-Location -LiteralPath $publish
+        try {
+            & "$env:SystemRoot\System32\compact.exe" /C /EXE:XPRESS8K /Q /S '*.dll' '*.exe'
+            if ($LASTEXITCODE -ne 0) { throw 'Local compression failed. Use an NTFS volume.' }
+            $sums | ForEach-Object {
+                if ((Get-FileHash -LiteralPath $_.Path -Algorithm SHA256).Hash -ne $_.Hash) {
+                    throw 'The compacted file failed verification.'
+                }
+                $_.Hash + '  ' + $_.Path.Substring($publish.Length + 1)
+            } | Set-Content -LiteralPath "$publish.sha256" -Encoding UTF8
+            Write-Host '==> 3/3 Run local integration and startup tests'
+            & '.\ZBW.exe' --self-test | Write-Output
+            if ($LASTEXITCODE -ne 0) { throw "Local self-test failed (exit $LASTEXITCODE)." }
+            & '.\ZBW.exe' --self-test --startup-only | Write-Output
+            if ($LASTEXITCODE -ne 0) { throw "Local startup failed (exit $LASTEXITCODE)." }
+            Write-Host "Verified $publish\ZBW.exe"
+        }
+        finally { Pop-Location }
+        return
+    }
     Write-Host '==> 2/3 Create ZIP, extract and run the packaged self-test'
     New-LuobiZip $publish $archive
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $check)

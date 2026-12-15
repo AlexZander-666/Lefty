@@ -1,0 +1,70 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Luobi;
+
+internal static partial class Checks
+{
+    private static async Task UpdateWindowChecks()
+    {
+        var sample = new ReleaseAsset("2.0", "ZBW-v2.0-win-x64.zip", 12345678, 10, new string('a', 64));
+        foreach (bool english in new[] { false, true })
+        foreach (string theme in new[] { "light", "ivory", "dark" })
+        {
+            var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
+            var window = new UpdateWindow(style);
+            try
+            {
+                string name = $"update-{(english ? "en" : "zh")}-{theme}";
+                await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(null));
+                Expect(window.Message.Text.Contains(english ? "No newer" : "暂无新版") &&
+                    window.Primary.Content.Equals(english ? "Check again" : "重新检查"), "no downgrade " + name);
+                await window.CheckAsync((_, _) => throw new FileNotFoundException());
+                Expect(window.Message.Text.Contains("GitHub CLI") && window.Browser.IsEnabled, "manual fallback " + name);
+                await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(sample));
+                var view = (FrameworkElement)window.Content;
+                var size = new Size(theme == "dark" ? 390 : window.Width, 330);
+                view.Measure(size);
+                view.Arrange(new Rect(new Size(size.Width, view.DesiredSize.Height)));
+                view.UpdateLayout();
+                Expect(window.Message.Text.Contains(sample.Name) && window.Primary.IsEnabled &&
+                    window.Primary.Content.Equals(english ? "Download ZIP" : "下载 ZIP") &&
+                    window.Primary.ActualWidth > 60 && window.Primary.TranslatePoint(new Point(), view).X +
+                    window.Primary.ActualWidth <= size.Width && view.ActualHeight < size.Height, "update ready " + name);
+                if (snapshots != null)
+                {
+                    var image = new RenderTargetBitmap((int)size.Width, (int)Math.Ceiling(view.DesiredSize.Height), 96, 96, PixelFormats.Pbgra32);
+                    image.Render(view);
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(image));
+                    using var file = File.Create(Path.Combine(snapshots, name + ".png"));
+                    encoder.Save(file);
+                }
+                string folder = Path.GetTempPath();
+                await window.DownloadAsync(folder, (_, _, _, _) => throw new InvalidDataException());
+                Expect(window.Primary.Content.Equals(english ? "Check again" : "重新检查"), "invalid package requires a new check " + name);
+                await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(sample));
+                if (theme == "light")
+                {
+                    await window.DownloadAsync(folder, (candidate, path, _, _) =>
+                    {
+                        Expect(candidate == sample && path == Path.Combine(folder, sample.Name), "use selected folder " + name);
+                        return Task.CompletedTask;
+                    });
+                    Expect(window.Primary.Content.Equals(english ? "Open folder" : "打开文件夹"), "offer verified download folder " + name);
+                    window.Close();
+                    continue;
+                }
+                var pending = window.DownloadAsync(folder, (_, _, _, token) => Task.Delay(-1, token));
+                Expect(!window.Primary.IsEnabled && window.Meter.Visibility == Visibility.Visible, "one transfer at a time " + name);
+                window.Close();
+                await pending.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        }
+    }
+}

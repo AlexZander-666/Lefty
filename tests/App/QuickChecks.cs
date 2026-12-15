@@ -76,6 +76,7 @@ internal static partial class Checks
             quick.Configure(light);
             quick.ShowEntry();
             await Render("quick");
+            if (snapshots != null) SaveLaunchFrames();
             Console.WriteLine("Zephyr Quick Note backdrop: " + (quick.Acrylic ? "DWM request accepted" : "WPF fallback"));
             Expect(quick.Title == "纸波纹 · 快写" && quick.Entry.IsVisible && !quick.Recent.IsVisible &&
                 quick.ActualHeight < 100 && !quick.HasDraft,
@@ -94,6 +95,17 @@ internal static partial class Checks
             await Render("quick-ivory-entry");
             quick.Entry.Text = "Ideas for tomorrow\r\nReview the sketches\r\nCall the printer";
             await Render("quick-lines");
+            var beforeVoice = quick.Entry.Text;
+            quick.Voice.ShowLevel(TimeSpan.FromSeconds(8), 0.25);
+            await Render("quick-voice");
+            Expect(quick.Mic.IsVisible && quick.Voice.IsVisible && quick.Voice.State.Text.Contains("00:08") &&
+                quick.HandleKey(Key.Escape, ModifierKeys.None) && !quick.Voice.Active &&
+                quick.IsVisible && quick.Entry.Text == beforeVoice, "quick dictation cancellation preserves the open draft");
+            quick.Voice.ShowLevel(TimeSpan.FromSeconds(1), 0.1);
+            quick.ShowRecent();
+            Expect(!quick.Voice.Active && quick.Entry.Text == beforeVoice, "leaving quick entry cancels recording");
+            quick.ShowEntry();
+            await quick.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Expect(quick.ActualHeight > 92 && !quick.Prompt.IsVisible, "multiline quick draft grows with input");
             Expect(quick.AllowsTransparency ? quick.Glass.CornerRadius.TopLeft == 16 :
                 GetWindowRgnBox(quick.Handle(), out var clip) > 1 &&
@@ -146,10 +158,13 @@ internal static partial class Checks
             quick.ShowRecent();
             await Render("quick-dark");
             Expect(quick.Count == 50 && quick.Rows.Children.Count == 5, "keeps 50 notes and renders five");
+            var firstRow = (Button)quick.Rows.Children[0];
             for (int i = 0; i < 9; i++) quick.Scroll(-12);
             Expect(quick.Position.Text == "1 / 50", "partial wheel movement keeps the selected note");
             quick.Scroll(-12);
             Expect(quick.Position.Text == "2 / 50", "ten high-resolution ticks advance one note");
+            Expect(firstRow == quick.Rows.Children[0] && firstRow.ReadLocalValue(Control.BackgroundProperty) == DependencyProperty.UnsetValue,
+                "selection reuses the row and removes its previous highlight");
             quick.Scroll(-300);
             Expect(quick.Position.Text == "4 / 50", "multiple wheel detents advance multiple notes");
             quick.Scroll(-60);
@@ -167,6 +182,8 @@ internal static partial class Checks
             Expect(quick.Position.Text == "1 / 50", "reopening history resets fractional wheel movement");
             quick.Scroll(60);
             for (int i = 0; i < 55; i++) quick.Scroll(-120);
+            Expect(firstRow == quick.Rows.Children[0] && (int)firstRow.Tag == 45 &&
+                ((TextBlock)firstRow.Content).Text == "快写 6", "recycled row follows the visible page");
             quick.HandleKey(Key.Enter, ModifierKeys.None);
             Expect(copied == "快写 2", "scroll clamps at oldest retained item");
             quick.Configure(light with { Ivory = true, English = true });
@@ -219,5 +236,28 @@ internal static partial class Checks
         }
         finally { quick.Shutdown(); }
         Expect(!quick.HasDraft && !quick.IsVisible, "shutdown releases notes and draft");
+    }
+
+    private static void SaveLaunchFrames()
+    {
+        const int cell = (int)LaunchLight.Size;
+        var grid = new StackPanel();
+        double[] times = { 0, .20, .4, .53, .75, .97, 1.1, 1.35, 1.6 };
+        foreach (var backdrop in new[] { Brushes.White, Brushes.Black, Brushes.FloralWhite })
+        {
+            var strip = new StackPanel { Orientation = Orientation.Horizontal, Background = backdrop };
+            foreach (double t in times)
+                strip.Children.Add(new LaunchLight { Seconds = t });
+            grid.Children.Add(strip);
+        }
+        grid.Measure(new Size(cell * times.Length, cell * 3));
+        grid.Arrange(new Rect(0, 0, cell * times.Length, cell * 3));
+        grid.UpdateLayout();
+        var image = new RenderTargetBitmap(cell * times.Length, cell * 3, 96, 96, PixelFormats.Pbgra32);
+        image.Render(grid);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var output = File.Create(Path.Combine(snapshots!, "launch.png"));
+        encoder.Save(output);
     }
 }

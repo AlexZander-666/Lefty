@@ -7,17 +7,23 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <AssemblyName>ZBW</AssemblyName>
     <Product>纸波纹 · Zephyr</Product>
     <Description>纸波纹 · 先写，再决定写到哪里</Description>
     <ApplicationIcon>Luobi.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en;en-US;zh-Hans;zh-Hant</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Luobi.ico" />
+    <Content Include="../../artifacts/zephyr-ocr/**/*" Link="ZephyrOCR/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
+             Condition="Exists('../../artifacts/zephyr-ocr/zephyr-ocr.exe')" />
     <Resource Include="../../assets/Mark.png" Link="Mark.png" />
-    <EmbeddedResource Include="Lexicon/pinyin.gz" LogicalName="Luobi.pinyin.gz" />
+    <EmbeddedResource Include="../../assets/voice.json" LogicalName="Luobi.voice.json" />
     <PackageReference Include="GregsStack.InputSimulatorStandard" Version="1.3.5" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
     <Compile Include="../../tests/App/*.cs" LinkBase="SelfTest" />
     <ProjectReference Include="../Screen/Screen.csproj" />
     <ProjectReference Include="../Thought/Thought.csproj" />

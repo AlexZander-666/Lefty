@@ -37,6 +37,7 @@ public partial class Desk : Window
     internal KeyMap Shortcuts { get; set; } = KeyMap.Default;
     internal event Action<AppearanceProfile>? ProfileChanged;
     internal event Action? TourRequested;
+    internal event Action? UpdatesRequested;
     internal bool IsModal => studio != null || busy;
 
     public Desk() : this(AppearanceProfile.Default) { }
@@ -45,16 +46,15 @@ public partial class Desk : Window
     {
         profile = initial;
         InitializeComponent();
+        Voice.Attach(this, Editor, Mic, () => composing, message => Inform(message, true));
+        Voice.IsVisibleChanged += (_, _) => RefreshTarget();
+        IsVisibleChanged += (_, _) => { if (!IsVisible && capture != null) CloseDrawer(); };
         Palette.Apply(this, profile.Current);
         TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => composing = true);
         TextCompositionManager.AddPreviewTextInputUpdateHandler(this, (_, e) =>
             composing = e.TextComposition.CompositionText.Length != 0);
         TextCompositionManager.AddPreviewTextInputHandler(this, (_, _) => composing = false);
         LostKeyboardFocus += (_, _) => composing = false;
-        PinyinPad.Accepted += CommitCandidate;
-        InkPad.Accepted += CommitCandidate;
-        LatinPad.Accepted += CommitCandidate;
-        LatinPad.Backspace += EraseEnglish;
         statusTimer.Tick += (_, _) => ClearStatus();
         SourceInitialized += (_, _) =>
         {
@@ -92,7 +92,7 @@ public partial class Desk : Window
     {
         if (appearance.Outline.Length > 0) return;
         Viewport.MaxHeight = Math.Max(140, available - 28);
-        double reserve = Drawer.IsVisible ? (Tools.IsVisible ? 404 : Query.IsVisible ? 350 : 305) : 245;
+        double reserve = Drawer.IsVisible ? (Tools.IsVisible ? 404 : CaptureActions.IsVisible ? 390 : Query.IsVisible ? 350 : 305) : 245;
         Editor.MinHeight = available < 570 && Drawer.IsVisible ? 55 : 100;
         Editor.MaxHeight = Math.Clamp(available - reserve - 100, Editor.MinHeight, 190);
         ResultScroll.MaxHeight = Math.Clamp(available - reserve - Editor.MaxHeight, 58, 176);
@@ -159,6 +159,11 @@ public partial class Desk : Window
     {
         if (quitting) return;
         quitting = true;
+        ScrollCapture.StopAll();
+        RegionRecorder.StopAll();
+        Voice.Cancel();
+        CloseDrawer();
+        foreach (var pin in pins.ToArray()) pin.Close();
         CancelTyping();
         statusTimer.Stop();
         StopFollowing();
@@ -167,27 +172,59 @@ public partial class Desk : Window
     }
 
     private void WindowKey(object sender, KeyEventArgs e) =>
-        e.Handled = HandleKey(e.Key, Keyboard.Modifiers, composing, e.IsRepeat);
+        e.Handled = HandleKey(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers, composing, e.IsRepeat);
+
+    private void MicClick(object sender, RoutedEventArgs e) => ToggleVoice();
+
+    private void ToggleVoice()
+    {
+        if (busy || quitting || studio != null || composing) return;
+        if (!Voice.Active) PrepareVoiceSettings();
+        Voice.Toggle();
+    }
+
+    internal void PrepareVoiceSettings()
+    {
+        Voice.Cancel();
+        CancelTyping();
+        StopFollowing();
+        if (waiting) EndPick();
+        CloseDrawer();
+        ClearStatus();
+    }
+
+    private void VoicePreferencesClick(object sender, RoutedEventArgs e)
+    {
+        CloseDrawer();
+        Voice.OpenSettings();
+    }
 
     internal bool HandleKey(Key key, ModifierKeys modifiers, bool imeActive = false, bool repeat = false)
     {
+        if (key == Key.Escape && modifiers == ModifierKeys.None && Voice.Cancel())
+        {
+            Editor.Focus();
+            return true;
+        }
         if (imeActive || key is Key.ImeProcessed or Key.DeadCharProcessed) return false;
         if (key == Key.Escape && modifiers == ModifierKeys.None)
         {
-            if (CancelTyping() || (PinyinPad.IsVisible && PinyinPad.ClearComposition())) return true;
+            if (repeat) return true;
+            if (CancelTyping()) return true;
             if (waiting) { EndPick(); Inform("已取消选择。"); }
             else if (Drawer.IsVisible) { CloseDrawer(); Editor.Focus(); }
             else Fold();
+            return true;
+        }
+        if (Voice.Shortcut == new Chord(key, modifiers))
+        {
+            if (!repeat) ToggleVoice();
             return true;
         }
         if (modifiers == ModifierKeys.Control)
         {
             switch (key)
             {
-                case Key.Q: ShowInput(TypeMode); break;
-                case Key.W: ShowInput(InkMode); break;
-                case Key.R: ShowInput(SymbolMode); break;
-                case Key.F: ShowInput(EnglishMode); break;
                 case Key.E: ShowTools(); break;
                 case Key.B: if (!repeat) OpenStudio(); break;
                 case Key.D when Editor.IsKeyboardFocused && target != null && Write.IsEnabled:
@@ -224,6 +261,7 @@ public partial class Desk : Window
     private void FoldClick(object sender, RoutedEventArgs e) => Fold();
     private void HelpClick(object sender, RoutedEventArgs e) => ShowHelp();
     private void TourClick(object sender, RoutedEventArgs e) => TourRequested?.Invoke();
+    private void UpdatesClick(object sender, RoutedEventArgs e) => UpdatesRequested?.Invoke();
     private void DismissClick(object sender, RoutedEventArgs e) { CloseDrawer(); Editor.Focus(); }
     private void UndoClick(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanUndo) Editor.Undo(); }
     private void ClearClick(object sender, RoutedEventArgs e)
@@ -241,12 +279,12 @@ public partial class Desk : Window
         draft.Set(value, Editor.CaretIndex, Environment.TickCount64);
         Hint.Visibility = value.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         CountText();
-        if (Tools.IsVisible || Query.IsVisible) CloseDrawer();
+        if (Tools.IsVisible || Query.IsVisible || CaptureActions.IsVisible) CloseDrawer();
         RefreshTarget();
     }
     private void SelectionChanged(object sender, RoutedEventArgs e)
     {
-        if (IsInitialized && Editor.IsKeyboardFocused && Query.IsVisible) CloseDrawer();
+        if (IsInitialized && Editor.IsKeyboardFocused && (Query.IsVisible || CaptureActions.IsVisible)) CloseDrawer();
     }
 
     private void CopyClick(object sender, RoutedEventArgs e) => CopyDraft(Clipboard.SetText);
@@ -299,6 +337,8 @@ public partial class Desk : Window
 
     internal void UpdateShortcutHints()
     {
+        Voice.Configure(appearance.English, Shortcuts.Voice);
+        VoicePreferences.Content = appearance.English ? "Voice input" : "语音输入";
         Pick.ToolTip = HintKeys(this.T("选择输入框  {pick}"));
         Scan.ToolTip = HintKeys(this.T("屏幕取词  {scan}"));
     }
@@ -327,7 +367,7 @@ public partial class Desk : Window
         Pick.Visibility = target == null ? Visibility.Visible : Visibility.Collapsed;
         Write.Visibility = target != null ? Visibility.Visible : Visibility.Collapsed;
         Detach.Visibility = target == null ? Visibility.Collapsed : Visibility.Visible;
-        Write.IsEnabled = target != null && Editor.Text.Length > 0 && !waiting && !busy;
+        Write.IsEnabled = target != null && Editor.Text.Length > 0 && !waiting && !busy && !Voice.Active;
         DragText.IsEnabled = Editor.Text.Length > 0 && !waiting && !busy;
     }
     private void DetachClick(object sender, RoutedEventArgs e)
@@ -340,6 +380,7 @@ public partial class Desk : Window
     private void PickClick(object sender, RoutedEventArgs e) => StartPick();
     internal void StartPick()
     {
+        Voice.Cancel();
         CancelTyping();
         StopFollowing();
         if (waiting) { EndPick(); Inform("已取消选择。"); return; }

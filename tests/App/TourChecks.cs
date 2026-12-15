@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -22,9 +23,21 @@ internal static partial class Checks
             using var session = new DesktopSession(AppearanceProfile.Default);
             session.StartWelcome(marker);
             var first = session.Tutorial!;
+            Expect((session.Launch != null) == (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast),
+                "first-run tour uses the same launch sequence");
             Expect(first.IsVisible && !session.WorkbenchLoaded && !File.Exists(marker), "first launch offers a tour without loading the desk");
+            if (session.Launch != null)
+            {
+                await Task.Delay(180);
+                Expect(first.DeferDemo && first.Scene.Progress == 0 && first.Opacity == 0,
+                    "the tutorial does not play behind the startup logo");
+                for (int i = 0; i < 125 && session.Launch != null; i++) await Task.Delay(25);
+                Expect(session.Launch == null && !first.DeferDemo && first.Scene.HasAnimatedProperties &&
+                    first.Opacity == 1 && first.Next.IsKeyboardFocused, "tour starts in focus after the logo");
+            }
             session.OpenTutorial();
-            Expect(first == session.Tutorial, "only one tour at a time");
+            Expect(first == session.Tutorial && session.Launch == null && first.Opacity == 1,
+                "opening the tutorial again retains one visible tour");
             Click(first.Switch);
             Expect(first.Title == "Zephyr · Getting Started" && first.Description.Text.Contains("tray"),
                 "language switch uses the tray fallback for unregistered keys");
@@ -36,6 +49,19 @@ internal static partial class Checks
             Expect(session.Tutorial == null && new FileInfo(marker).Length == 0, "skip saves an empty marker");
             session.StartWelcome(marker);
             Expect(session.Tutorial == null && !session.WorkbenchLoaded, "returning users go directly to quick entry");
+            if (session.Launch != null)
+            {
+                var editor = Application.Current.Windows.OfType<Quick>().Single(q => q.IsVisible).Entry;
+                Expect(editor.IsKeyboardFocused, "synthetic composition targets only the focused test editor");
+                var input = new TextComposition(InputManager.Current, editor, "Z");
+                TextCompositionManager.StartComposition(input);
+                Expect(session.Launch == null && editor.Text == "Z" && editor.IsKeyboardFocused,
+                    "typing through the intro keeps the first character and editing focus");
+                editor.Clear();
+                session.StartWelcome(marker);
+            }
+            session.ShowRecent();
+            Expect(session.Launch == null && !session.WorkbenchLoaded, "history interrupts launch without a delayed return");
             session.OpenTutorial();
             Expect(session.Tutorial!.Step == 0 && session.Tutorial.HandleKey(Key.Escape) &&
                 session.Tutorial == null, "reopen from the beginning and dismiss with Escape");
@@ -57,10 +83,12 @@ internal static partial class Checks
             };
             var tour = new Tour(style, map, id => id != 'O', motion: theme == "light")
                 { ShowActivated = false, Opacity = 0, Topmost = false };
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            tour.Loaded += (_, _) => loaded.TrySetResult();
             tour.Show();
             try
             {
-                await tour.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(4));
                 Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+2") &&
                     tour.Description.Text.Contains("Ctrl+Shift+B"), "tour uses active and customized keys");
                 Expect(tour.Scene.HasAnimatedProperties == (theme == "light"), "tour respects reduced motion");
@@ -82,6 +110,9 @@ internal static partial class Checks
                     Expect(tour.Step == i && tour.Description.DesiredSize.Height <= tour.CopyArea.ActualHeight &&
                         tour.Next.IsVisible && tour.Skip.IsVisible, "tour navigation and layout " + name);
                     if (english) EnglishSurface(tour, name);
+                    if (i == 2) Expect(tour.Description.Text.Contains(english ? "transcribe offline" : "离线语音包") &&
+                        tour.Description.Text.Contains("Ctrl+E") && tour.Description.Text.Contains("Ctrl+Z") &&
+                        !tour.Description.Text.Contains("Ctrl+Q"), "tour describes offline dictation and editable results");
                     if (i == 3) Expect(!tour.Description.Text.Contains("Ctrl+4") &&
                         tour.Description.Text.Contains(english ? "tray" : "托盘"), "unavailable capture shortcut uses menu");
                     if (i == 4) Expect(tour.Description.Text.Contains("Ctrl+5") && tour.Description.Text.Contains("Ctrl+D"),

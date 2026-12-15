@@ -74,6 +74,12 @@ internal static partial class Checks
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Render();
         Expect(panel.Follow.IsVisible && panel.Customize.IsVisible && panel.DragText.IsVisible, "more reveals tools");
+        bool requested = false;
+        void Request() => requested = true;
+        panel.UpdatesRequested += Request;
+        panel.Updates.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        panel.UpdatesRequested -= Request;
+        Expect(requested && panel.Updates.IsVisible && panel.Updates.Content is "检查更新…", "workbench update command");
         Save(panel, "more");
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         panel.Editor.Text = "保留草稿与选区";
@@ -129,18 +135,12 @@ internal static partial class Checks
         }
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await CheckEnglish("more-en");
+        Expect(panel.Updates.IsVisible && panel.Updates.Content is "Check for updates…", "English update command");
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await CheckEnglish("english");
-        Expect(panel.LatinPad.IsVisible && panel.LatinPad.IsKeyboardFocusWithin, "English UI opens English input first");
-        Expect(panel.HandleKey(Key.W, ModifierKeys.Control) && panel.InkPad.IsVisible, "Ctrl+W opens ink");
-        await CheckEnglish("ink-en");
-        Expect(panel.HandleKey(Key.R, ModifierKeys.Control) && panel.Symbols.IsVisible, "Ctrl+R opens symbols");
-        await CheckEnglish("symbols-en");
-        Expect(((Button)panel.Characters.Children[0]).Content is ",", "English punctuation palette");
-        Expect(panel.HandleKey(Key.F, ModifierKeys.Control) && panel.LatinPad.IsVisible, "Ctrl+F opens English");
-        Expect(panel.HandleKey(Key.Q, ModifierKeys.Control) && panel.PinyinPad.IsVisible, "Ctrl+Q opens Pinyin");
-        await CheckEnglish("pinyin-en");
+        Expect(panel.Editor.IsKeyboardFocused && InputMethod.GetIsInputMethodEnabled(panel.Editor) &&
+            panel.Mic.IsVisible && panel.VoicePreferences.Content is "Voice input",
+            "English workspace keeps native input focus and offers dictation");
         var map = panel.Shortcuts;
         panel.Shortcuts = KeyMap.Default with
         {
@@ -167,9 +167,6 @@ internal static partial class Checks
         await CheckEnglish("capture-en");
         panel.Fold();
         panel.Reveal();
-        panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Expect(panel.PinyinPad.IsVisible, "explicit input mode selection takes priority until language changes");
-        panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         panel.ApplyAppearance(Appearance.Default);
         await Render();
         panel.Editor.Clear();

@@ -19,7 +19,23 @@ final class DraftTools: NSView, NSTextFieldDelegate {
     private let choices = NSView()
     private let note = NSTextField(labelWithString: "")
     private var operations: [NSButton] = []
-    private var lines: [String] = []
+    private var words: [CapturedWord] = []
+    private(set) var captureText = ""
+    private var capture: NSImage?
+    private var captureRegion: RegionSelection.Area?
+    private var captureScale: CGFloat = 1
+    private var recognizing = false
+    struct TableRequest {
+        let id = UUID()
+        let generation: Int
+        let filter: String
+        let selection: NSRange
+    }
+    private var pendingTable: TableRequest?
+    private var showingTable = false
+    private var pins: [CapturePin] = []
+    var hasCapture: Bool { capture != nil }
+    var captureActions: [Bool] { operations.map(\.isEnabled) }
     private(set) var suggestions: [Suggestion] = []
     private var stamp = 0
 
@@ -34,7 +50,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         closeButton.action = #selector(dismiss)
         closeButton.isBordered = false
         note.font = .systemFont(ofSize: 12)
-        for index in 0..<3 {
+        for index in 0..<4 {
             let button = NSButton(title: "", target: self, action: #selector(operation(_:)))
             button.tag = index
             button.wantsLayer = true
@@ -56,6 +72,8 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         list.verticalLineScroll = rowHeight
         list.documentView = choices
         for item in [title, closeButton, query, replacement, list, note] as [NSView] { addSubview(item) }
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseCaptures),
+            name: NSApplication.willTerminateNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -65,9 +83,10 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         title.frame = NSRect(x: 14, y: 216, width: width - 58, height: 20)
         closeButton.frame = NSRect(x: width - 40, y: 214, width: 30, height: 26)
         let edit = desk.mode == .correction
-        let slot = (width - 18) / 3
+        let slot = (width - (edit ? 18 : 56)) / (edit ? 3 : 4)
         for (index, button) in operations.enumerated() {
-            button.frame = NSRect(x: 12 + CGFloat(index) * slot, y: 178, width: slot - 6, height: 28)
+            if button.isHidden { button.frame = .zero; continue }
+            button.frame = NSRect(x: 12 + CGFloat(index) * slot, y: edit ? 178 : 213, width: slot - 6, height: 28)
         }
         query.frame = NSRect(x: 12, y: edit ? 144 : 178, width: edit ? width / 2 - 16 : width - 24, height: 26)
         replacement.frame = NSRect(x: width / 2 + 4, y: 144, width: width / 2 - 16, height: 26)
@@ -85,8 +104,8 @@ final class DraftTools: NSView, NSTextFieldDelegate {
     func applyAppearance() {
         let style = desk.style
         let edit = desk.mode == .correction
-        title.stringValue = edit ? style.l("回改   点预览确认", "Revise   Choose a change") :
-            style.l("屏幕取词   点选插入", "Capture Text   Choose to insert")
+        title.isHidden = !edit
+        title.stringValue = style.l("回改   点预览确认", "Revise   Choose a change")
         title.textColor = style.ink
         layer?.backgroundColor = style.layer.cgColor
         note.textColor = style.secondary
@@ -94,12 +113,19 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: closeLabel)
         closeButton.contentTintColor = style.ink
         closeButton.setAccessibilityLabel(closeLabel)
-        let actions = [style.l("补逗号", "Comma"), style.l("加括号", "Wrap"), style.l("撤去末段", "Trim End")]
+        let actions = edit
+            ? [style.l("补逗号", "Comma"), style.l("加括号", "Wrap"), style.l("撤去末段", "Trim End")]
+            : [style.l("置顶原图", "Pin"), style.l("复制截图", "Copy Image"), style.l("复制全文", "Copy Text"),
+               style.l("编辑 ▾", "Edit ▾")]
         for (i, button) in operations.enumerated() {
-            button.isHidden = !edit
+            button.isHidden = !actions.indices.contains(i)
+            guard !button.isHidden else { button.isEnabled = false; continue }
+            button.isEnabled = edit || (i == 2 ? !captureText.isEmpty : hasCapture)
+            button.setAccessibilityLabel(actions[i])
+            button.toolTip = actions[i]
             button.layer?.backgroundColor = style.paper.cgColor
             button.attributedTitle = NSAttributedString(string: actions[i], attributes: [
-                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: style.ink
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: button.isEnabled ? style.ink : style.secondary
             ])
         }
         replacement.isHidden = !edit
@@ -114,7 +140,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
     }
 
     func begin(lines: [String]) {
-        self.lines = lines
+        setLines(lines)
         stamp = desk.revision
         let edit = desk.mode == .correction
         if edit {
@@ -126,14 +152,207 @@ final class DraftTools: NSView, NSTextFieldDelegate {
 
     func reset() {
         stamp = -1
-        lines.removeAll()
+        capture = nil
+        captureRegion = nil
+        captureScale = 1
+        recognizing = false
+        pendingTable = nil
+        showingTable = false
+        words.removeAll()
+        captureText = ""
         query.stringValue = ""
         replacement.stringValue = ""
         suggestions.removeAll()
         choices.subviews = []
     }
 
-    func controlTextDidChange(_ obj: Notification) { update() }
+    func attachCapture(_ image: CGImage, scale: CGFloat, recognizing: Bool = false, region: RegionSelection.Area? = nil) {
+        guard desk.mode == .words, stamp == desk.revision, scale > 0 else { return }
+        let size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        capture = NSImage(cgImage: image, size: size)
+        captureRegion = region
+        captureScale = scale
+        pendingTable = nil
+        showingTable = false
+        self.recognizing = recognizing
+        applyAppearance()
+    }
+
+    func finishCapture(_ lines: [String]?) {
+        guard recognizing, hasCapture, desk.mode == .words, stamp == desk.revision else { return }
+        recognizing = false
+        setLines(lines ?? [])
+        applyAppearance()
+        if lines == nil {
+            desk.inform(desk.style.l("文字识别失败，原图仍可使用。", "Recognition failed. The image is still available."))
+        }
+    }
+
+    @objc private func releaseCaptures(_ notification: Notification) {
+        reset()
+        for pin in pins { pin.close() }
+        pins.removeAll()
+    }
+
+    private func captureOperation(_ index: Int) {
+        let style = desk.style
+        switch index {
+        case 0:
+            guard let capture else { return }
+            pinImage(capture)
+        case 1, 2:
+            let item: NSPasteboardWriting
+            if index == 1 {
+                guard let capture else { return }
+                item = capture
+            } else {
+                guard !captureText.isEmpty else { return }
+                item = captureText as NSString
+            }
+            let board = NSPasteboard.general
+            board.clearContents()
+            desk.inform(board.writeObjects([item]) ? style.l("已复制。", "Copied.") :
+                style.l("复制失败，请重试。", "Copy failed. Try again."))
+        case 3:
+            let menu = NSMenu()
+            let items = [(style.l("标注、拼接与导出…", "Annotate, stitch & export…"), #selector(editCapture)),
+                         (style.l("识别表格 · Markdown", "Read Table · Markdown"), #selector(readTable)),
+                         (style.l("返回文字识别", "Return to Text Recognition"), #selector(restoreText)),
+                         (style.l("向下滚动，3 秒后续接", "Scroll down to stitch in 3 seconds"), #selector(extendCapture)),
+                         (style.l("上下切分并置顶", "Pin top and bottom halves"), #selector(splitRows)),
+                         (style.l("左右切分并置顶", "Pin left and right halves"), #selector(splitColumns))]
+            for (title, action) in items {
+                if action == #selector(extendCapture) && captureRegion == nil { continue }
+                if action == #selector(readTable) && showingTable { continue }
+                if action == #selector(restoreText) && !showingTable { continue }
+                menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            }
+            menu.popUp(positioning: nil, at: .zero, in: operations[index])
+        default: break
+        }
+    }
+
+    func pinImage(_ image: NSImage) {
+        guard pins.count < 5 else {
+            desk.inform(desk.style.l("已置顶 5 张图，请先关闭一张。", "Close one of the five pinned images first."))
+            return
+        }
+        let pin = CapturePin(image: image, style: desk.style, screen: desk.panel.screen)
+        pin.onClose = { [weak self] closed in self?.pins.removeAll { $0 === closed } }
+        pins.append(pin)
+        pin.makeKeyAndOrderFront(nil)
+    }
+
+    func arrangePins() {
+        let area = (desk.panel.screen ?? NSScreen.main)?.visibleFrame ?? desk.panel.frame
+        for (index, pin) in pins.enumerated() {
+            let offset = CGFloat(index) * 35
+            pin.setFrameTopLeftPoint(NSPoint(x: min(area.maxX - pin.frame.width, area.minX + offset),
+                                             y: max(area.minY + pin.frame.height, area.maxY - offset)))
+            pin.orderFront(nil)
+        }
+    }
+
+    @objc private func editCapture() {
+        guard let image = capture?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        pendingTable = nil
+        desk.editImage(image, scale: captureScale)
+    }
+
+    @objc private func restoreText() {
+        guard showingTable, let image = capture?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        desk.readImage(image, scale: captureScale, region: captureRegion)
+    }
+
+    @objc private func readTable() {
+        guard let image = capture?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let request = beginTable() else { return }
+        let english = desk.style.english
+        desk.inform(desk.style.l("正在本机识别表格…", "Reading the table locally…"))
+        Task { [weak self] in
+            let lines = await Task.detached { try? ScreenWords.table(image, english: english) }.value
+            self?.finishTable(request, lines: lines)
+        }
+    }
+
+    func beginTable() -> TableRequest? {
+        guard hasCapture, stamp == desk.revision, desk.mode == .words, !showingTable, pendingTable == nil else { return nil }
+        let request = TableRequest(generation: desk.scanGeneration, filter: query.stringValue, selection: desk.editor.selectedRange())
+        pendingTable = request
+        return request
+    }
+
+    func finishTable(_ request: TableRequest, lines: [String]?) {
+        guard pendingTable?.id == request.id else { return }
+        pendingTable = nil
+        guard hasCapture, stamp == desk.revision, desk.mode == .words, request.generation == desk.scanGeneration,
+              query.stringValue == request.filter, desk.editor.selectedRange() == request.selection else { return }
+        guard let lines, lines.count >= 3 else {
+            desk.inform(desk.style.l("未找到对齐的单行表格，已保留原结果。", "No aligned table found. Original results kept."))
+            return
+        }
+        // A slower automatic OCR completion cannot replace the chosen view.
+        recognizing = false
+        showingTable = true
+        query.stringValue = ""
+        setLines(lines)
+        applyAppearance()
+        desk.inform(desk.style.l("首行为表头，请核对后点选插入。", "First row is the header. Review before inserting."))
+    }
+
+    @objc private func splitRows() { split(horizontal: true) }
+    @objc private func splitColumns() { split(horizontal: false) }
+    private func split(horizontal: Bool) {
+        guard pins.count <= 3 else {
+            desk.inform(desk.style.l("请先腾出两张贴图的位置。", "Make room for two pins first."))
+            return
+        }
+        guard let image = capture?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let length = horizontal ? image.height : image.width
+        let parts = rect.divided(atDistance: CGFloat(length / 2), from: horizontal ? .minYEdge : .minXEdge)
+        guard length > 1, let first = image.cropping(to: parts.slice), let second = image.cropping(to: parts.remainder) else { return }
+        for part in [first, second] {
+            let size = NSSize(width: CGFloat(part.width) / captureScale, height: CGFloat(part.height) / captureScale)
+            pinImage(NSImage(cgImage: part, size: size))
+        }
+        arrangePins()
+    }
+
+    @objc private func extendCapture() {
+        guard let area = captureRegion, let original = capture,
+              let image = original.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        pendingTable = nil
+        let generation = desk.scanGeneration
+        desk.panel.orderOut(nil)
+        Task { [weak self] in
+            guard let self else { return }
+            @MainActor func stillCurrent() -> Bool {
+                self.desk.scanGeneration == generation && self.capture === original && self.stamp == self.desk.revision &&
+                    !self.desk.panel.isVisible
+            }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard stillCurrent() else { return }
+            let next = try? await ScreenWords.capture(area.display, region: area.rect, scale: area.scale)
+            guard stillCurrent() else { return }
+            let merged = await Task.detached { () -> CGImage? in
+                guard let next, let overlap = CapturePixels.overlap(image, next) else { return nil }
+                return CapturePixels.stitch(image, next, overlap: overlap)
+            }.value
+            guard stillCurrent() else { return }
+            self.desk.show()
+            if let merged { self.desk.readImage(merged, scale: area.scale, region: area) }
+            else {
+                self.desk.inform(self.desk.style.l("无法续接。请保留重叠内容，避开固定栏或缩小选区。",
+                    "Could not stitch. Leave some overlap, avoid fixed bars or select a smaller area."))
+            }
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        pendingTable = nil
+        update()
+    }
     @objc private func dismiss() { desk.present(.draft) }
     @objc private func confirmOnlyResult() {
         if suggestions.count == 1 || desk.mode == .words { apply(at: 0) }
@@ -184,6 +403,8 @@ final class DraftTools: NSView, NSTextFieldDelegate {
     }
 
     @objc private func operation(_ sender: NSButton) {
+        if desk.mode == .words { captureOperation(sender.tag); return }
+        guard desk.mode == .correction else { return }
         let text = desk.editor.string
         guard !text.isEmpty else { return }
         var range = desk.editor.selectedRange()
@@ -207,19 +428,61 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         display([preview(range: range, replacement: value)])
     }
 
+    // Build the ordered, unique list once per capture. Transliteration is only
+    // needed on a direct-search miss and lives no longer than the results panel.
+    private struct CapturedWord {
+        let value: String
+        private var phonetic: (initials: String, joined: String)?
+
+        init(_ value: String) { self.value = value }
+
+        mutating func matches(_ key: String) -> Bool {
+            if value.localizedCaseInsensitiveContains(key) { return true }
+            if phonetic == nil {
+                let latin = value.applyingTransform(.toLatin, reverse: false) ?? value
+                let parts = latin.folding(options: .diacriticInsensitive, locale: nil).split(whereSeparator: \.isWhitespace)
+                phonetic = (String(parts.compactMap(\.first)), parts.joined(separator: ""))
+            }
+            guard let phonetic else { return false }
+            return phonetic.initials.localizedCaseInsensitiveContains(key) || phonetic.joined.localizedCaseInsensitiveContains(key)
+        }
+    }
+
+    private func setLines(_ lines: [String]) {
+        words.removeAll()
+        captureText = lines.joined(separator: "\n")
+        if showingTable {
+            // Preserve every row in the preview, including repeated values.
+            words = lines.map { CapturedWord($0) }
+            return
+        }
+        var seen = Set<String>()
+        for line in lines where !line.isEmpty && seen.insert(line).inserted {
+            words.append(CapturedWord(line))
+        }
+        for token in captureText.split(whereSeparator: { !$0.isNumber && !$0.isLetter }) {
+            let value = String(token)
+            if seen.insert(value).inserted { words.append(CapturedWord(value)) }
+        }
+    }
+
     func update() {
         let key = query.stringValue
         var found: [Suggestion] = []
         if desk.mode == .words {
-            let text = lines.joined(separator: "\n")
-            let tokens = text.split(whereSeparator: { !$0.isNumber && !$0.isLetter }).map(String.init)
-            var seen = Set<String>()
-            let values = (key.isEmpty ? [text] : []) + lines + tokens
-            for value in values where !value.isEmpty && seen.insert(value).inserted {
-                if !key.isEmpty && !Self.matches(value, query: key) { continue }
-                let label = value.contains("\n") ? desk.style.l("插入全部识别文字", "Insert all text") : value
+            func add(_ value: String) {
+                let insertAll = showingTable ? desk.style.l("插入完整 Markdown 表格", "Insert Markdown table")
+                    : desk.style.l("插入全部识别文字", "Insert all text")
+                let label = value.contains("\n") ? insertAll : value
                 found.append(Suggestion(range: nil, text: value, label: label))
-                if found.count == 40 { break }
+            }
+            if key.isEmpty && !captureText.isEmpty { add(captureText) }
+            for index in words.indices {
+                if key.isEmpty {
+                    if words[index].value == captureText { continue }
+                } else if !words[index].matches(key) { continue }
+                add(words[index].value)
+                if !showingTable && found.count == 40 { break }
             }
         } else if !key.isEmpty && !replacement.stringValue.isEmpty {
             let text = desk.editor.string as NSString
@@ -234,14 +497,6 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         display(found)
     }
 
-    static func matches(_ value: String, query: String) -> Bool {
-        if value.localizedCaseInsensitiveContains(query) { return true }
-        let latin = value.applyingTransform(.toLatin, reverse: false) ?? value
-        let words = latin.folding(options: .diacriticInsensitive, locale: nil).split(whereSeparator: \.isWhitespace)
-        let initials = String(words.compactMap(\.first))
-        return initials.localizedCaseInsensitiveContains(query) || words.joined().localizedCaseInsensitiveContains(query)
-    }
-
     private func display(_ items: [Suggestion]) {
         suggestions = items
         choices.subviews = []
@@ -249,6 +504,11 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         note.stringValue = desk.mode == .correction && (query.stringValue.isEmpty || replacement.stringValue.isEmpty)
             ? desk.style.l("填写原文和新词，或选择上方操作。", "Enter both words or choose an action.")
             : desk.style.l("没有匹配项，请换个关键词。", "No matches. Try another keyword.")
+        if recognizing {
+            note.stringValue = desk.style.l("正在本机识别，已可置顶或复制截图。", "Reading text locally. Pin or copy the image now.")
+        } else if desk.mode == .words && words.isEmpty && hasCapture {
+            note.stringValue = desk.style.l("未识别到文字，仍可置顶或复制截图。", "No text found. You can still pin or copy the image.")
+        }
         for (i, candidate) in items.enumerated() {
             let button = NSButton(title: candidate.label, target: self, action: #selector(choose(_:)))
             button.toolTip = candidate.label
@@ -267,15 +527,57 @@ final class DraftTools: NSView, NSTextFieldDelegate {
 }
 
 enum ScreenWords {
-    static func recognize(_ image: CGImage, english: Bool = false) throws -> [String] {
+    static func qrCodes(_ image: CGImage) throws -> [String] {
+        let codes = VNDetectBarcodesRequest()
+        codes.symbologies = [.qr]
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([codes])
+        return (codes.results ?? []).compactMap { $0.payloadStringValue }.filter { !$0.isEmpty }
+    }
+
+    private static func textRequest(_ english: Bool) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = english ? ["en-US", "zh-Hans", "zh-Hant"] : ["zh-Hans", "zh-Hant", "en-US"]
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return request
     }
 
-    static func capture(_ id: CGDirectDisplayID, region: CGRect, scale: CGFloat) async throws -> CGImage {
+    static func table(_ image: CGImage, english: Bool) throws -> [String]? {
+        let request = textRequest(english)
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        guard let results = request.results, (4...1024).contains(results.count) else { return nil }
+        var cells: [CaptureTable.Cell] = []
+        for item in results {
+            guard let text = item.topCandidates(1).first else { return nil }
+            let box = VNImageRectForNormalizedRect(item.boundingBox, image.width, image.height)
+            cells.append(.init(text: text.string, box: box))
+        }
+        return CaptureTable.markdown(cells)
+    }
+
+    static func recognize(_ image: CGImage, english: Bool = false) throws -> [String] {
+        let request = textRequest(english)
+        let codes = (try? qrCodes(image)) ?? []
+        do {
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            // Payloads are plain text. Never resolve a link or invoke another app.
+            return text + codes.filter { !text.contains($0) }
+        } catch {
+            if codes.isEmpty { throw error }
+            return codes
+        }
+    }
+
+    // Keep the source rectangle in display points. Only the output raster changes.
+    static func outputSize(_ width: Int, _ height: Int, maxEdge: Int? = nil) -> (width: Int, height: Int) {
+        let edge = max(width, height)
+        guard let maxEdge, maxEdge > 0, edge > maxEdge else { return (width, height) }
+        return (max(1, width * maxEdge / edge), max(1, height * maxEdge / edge))
+    }
+
+    static func capture(_ id: CGDirectDisplayID, region: CGRect, scale: CGFloat, cursor: Bool = false,
+                        maxEdge: Int? = nil) async throws -> CGImage {
         guard !region.isEmpty, region.width * region.height * scale * scale <= 24_000_000 else {
             throw CocoaError(.fileReadTooLarge)
         }
@@ -288,9 +590,10 @@ enum ScreenWords {
             let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
             let config = SCStreamConfiguration()
             config.sourceRect = region
-            config.width = Int(region.width * scale)
-            config.height = Int(region.height * scale)
-            config.showsCursor = false
+            let size = outputSize(Int(region.width * scale), Int(region.height * scale), maxEdge: maxEdge)
+            config.width = size.width
+            config.height = size.height
+            config.showsCursor = cursor
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         } else {
             // macOS 13 predates the single-frame ScreenCaptureKit API.
@@ -307,6 +610,7 @@ final class RegionSelection {
         let display: CGDirectDisplayID
         let rect: CGRect
         let scale: CGFloat
+        var delayed = false
     }
 
     private final class Overlay: NSPanel {
@@ -322,6 +626,8 @@ final class RegionSelection {
     private final class Picker: NSView {
         var start: NSPoint?
         var region = NSRect.zero
+        var shortcut = false
+        var instructions = ""
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
@@ -333,10 +639,44 @@ final class RegionSelection {
             shade.fill()
             NSColor.white.setStroke()
             NSBezierPath(rect: region).stroke()
+            if start == nil {
+                let text = instructions as NSString
+                let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium),
+                                                                 .foregroundColor: NSColor.white]
+                let size = text.size(withAttributes: attributes)
+                let origin = CGPoint(x: bounds.midX - size.width / 2, y: bounds.height - size.height - 40)
+                NSColor.black.withAlphaComponent(0.8).setFill()
+                NSBezierPath(roundedRect: CGRect(origin: origin, size: size).insetBy(dx: -12, dy: -7),
+                             xRadius: 9, yRadius: 9).fill()
+                text.draw(at: origin, withAttributes: attributes)
+            }
         }
-        override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
+        override func mouseDown(with event: NSEvent) {
+            start = event.locationInWindow
+            shortcut = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option)
+            if event.modifierFlags.contains(.command) { region = bounds }
+            else if event.modifierFlags.contains(.option) { region = windowArea(event.locationInWindow) ?? .zero }
+            needsDisplay = true
+        }
+        private func windowArea(_ local: CGPoint) -> CGRect? {
+            guard let id = window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                    as? [[String: Any]] else { return nil }
+            let display = CGDisplayBounds(id.uint32Value)
+            for entry in entries {
+                guard entry[kCGWindowLayer as String] as? Int == 0,
+                      let pid = entry[kCGWindowOwnerPID as String] as? Int32,
+                      pid != ProcessInfo.processInfo.processIdentifier,
+                      let dictionary = entry[kCGWindowBounds as String] as? [String: Any],
+                      let frame = CGRect(dictionaryRepresentation: dictionary as CFDictionary) else { continue }
+                let relative = frame.offsetBy(dx: -display.minX, dy: -display.minY)
+                let area = RegionSelection.sourceRect(relative, height: bounds.height).intersection(bounds)
+                if area.contains(local) { return area }
+            }
+            return nil
+        }
         override func mouseDragged(with event: NSEvent) {
-            guard let start = start else { return }
+            guard !shortcut, let start else { return }
             let end = event.locationInWindow
             region = NSRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x),
                             height: abs(end.y - start.y)).integral.intersection(bounds)
@@ -352,7 +692,7 @@ final class RegionSelection {
                 return
             }
             selection.finish(Area(display: display.uint32Value, rect: RegionSelection.sourceRect(region, height: bounds.height),
-                                  scale: screen.backingScaleFactor))
+                                  scale: screen.backingScaleFactor, delayed: event.modifierFlags.contains(.shift)))
         }
     }
 
@@ -363,13 +703,17 @@ final class RegionSelection {
         CGRect(x: region.minX, y: height - region.maxY, width: region.width, height: region.height)
     }
 
-    func begin(_ receive: @escaping (Area?) -> Void) {
+    func begin(style: Appearance, animation: CaptureAnimation.Format?, _ receive: @escaping (Area?) -> Void) {
         result = receive
         for screen in NSScreen.screens {
             let window = Overlay(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.selection = self
             window.setFrame(screen.frame, display: false)
-            window.contentView = Picker(frame: NSRect(origin: .zero, size: screen.frame.size))
+            let picker = Picker(frame: NSRect(origin: .zero, size: screen.frame.size))
+            let prefix = animation.map { $0 == .gif ? "GIF · 5s    " : "APNG · 5s    " } ?? ""
+            picker.instructions = prefix + style.l("拖动框选   ⌥点窗口区域   ⌘点整屏   ⇧延时 3 秒   Esc 取消",
+                                           "Drag to select    ⌥ Click window    ⌘ Click display    ⇧ Delay 3s    Esc Cancel")
+            window.contentView = picker
             window.level = .statusBar
             window.hidesOnDeactivate = false
             window.isReleasedWhenClosed = false
@@ -395,7 +739,31 @@ final class RegionSelection {
 }
 
 extension Desk {
-    @objc func scan() {
+    func readImage(_ image: CGImage, scale: CGFloat, region: RegionSelection.Area? = nil) {
+        scanGeneration += 1
+        let token = scanGeneration
+        let preferEnglish = style.english
+        present(.words)
+        tools.attachCapture(image, scale: scale, recognizing: true, region: region)
+        Task { [weak self] in
+            let lines = await Task.detached { try? ScreenWords.recognize(image, english: preferEnglish) }.value
+            guard let self, token == self.scanGeneration else { return }
+            self.tools.finishCapture(lines)
+        }
+    }
+
+    func editImage(_ image: CGImage, scale: CGFloat, board: Bool = false) {
+        simulatedTyping.cancel()
+        voice.cancel()
+        let editor = CaptureEditor(image, style: style, board: board)
+        guard let edited = editor.run() else { return }
+        show()
+        readImage(edited, scale: scale)
+    }
+
+    @objc func scan() { chooseCapture(animation: nil) }
+
+    func chooseCapture(animation: CaptureAnimation.Format?) {
         if let selection = selection { selection.cancel(); return }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             show()
@@ -409,25 +777,32 @@ extension Desk {
         let version = revision
         let region = RegionSelection()
         selection = region
-        region.begin { [weak self] area in
+        region.begin(style: style, animation: animation) { [weak self] area in
             guard let self = self else { return }
             self.selection = nil
             guard let area = area else { self.show(); return }
             Task {
                 do {
-                    try await Task.sleep(nanoseconds: 120_000_000)
+                    try await Task.sleep(nanoseconds: area.delayed ? 3_000_000_000 : 120_000_000)
                     guard token == self.scanGeneration && !self.panel.isVisible else { return }
+                    if let animation {
+                        try await CaptureAnimation.record(area, format: animation, style: self.style) {
+                            self.scanGeneration == token && !self.panel.isVisible
+                        }
+                        if token == self.scanGeneration && !self.panel.isVisible { self.show() }
+                        return
+                    }
                     let image = try await ScreenWords.capture(area.display, region: area.rect, scale: area.scale)
-                    let preferEnglish = self.style.english
-                    let lines = try await Task.detached { try ScreenWords.recognize(image, english: preferEnglish) }.value
                     guard token == self.scanGeneration && version == self.revision && !self.panel.isVisible else { return }
                     self.show()
-                    if lines.isEmpty { self.inform(self.style.l("没有识别到文字，请缩小范围。", "No text found. Try a smaller area.")) }
-                    else { self.present(.words, lines: lines) }
+                    self.readImage(image, scale: area.scale, region: area)
                 } catch {
                     guard token == self.scanGeneration && !self.panel.isVisible else { return }
                     self.show()
-                    self.inform(self.style.l("取词失败，请检查屏幕录制权限或缩小范围。", "Check Screen Recording access or select a smaller area."))
+                    self.inform(animation == nil
+                        ? self.style.l("取词失败，请检查屏幕录制权限或缩小范围。", "Check Screen Recording access or select a smaller area.")
+                        : self.style.l("动图录制或导出失败，请检查选区、权限及保存位置。",
+                                       "Recording or export failed. Check the area, permissions and save location."))
                 }
             }
         }

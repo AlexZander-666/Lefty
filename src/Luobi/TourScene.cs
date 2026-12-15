@@ -6,13 +6,15 @@ using System.Windows.Media.Animation;
 
 namespace Luobi;
 
-// Draw a miniature, inert example. No connection to live fields, OCR or the clipboard.
+// Inert example. No access to live fields, the microphone, OCR or the clipboard.
 internal sealed class TourScene : FrameworkElement
 {
     private static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
         nameof(Progress), typeof(double), typeof(TourScene),
         new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
     private static readonly Geometry Pointer = Geometry.Parse("M0,0 L2,21 L7,16 L12,25 L16,23 L11,14 L19,13 Z");
+    private static readonly Geometry MicStand = Geometry.Parse(
+        "M365,45 C365,56 379,56 379,45 M372,53 V57 M368,57 H376");
     private static readonly Geometry Bubble = Geometry.Parse(
         "M116,26 H350 Q374,26 374,50 V84 Q374,108 350,108 H172 L145,125 L149,108 H116 Q92,108 92,84 V50 Q92,26 116,26 Z");
     private static readonly Brush Jade = new SolidColorBrush(Color.FromRgb(26, 115, 101));
@@ -133,15 +135,31 @@ internal sealed class TourScene : FrameworkElement
                 break;
             case 2:
                 Card(51,16,364,144);
-                Text(time < .68 ? note : revised,73,47,ink,18);
+                bool recording = time >= .1 && time < .43;
+                dc.DrawEllipse(recording ? Rust : Jade, null, new Point(372,47), 17,17);
+                Box(368,37,8,13,Brushes.White,4);
+                dc.DrawGeometry(null,new Pen(Brushes.White,1.7),MicStand);
+                if (recording)
+                {
+                    for (int i = 0; i < 24; i++)
+                    {
+                        double height = 4 + 21 * Math.Abs(Math.Sin(time * 32 + i * .6) * Math.Sin(i * .4));
+                        Box(76 + i * 7,47 - height / 2,4,height,Rust,2);
+                    }
+                }
+                else if (time < .1) Text(L("点击听写", "Dictate"),73,47,muted);
+                else Text(time < .83 ? note : revised,73,47,ink,18);
+                PointAt(372,47,.43);
                 Box(72,72,322,1,line);
+                dc.PushOpacity(Ease(.43,.52));
                 Text(L("三点", "3"),113,95,muted,15,true);
                 Text("→",188,95,muted,17,true);
-                Type(L("四点", "4"),227,95,Phase(.1,.32));
-                dc.PushOpacity(Ease(.3,.45));
+                Type(L("四点", "4"),227,95,Phase(.5,.65));
+                dc.Pop();
+                dc.PushOpacity(Ease(.63,.72));
                 Box(70,115,326,34,Mint);
                 Text(revised,84,132,Jade);
-                PointAt(268,132,.68);
+                PointAt(268,132,.83);
                 dc.Pop();
                 break;
             case 3:

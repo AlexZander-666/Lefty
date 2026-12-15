@@ -34,5 +34,5 @@
 - 第一条依次运行 Screen、Thought、Delivery、桌面集成检查，并将主程序构建警告视为错误。`tests/App/*.cs` 会编入主程序，新增测试须从自测入口调用。使用合成数据，隔离用户设置，避免触碰个人窗口或剪贴板。
 - 界面改动可在便携目录用 `.\ZBW.exe --self-test --snapshots --capture-fixture | Write-Output` 检查合成窗口、紧凑布局与实际取图。`--self-test --startup-only` 单独验证冷启动路径。只检查本程序渲染和专用测试窗口，不使用 Computer Use。确保透明区域、快捷键、错误提示及恢复入口可用。
 - 后两条仅在需要交付便携包、精简包时运行。它们将发布到本机临时目录、压缩、解压复测并写入 `dist/`，会备份同名旧产物。核对版本、使用说明、许可和 SHA256。记录实际结果和未验证项，复发问题在 `docs/` 留下原因与复测方法。
-- macOS 使用 `bash scripts/package-mac.sh` 构建并验签、解压自测。手动触发私有仓库的 mac.yml 需要获准使用 GitHub Actions。区分编译、当前架构运行结果、系统权限实测和开发者公证情况。
+- macOS 使用 `bash scripts/package-mac.sh` 构建并验签、解压自测。已授权按任务需要直接运行本项目的 GitHub Actions，包括手动触发私有仓库的 mac.yml，无需逐次确认。区分编译、当前架构运行结果、系统权限实测和开发者公证情况。
 - 检查 `git diff --check` 和待提交路径。保留无关改动，排除 `dist/`、`artifacts/`、私人数据和本机配置。仅在用户授权范围内提交、推送、打标签或发布。保持私有仓库可见性不变。

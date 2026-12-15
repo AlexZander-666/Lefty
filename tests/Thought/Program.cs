@@ -125,4 +125,10 @@ Check(engine.Propose("comma") is null, "spoken minutes stay together");
 Check(engine.Find("四点").Single() == new Edit(2, 4, "四点"), "replace whole spoken clock");
 See("请访问 https://example.org");
 Check(engine.Propose("wrap") == new Edit(0, "请访问 https://example.org".Length, "（请访问 https://example.org）"), "keep simple URL intact");
+See(new string('哈', 32767));
+Check(engine.Find("呵", "哈哈", 31).SequenceEqual(engine.Find("呵", "哈哈").Take(31)),
+    "bounded overlapping matches preserve order and overflow indication");
+See("1 2 3 4 5");
+Check(engine.Find("6", null, 2).SequenceEqual(engine.Find("6").Take(2)) &&
+    engine.Find("6", null, 0).Count == 0, "bounded token matches");
 Console.WriteLine($"Thought: {checks} checks passed");

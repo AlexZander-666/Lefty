@@ -40,7 +40,7 @@ struct KeyChord: Codable, Hashable {
 }
 
 enum LocalShortcut: String, CaseIterable {
-    case appearance = "W", revise = "R", input = "Q"
+    case appearance = "W", revise = "R", workspace = "Q"
 }
 
 struct Shortcuts: Codable, Equatable {
@@ -50,8 +50,12 @@ struct Shortcuts: Codable, Equatable {
     var workspace = KeyChord("3")
     var scan = KeyChord("4")
     var save = KeyChord("S")
+    static let defaultVoice = KeyChord("A", UInt32(controlKey | shiftKey))
+    var voiceOverride: KeyChord?
+    var voice: KeyChord { voiceOverride ?? Self.defaultVoice }
+    var localVoice: KeyChord? { (global + [save]).contains(voice) ? nil : voice }
     var global: [KeyChord] { [write, recent, workspace, scan] }
-    var all: [KeyChord] { global + [save] }
+    var all: [KeyChord] { global + [save, voice] }
 
     // An older custom binding takes priority. Keep the menu/button route for
     // the local command and omit its shortcut from labels until it is free.
@@ -67,7 +71,9 @@ struct Shortcuts: Codable, Equatable {
         if !all.allSatisfy(\.valid) {
             return style.l("每项至少选择 Ctrl、Option 或 Cmd 中的一种。", "Each shortcut needs Ctrl, Option or Cmd.")
         }
-        if Set(all).count != all.count {
+        let legacyVoice = voiceOverride == nil && current?.voiceOverride == nil && current != nil &&
+            current?.localVoice == nil && localVoice == nil && current?.all.firstIndex(of: voice) == all.firstIndex(of: voice)
+        if Set(all).count != all.count - (legacyVoice ? 1 : 0) {
             return style.l("快捷键重复，请为每项选择不同的组合。", "Assign a different shortcut to each action.")
         }
         if all.contains(where: { $0.mask == UInt32(cmdKey) && "ACVXZQWHME1".contains($0.name) }) {
@@ -172,7 +178,7 @@ final class ShortcutEditor: NSWindowController {
         self.style = style
         original = current
         self.apply = apply
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 404),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 448),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.title = style.l("快捷键", "Keyboard Shortcuts")
@@ -182,17 +188,18 @@ final class ShortcutEditor: NSWindowController {
         panel.titlebarAppearsTransparent = true
         panel.backgroundColor = style.paper
         panel.center()
-        let view = ShortcutPaper(frame: NSRect(x: 0, y: 0, width: 540, height: 404))
+        let view = ShortcutPaper(frame: NSRect(x: 0, y: 0, width: 540, height: 448))
         panel.contentView = view
         let heading = NSTextField(labelWithString: panel.title)
         heading.font = .systemFont(ofSize: 21, weight: .semibold)
         heading.textColor = style.ink
-        heading.frame = NSRect(x: 24, y: 354, width: 490, height: 30)
+        heading.frame = NSRect(x: 24, y: 398, width: 490, height: 30)
         view.addSubview(heading)
         let labels = [style.l("快写", "Quick Note"), style.l("最近记录", "Recent Notes"),
-                      style.l("工作台", "Workspace"), style.l("屏幕取词", "Capture Text"), style.l("快写内保存", "Save Quick Note")]
+                      style.l("工作台", "Workspace"), style.l("屏幕取词", "Capture Text"), style.l("快写内保存", "Save Quick Note"),
+                      style.l("窗口内听写", "Dictate in Editor")]
         for (index, name) in labels.enumerated() {
-            let y = CGFloat(310 - index * 44)
+            let y = CGFloat(354 - index * 44)
             let label = NSTextField(labelWithString: name)
             label.textColor = style.ink
             label.frame = NSRect(x: 24, y: y + 2, width: 126, height: 22)
@@ -246,6 +253,9 @@ final class ShortcutEditor: NSWindowController {
         }
         note.stringValue = style.l("前四项为全局快捷键。Ctrl 加数字可能与切换桌面冲突。面板预留 ⌃Q、⌃W、⌃R，旧版自定义键优先。",
                                    "The first four are global. Ctrl + number may switch desktops. Panels reserve ⌃Q, ⌃W and ⌃R. Existing custom keys take priority.")
+        if value.localVoice == nil {
+            note.stringValue = style.l("原有快捷键与听写重复。请更改听写快捷键，或点编辑器内的麦克风。", "An existing shortcut overrides dictation. Change the dictation shortcut or click the microphone in the editor.")
+        }
     }
     func read() -> Shortcuts {
         let keys: [KeyChord] = groups.enumerated().map { i, group in
@@ -253,7 +263,8 @@ final class ShortcutEditor: NSWindowController {
             for (j, bit) in KeyChord.modifiers.enumerated() where group.isSelected(forSegment: j) { mask |= bit }
             return KeyChord(menus[i].titleOfSelectedItem ?? "", mask)
         }
-        return Shortcuts(write: keys[0], recent: keys[1], workspace: keys[2], scan: keys[3], save: keys[4])
+        return Shortcuts(write: keys[0], recent: keys[1], workspace: keys[2], scan: keys[3], save: keys[4],
+                         voiceOverride: keys[5] == Shortcuts.defaultVoice ? nil : keys[5])
     }
     @objc func resetKeys() { display(Shortcuts()) }
     @objc private func dismiss() { close() }

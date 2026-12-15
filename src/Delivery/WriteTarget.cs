@@ -119,6 +119,11 @@ public sealed class WriteTarget : IDisposable
             if (string.IsNullOrEmpty(text) || text.Length > MaxLength || text.Contains('\0'))
                 throw new Refusal("草稿为空、过长或含有不支持的字符。");
             _ = new UnicodeEncoding(false, false, true).GetByteCount(text);
+            // A newly foreground WPF window can still be processing activation.
+            // WM_NULL waits for its queue without sending input. A timeout fails
+            // closed. Recheck every window and field invariant afterwards.
+            if (RequiresForeground && GetForegroundWindow() == WindowHandle)
+                Query(WindowHandle, 0);
             VerifyWindow(false);
             if (element != null) WriteField(text);
             else WriteNative(text);

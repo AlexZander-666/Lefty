@@ -161,8 +161,11 @@ public sealed class ThoughtEngine
         "(?<number>(?:[0-9０-９]{1,3}(?:" + Thousands + ")+|" + Numeral + @")(?:\.[0-9０-９]+)?)");
 
     public IReadOnlyList<Edit> Find(string replacement, string? original = null)
+        => Find(replacement, original, int.MaxValue);
+
+    public IReadOnlyList<Edit> Find(string replacement, string? original, int limit)
     {
-        if (string.IsNullOrWhiteSpace(replacement) || _text.Length == 0 || original == replacement)
+        if (limit <= 0 || string.IsNullOrWhiteSpace(replacement) || _text.Length == 0 || original == replacement)
             return [];
 
         var edits = new List<Edit>();
@@ -178,7 +181,7 @@ public sealed class ThoughtEngine
         if (!string.IsNullOrEmpty(original))
         {
             int at = 0;
-            while ((at = _text.IndexOf(original, at, StringComparison.Ordinal)) >= 0)
+            while (edits.Count < limit && (at = _text.IndexOf(original, at, StringComparison.Ordinal)) >= 0)
             {
                 Offer(at, original.Length);
                 at++; // Overlapping occurrences are separate choices.
@@ -192,8 +195,11 @@ public sealed class ThoughtEngine
                 target.Groups["day"].Success ? "day" :
                 target.Groups["period"].Success ? "period" : "number";
             foreach (Match token in Tokens.Matches(_text))
+            {
                 if (token.Groups[kind].Success && !token.ValueSpan.SequenceEqual(replacement))
                     Offer(token.Index, token.Length);
+                if (edits.Count == limit) break;
+            }
         }
         return edits;
     }

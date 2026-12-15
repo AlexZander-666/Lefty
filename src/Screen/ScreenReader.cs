@@ -6,65 +6,58 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using ToolGood.Words.Pinyin;
-using Windows.Graphics.Imaging;
-using Windows.Media.Ocr;
 
 namespace Luobi.Screen;
 
 public static class ScreenReader
 {
-    private static OcrEngine CreateEngine(bool preferEnglish)
-    {
-        // A Chinese recognizer can also read Latin characters in mixed captures.
-        var languages = OcrEngine.AvailableRecognizerLanguages;
-        var preferred = languages.OrderBy(l => l.LanguageTag switch
-        {
-            var tag when preferEnglish && tag.StartsWith("en", StringComparison.OrdinalIgnoreCase) => -1,
-            var tag when tag.StartsWith("zh-Hans", StringComparison.OrdinalIgnoreCase) => 0,
-            var tag when tag.StartsWith("zh", StringComparison.OrdinalIgnoreCase) => 1,
-            var tag when tag.StartsWith("en", StringComparison.OrdinalIgnoreCase) => 2,
-            _ => 3
-        });
-        foreach (var language in preferred)
-        {
-            if (OcrEngine.TryCreateFromLanguage(language) is { } engine)
-                return engine;
-        }
-        throw new InvalidOperationException("没有可用的 Windows OCR 语言。请在系统语言选项中安装中文或英文的光学字符识别功能。");
-    }
+    [DllImport("Zephyr.Windows.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+    private static extern int Recognize([In] byte[] input, int length, int width, int height, int options,
+        out uint limit, [MarshalAs(UnmanagedType.BStr)] out string? text);
 
     public static async Task<string> RecognizeAsync(byte[] png, bool preferEnglish = false)
     {
         if (!png.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
             throw new InvalidOperationException("无法读取 PNG 图像，请重新框选。");
+        return await ReadAsync(png, 0, 0, preferEnglish).ConfigureAwait(false);
+    }
 
-        using var input = new MemoryStream(png, writable: false).AsRandomAccessStream();
-        SoftwareBitmap bitmap;
+    public static Task<string> RecognizeGrayAsync(byte[] pixels, int width, int height, bool preferEnglish = false)
+    {
+        if (width <= 0 || height <= 0 || (long)width * height != pixels.Length)
+            throw new InvalidOperationException("无法读取该区域，请重新框选。");
+        return ReadAsync(pixels, width, height, preferEnglish);
+    }
+
+    // The native WinRT calls wait on a pool thread, never on the WPF dispatcher.
+    private static Task<string> ReadAsync(byte[] input, int width, int height, bool english, bool boxes = false) => Task.Run(() =>
+    {
+        const string failure = "Windows OCR 识别失败，请检查系统语言功能或重新框选。";
         try
         {
-            var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.PngDecoderId, input);
-            var max = OcrEngine.MaxImageDimension;
-            if (decoder.PixelWidth > max || decoder.PixelHeight > max)
-                throw new InvalidOperationException($"框选尺寸过大。请缩小范围，每边不超过 {max} 像素。");
-            bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+            int flags = (english ? 1 : 0) | (boxes ? 2 : 0);
+            return Recognize(input, input.Length, width, height, flags, out uint max, out string? text) switch
+            {
+                0 => text!.Trim(),
+                1 => throw new InvalidOperationException("PNG 图像损坏或无法解码，请重新框选。"),
+                2 => throw new InvalidOperationException($"框选尺寸过大。请缩小范围，每边不超过 {max} 像素。"),
+                3 => throw new InvalidOperationException("没有可用的 Windows OCR 语言。请在系统语言选项中安装中文或英文的光学字符识别功能。"),
+                _ => throw new InvalidOperationException(failure)
+            };
         }
-        catch (Exception ex) when (ex is COMException or ArgumentException or IOException)
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
-            throw new InvalidOperationException("PNG 图像损坏或无法解码，请重新框选。", ex);
+            throw new InvalidOperationException(failure, ex);
         }
+    });
 
-        using (bitmap)
-        {
-            try
-            {
-                var result = await CreateEngine(preferEnglish).RecognizeAsync(bitmap);
-                return string.Join(Environment.NewLine, result.Lines.Select(line => line.Text)).Trim();
-            }
-            catch (Exception ex) when (ex is COMException or ArgumentException)
-            {
-                throw new InvalidOperationException("Windows OCR 识别失败，请检查系统语言功能或重新框选。", ex);
-            }
-        }
+    public static async Task<string> TableAsync(byte[] pixels, int width, int height, bool english)
+    {
+        if (width <= 0 || height <= 0 || (long)width * height != pixels.Length)
+            throw new InvalidOperationException("无法读取该区域，请重新框选。");
+        string boxes = await ReadAsync(pixels,width,height,english,boxes:true).ConfigureAwait(false);
+        return TableLayout.Markdown(boxes);
     }
 
     // Windows OCR often separates individual Han characters with spaces. Keep
@@ -99,22 +92,37 @@ public static class ScreenReader
     }
 
     public static IReadOnlyList<string> Suggest(string text, string query, int limit = 30)
+        => new Search(text).Suggest(query, limit);
+
+    // Scoped to a single open results panel. A capture that is only pinned or
+    // copied never pays for a full index or loads the pinyin dictionary.
+    public sealed class Search(string text)
     {
-        if (limit <= 0 || string.IsNullOrWhiteSpace(text)) return Array.Empty<string>();
-        var options = Candidates(text).Distinct(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(query)) return options.Take(limit).ToArray();
+        private string[]? words;
+        private readonly Dictionary<string, string> initials = new();
 
-        var needle = query.Trim();
-        var initials = needle.All(char.IsAsciiLetter);
-        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        bool Matches(string value) =>
-            value.Contains(needle, comparison) ||
-            (initials && WordsHelper.HasChinese(value) &&
-             WordsHelper.GetFirstPinyin(value).Contains(needle, comparison));
+        private string Initials(string value)
+        {
+            if (!initials.TryGetValue(value, out var result))
+                initials[value] = result = WordsHelper.HasChinese(value) ? WordsHelper.GetFirstPinyin(value) : "";
+            return result;
+        }
 
-        return options.Where(Matches)
-            .OrderByDescending(value => value.Equals(needle, comparison))
-            .ThenBy(value => value.Length)
-            .Take(limit).ToArray();
+        public IReadOnlyList<string> Suggest(string query, int limit = 30)
+        {
+            if (limit <= 0 || string.IsNullOrWhiteSpace(text)) return Array.Empty<string>();
+            IEnumerable<string> options = words ?? Candidates(text).Distinct(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(query)) return options.Take(limit).ToArray();
+
+            words ??= options.ToArray();
+            var needle = query.Trim();
+            bool phonetic = needle.All(char.IsAsciiLetter);
+            const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+            return words.Where(value => value.Contains(needle, comparison) ||
+                    (phonetic && Initials(value).Contains(needle, comparison)))
+                .OrderByDescending(value => value.Equals(needle, comparison))
+                .ThenBy(value => value.Length)
+                .Take(limit).ToArray();
+        }
     }
 }

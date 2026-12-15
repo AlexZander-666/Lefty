@@ -6,17 +6,24 @@ final class DraftPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) {
         guard let desk = desk else { return }
+        if desk.voice.cancel() { return }
         if desk.mode == .draft { desk.hide() } else { desk.present(.draft) }
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, attachedSheet == nil, let desk {
+            if event.keyCode == 53 && desk.voice.cancel() { return }
+            if desk.shortcuts.localVoice?.matches(event.keyCode, event.modifierFlags) == true {
+                if !event.isARepeat && (firstResponder as? NSTextView)?.hasMarkedText() != true { desk.dictate() }
+                return
+            }
+        }
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .control,
            attachedSheet == nil, let desk, !desk.editor.hasMarkedText(),
            (firstResponder as? NSTextView)?.hasMarkedText() != true,
            let action = LocalShortcut.allCases.first(where: {
-               desk.shortcuts.local($0)?.matches(event.keyCode, event.modifierFlags) == true
+               $0 != .workspace && desk.shortcuts.local($0)?.matches(event.keyCode, event.modifierFlags) == true
            }) {
-            if desk.mode == .input && desk.input.hasPendingInput { return }
             if !event.isARepeat { desk.runShortcut(action) }
             return
         }
@@ -66,7 +73,7 @@ private final class DraftDrag: NSButton, NSDraggingSource {
 
 @MainActor
 final class Desk: NSObject, NSTextViewDelegate {
-    enum Mode { case draft, input, correction, words }
+    enum Mode { case draft, correction, words }
     private(set) var mode = Mode.draft
     var style: Appearance
     let panel = DraftPanel(contentRect: NSRect(x: 0, y: 0, width: 492, height: 228),
@@ -85,7 +92,6 @@ final class Desk: NSObject, NSTextViewDelegate {
     private let fold = NSButton()
     private let scanButton = NSButton()
     private let editButton = NSButton()
-    private let inputButton = NSButton()
     private var studio: AppearanceStudio?
     private var notice: DispatchWorkItem?
     var appearanceChanged: ((Appearance) -> Void)?
@@ -96,9 +102,12 @@ final class Desk: NSObject, NSTextViewDelegate {
     let simulatedTyping = SimulatedTyping()
     var selection: RegionSelection?
     var scanGeneration = 0
-    lazy var input = InputPanel { [weak self] text in
-        guard let self = self, self.mode == .input else { return }
-        self.insert(text)
+    lazy var voice = VoiceControl(editor: editor) { [weak self] text in
+        guard let self else { return }
+        self.notice?.cancel()
+        self.message.stringValue = text
+        self.message.toolTip = text
+        self.layoutDesk()
     }
     lazy var tools = DraftTools(desk: self)
 
@@ -142,7 +151,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         message.maximumNumberOfLines = 3
         mark.image = LuobiMark.template(18, label: "Zephyr")
         for item in [mark, brand, amount, scroll, hint, message] as [NSView] { paper.addSubview(item) }
-        for button in [more, fold, inputButton, scanButton, editButton] { paper.addSubview(button) }
+        for button in [more, fold, voice.button, scanButton, editButton] { paper.addSubview(button) }
         drag.isBordered = false
         drag.editor = editor
         paper.addSubview(drag)
@@ -156,6 +165,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     func applyAppearance(_ value: Appearance) {
+        voice.cancel()
         simulatedTyping.cancel()
         let changed = style.english != value.english
         style = value
@@ -205,7 +215,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     private func configureTools() {
-        icon(inputButton, "keyboard", style.l("输入方式", "Input Tools") + shortcuts.hint(.input), #selector(typeText))
+        voice.configure(style, shortcuts, owner: self, action: #selector(dictate))
         icon(editButton, "pencil", style.l("回改", "Revise") + shortcuts.hint(.revise), #selector(edit))
         icon(scanButton, "text.viewfinder", style.l("屏幕取词", "Capture Text") + "  " + shortcuts.scan.label, #selector(scan))
     }
@@ -213,9 +223,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     fileprivate func runShortcut(_ action: LocalShortcut) {
         switch action {
         case .appearance: customize()
-        case .input:
-            if mode == .input { input.cycleMode() }
-            else { present(.input) }
+        case .workspace: break // Only available in Quick Note.
         case .revise: edit()
         }
     }
@@ -241,17 +249,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         amount.frame = NSRect(x: left + 30 + brandWidth, y: top + 5, width: body.width - brandWidth - 101, height: 18)
         more.frame = NSRect(x: right - 66, y: top, width: 32, height: 30)
         fold.frame = NSRect(x: right - 32, y: top, width: 32, height: 30)
-        for (i, item) in [inputButton, scanButton, editButton].enumerated() {
+        for (i, item) in [voice.button, scanButton, editButton].enumerated() {
             item.frame = NSRect(x: left + CGFloat(i * 37), y: body.minY, width: 34, height: 32)
         }
         drag.frame = NSRect(x: right - 153, y: body.minY, width: 78, height: 32)
         copyButton.frame = NSRect(x: right - 70, y: body.minY, width: 70, height: 32)
         let tray = NSRect(x: left, y: body.minY + 43, width: body.width, height: 250)
-        if mode == .input {
-            input.frame = tray
-            input.editor = editor
-            input.configure(style: style)
-        } else if mode != .draft { tools.frame = tray }
+        if mode != .draft { tools.frame = tray }
         let low = mode == .draft ? tray.minY : tray.maxY + 9
         let maxLabel = NSRect(x: left + 4, y: low, width: body.width - 8, height: 54)
         let measured = message.cell?.cellSize(forBounds: maxLabel).height ?? 18
@@ -272,7 +276,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         else { NSApp.activate(ignoringOtherApps: true) }
         layoutDesk()
         panel.makeKeyAndOrderFront(nil)
-        if mode == .input { input.begin() } else { panel.makeFirstResponder(editor) }
+        panel.makeFirstResponder(editor)
     }
     @objc func hide() {
         simulatedTyping.cancel()
@@ -287,6 +291,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     @objc private func showMenu() {
         let menu = NSMenu()
         for (title, action) in [(style.l("外观与形状", "Appearance & Shape") + shortcuts.hint(.appearance), #selector(customize)),
+                                (style.l("离线听写…", "Offline Dictation…"), #selector(voicePacks)),
                                 (style.l("模拟键盘输入", "Simulate Typing"), #selector(simulate)),
                                 (panel.level == .floating ? style.l("取消置顶", "Unpin Window") : style.l("置顶", "Keep on Top"), #selector(pin)),
                                 (style.l("撤销", "Undo"), #selector(undoDraft)), (style.l("清空草稿", "Clear Draft"), #selector(clearDraft)),
@@ -328,7 +333,16 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
     @objc private func pin() { panel.level = panel.level == .floating ? .normal : .floating }
     @objc private func edit() { present(mode == .correction ? .draft : .correction) }
-    @objc private func typeText() { present(mode == .input ? .draft : .input) }
+    @objc fileprivate func dictate() {
+        simulatedTyping.cancel()
+        if mode != .draft { present(.draft) }
+        voice.toggle()
+    }
+    @objc private func voicePacks() {
+        simulatedTyping.cancel()
+        voice.cancel()
+        VoicePacks.present(style)
+    }
     @objc private func tutorial() { openTutorial?() }
     @objc private func guide() {
         let help = NSAlert()
@@ -337,7 +351,8 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(shortcuts.write.label)  打开快写。按 \(shortcuts.save.label) 暂存，Esc 收起并保留未存内容。
         \(shortcuts.recent.label)  查看最近记录。右击菜单栏图标可自定义快捷键。
         \(shortcuts.workspace.label)  唤起或收起工作台。拖动空白处移动窗口。
-        \(shortcuts.scan.label)  框选取词。回改\(shortcuts.hint(.revise))。打开或轮换输入方式\(shortcuts.hint(.input))。
+        \(shortcuts.scan.label)  框选取词、置顶原图或复制截图与全文。滚轮缩放贴图，双击缩略或恢复，⇧⌘C 复制后关闭，Esc 关闭。
+        回改\(shortcuts.hint(.revise))。点麦克风开始或结束离线听写，Esc 取消。
         外观与形状\(shortcuts.hint(.appearance))。Esc  关闭工具或收起窗口。
 
         最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。复制或拖放后请核对目标和文字。
@@ -347,7 +362,8 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label). Esc hides unfinished text.
         \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar icon to customize shortcuts.
         \(shortcuts.workspace.label)   Show or hide the workspace. Drag the empty space to move the window.
-        \(shortcuts.scan.label)   Capture text. Revise\(shortcuts.hint(.revise)). Open or cycle input tools\(shortcuts.hint(.input)).
+        \(shortcuts.scan.label)   Capture text, pin an image or copy the image or full text. Scroll to zoom, double-click to shrink or restore. ⇧⌘C copies and closes a pin. Esc closes it.
+        Revise\(shortcuts.hint(.revise)). Click the mic to start or stop dictation. Esc cancels.
         Appearance & Shape\(shortcuts.hint(.appearance)). Esc   Close tools or hide the window.
 
         Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after copying or dragging.
@@ -359,17 +375,15 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     func present(_ next: Mode, lines: [String] = []) {
-        if mode == .input { input.reset(); input.removeFromSuperview() }
+        voice.cancel()
         if mode == .correction || mode == .words { tools.reset(); tools.removeFromSuperview() }
         mode = next
         message.stringValue = ""
         message.toolTip = nil
-        if next == .input { paper.addSubview(input) }
         if next == .correction || next == .words { paper.addSubview(tools) }
         layoutDesk()
         switch next {
         case .draft: panel.makeFirstResponder(editor)
-        case .input: input.begin()
         case .correction, .words: tools.begin(lines: lines)
         }
     }

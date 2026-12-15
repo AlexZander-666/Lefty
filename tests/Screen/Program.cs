@@ -65,6 +65,10 @@ internal static class Program
         Check(ScreenReader.Suggest("中国银行 重庆国际博览中心", "cq").Contains(hall), "separate Chinese names");
         Check(ScreenReader.Suggest("Hello hello\r\nHELLO", "hello").Count(s => s.Equals("Hello", StringComparison.OrdinalIgnoreCase)) == 1, "case-insensitive deduplication");
         Check(ScreenReader.Suggest(text, "zgyh").SequenceEqual(new[] { "中国银行" }), "deduplicate");
+        var search = new ScreenReader.Search(text);
+        foreach (var query in new[] { "", "c", "cq", "gJ", "银行", "luobi", "  ", "zgyh", "cq" })
+            Check(search.Suggest(query, 3).SequenceEqual(ScreenReader.Suggest(text, query, 3)),
+                "repeated query keeps ranking and limits: " + query);
         Check(ScreenReader.Suggest(text, "没有这个词").Count == 0, "no match");
         Check(ScreenReader.Suggest(text, "", 0).Count == 0 && ScreenReader.Suggest(text, "", -1).Count == 0, "nonpositive limit");
         Check(ScreenReader.Suggest(text, "", 2).Count == 2, "specified limit");
@@ -76,6 +80,14 @@ internal static class Program
         await Reject(new byte[] { 1, 2, 3 }, "PNG");
         await Reject(Sample("", "")[..22], "PNG");
         await Reject(Sample("", "", (int)OcrEngine.MaxImageDimension + 1), "尺寸");
+        try
+        {
+            await ScreenReader.RecognizeGrayAsync(new byte[32], 8, 5);
+            throw new Exception("Accepted an incomplete grayscale image.");
+        }
+        catch (InvalidOperationException) { Check(true, "invalid grayscale buffer length"); }
+        Check(await ScreenReader.RecognizeGrayAsync(new byte[301 * 101], 301, 101) == "",
+            "blank grayscale image with unaligned row width");
         Console.WriteLine("OCR languages " + string.Join(", ", OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag)));
         Check(await ScreenReader.RecognizeAsync(Sample("", "")) == "", "blank image");
         var result = await ScreenReader.RecognizeAsync(Sample(hall, "Hello World 2026"));
@@ -87,6 +99,24 @@ internal static class Program
         Console.WriteLine("Synthetic mixed OCR " + mixed);
         Check(ScreenReader.Suggest(mixed, "cq").Contains("重庆") &&
               ScreenReader.Suggest(mixed, "indo").Contains("Windows"), "single-line mixed OCR");
+        using var table = new Bitmap(700,240);
+        using (var g = Graphics.FromImage(table))
+        using (var font = new Font("Segoe UI",36,FontStyle.Regular,GraphicsUnit.Pixel))
+        {
+            g.Clear(Color.White);
+            g.DrawString("Project",font,Brushes.Black,20,20);
+            g.DrawString("Status",font,Brushes.Black,390,20);
+            g.DrawString("Zephyr",font,Brushes.Black,20,100);
+            g.DrawString("Ready",font,Brushes.Black,390,100);
+        }
+        byte[] grid = new byte[table.Width*table.Height];
+        for (int y=0; y<table.Height; y++)
+            for (int x=0; x<table.Width; x++) grid[y*table.Width+x] = table.GetPixel(x,y).R;
+        string markdown = await ScreenReader.TableAsync(grid,table.Width,table.Height,true);
+        Check(markdown.Contains("| Project | Status |") && markdown.Contains("| Zephyr | Ready |"),
+            "aligned columns become a local Markdown table");
+        Check(await ScreenReader.TableAsync(grid[..(80*table.Width)],table.Width,80,true) == "",
+            "reject a single row");
         Console.WriteLine($"Passed {_passed} screen checks");
     }
 }

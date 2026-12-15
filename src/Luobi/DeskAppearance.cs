@@ -24,11 +24,7 @@ public partial class Desk
 
     internal void ApplyAppearance(Appearance value)
     {
-        if (appearance.English != value.English)
-        {
-            previousMode = null;
-            ClearStatus();
-        }
+        if (appearance.English != value.English) ClearStatus();
         var area = ShapeLayout.WorkArea(this);
         ShapeLayout? layout = null;
         try
@@ -42,6 +38,7 @@ public partial class Desk
             Inform(value.English ? Ui.Translate(ex.Message, true) + " Default restored." : ex.Message + " 已恢复默认窗口。", true);
         }
         appearance = value;
+        foreach (var pin in pins) pin.Configure(value);
         Palette.Apply(this, value);
         System.Windows.Input.InputMethod.SetPreferredImeState(Editor, value.English
             ? System.Windows.Input.InputMethodState.Off : System.Windows.Input.InputMethodState.DoNotCare);
@@ -83,6 +80,7 @@ public partial class Desk
         double room = Viewport.MaxHeight - 116;
         if (Drawer.Visibility == Visibility.Visible) room = Math.Clamp(room - 314, 38, 88);
         if (BindingRow.Visibility == Visibility.Visible || TypingRow.Visibility == Visibility.Visible) room -= 45;
+        if (Voice.Active) room -= 48;
         if (Status.Visibility == Visibility.Visible) room -= 29;
         Editor.MinHeight = Editor.MaxHeight = Math.Max(32, room);
     }

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "qwen",
+    "name": "qwen3-asr-0.6b-q4_k.gguf",
+    "url": "https://huggingface.co/cstr/qwen3-asr-0.6b-GGUF/resolve/9583ae4cc0f74c1d1fa0e82f85657dbf876deb30/qwen3-asr-0.6b-q4_k.gguf",
+    "size": 669367968,
+    "sha256": "968e5695eaa8a6cafa2da1e080869072fdba8f3509c4b8dc1f489d519629bc91"
+  },
+  {
+    "id": "nano5",
+    "name": "cohere-transcribe-2-nano-q5_k.gguf",
+    "url": "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q5_k.gguf",
+    "size": 338856000,
+    "sha256": "3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe"
+  },
+  {
+    "id": "nano8",
+    "name": "cohere-transcribe-2-nano-q8_0.gguf",
+    "url": "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf",
+    "size": 504498240,
+    "sha256": "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037"
+  },
+  {
+    "id": "full",
+    "name": "cohere-transcribe-2-q4_k.gguf",
+    "url": "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q4_k.gguf",
+    "size": 1251917792,
+    "sha256": "1d20179c4e6a1025b88be8b688e0fd3889064d81e78ba035c5dc9d1e1a722960"
+  },
+  {
+    "id": "win",
+    "name": "crispasr-windows-x86_64-cpu.zip",
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cpu.zip",
+    "size": 10014052,
+    "sha256": "fb8627056e18729c10128e542eb64792ccf77083c2a4f66a14999b37f1d19cbb"
+  },
+  {
+    "id": "legacy",
+    "name": "crispasr-windows-x86_64-cpu-legacy.zip",
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-windows-x86_64-cpu-legacy.zip",
+    "size": 9424919,
+    "sha256": "4b07de82322b5ab40d73e5376a59217867658bab17e11fe5c0eda07d5ca28f34"
+  },
+  {
+    "id": "arm",
+    "name": "crispasr-macos-arm64.tar.gz",
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-macos-arm64.tar.gz",
+    "size": 19385104,
+    "sha256": "025cdb693e4ddfde8e2fb8a43bf07320572039992a4e4071a5481a42afbffd19"
+  },
+  {
+    "id": "intel",
+    "name": "crispasr-macos-x86_64.tar.gz",
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.59/crispasr-macos-x86_64.tar.gz",
+    "size": 19949933,
+    "sha256": "f3ff75a56541c6eb52e3d388eb2149d4f30bdc60cb8005d50beec6fe37e932fe"
+  }
+]

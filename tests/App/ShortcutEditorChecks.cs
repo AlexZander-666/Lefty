@@ -20,7 +20,7 @@ internal static partial class Checks
             view.Arrange(new Rect(0, 0, width, height));
             if (capture >= 0) Click((Button)editor.Rows.Children[capture]);
             view.UpdateLayout();
-            Expect(editor.Rows.Children.Count == 7 && editor.Rows.ActualWidth > 240 &&
+            Expect(editor.Rows.Children.Count == 8 && editor.Rows.ActualWidth > 240 &&
                 editor.Apply.ActualWidth > 50 && editor.Apply.TranslatePoint(new Point(), view).Y < height - 30,
                 "shortcut layout " + name);
             if (snapshots == null) return;
@@ -69,7 +69,7 @@ internal static partial class Checks
             editor.Record(Key.E, ModifierKeys.Control);
             Expect(editor.Value == initial && editor.Message.Text.Contains("Ctrl+E") && !editor.Apply.IsEnabled,
                 "reserved workspace shortcut explains why it cannot be assigned");
-            foreach (var key in new[] { Key.Q, Key.W, Key.R, Key.F, Key.D, Key.B })
+            foreach (var key in new[] { Key.D, Key.B })
             {
                 editor.Record(key, ModifierKeys.Control);
                 Expect(editor.Value == initial && editor.Message.Text.Contains("Ctrl+" + key) && !editor.Apply.IsEnabled,

@@ -12,6 +12,7 @@ internal partial class Tour : Window
 {
     internal const int Count = 7;
     internal int Step { get; private set; }
+    internal bool DeferDemo { get; set; }
     private readonly KeyMap map;
     private readonly Func<int, bool> available;
     private readonly bool motion;
@@ -80,14 +81,14 @@ internal partial class Tour : Window
                 Open(101, map.Recent, "最近记录", "Recent") +
                 L($"。用 ↑ ↓ 选择，按回车复制，再到需要的地方粘贴。只保留最近 {Quick.HistoryLimit} 条，退出即清空。",
                   $". Select with ↑ or ↓ and press Enter to copy. Paste it where you need it. Only the latest {Quick.HistoryLimit} notes are kept. Quitting clears them all.")),
-            2 => (L("在工作台修改草稿", "Revise in the workspace"),
+            2 => (L("听写，再回改", "Dictate and revise"),
                 Open('L', map.Desk, "工作台", "Workbench") +
-                L("。按住 Ctrl，按 Q 用拼音、W 手写、R 选符号、F 输英文。按 Ctrl+E 回改，点选预览应用修改。Ctrl+Z 可撤销。",
-                  ". Hold Ctrl and press Q for Pinyin, W for ink, R for symbols or F for English. Press Ctrl+E to revise. Click a preview to apply it. Ctrl+Z undoes the edit.")),
-            3 => (L("框选屏幕上的文字", "Capture text from your screen"),
+                L("。点麦克风安装离线语音包。装好后点一次开始录音，再点转写。按 Ctrl+E 回改，点预览应用。Ctrl+Z 撤销。",
+                  ". Click the mic to install a voice pack. Then click to record and again to transcribe offline. Press Ctrl+E to revise. Click a preview to apply. Ctrl+Z undoes.")),
+            3 => (L("截图、贴图和取词", "Pin an image or capture text"),
                 Open('O', map.Scan, "屏幕取词", "Capture text") +
-                L("，拖动框选文字。本机识别后，输入原文或拼音首字母筛选，核对后点选候选插入工作台。",
-                  ". Drag over the text. Recognition runs locally. Filter the results by typing a few letters, then check and click a match to insert it.")),
+                L("，框选后可直接置顶或复制截图。识别完成后可复制全文，或用原文和拼音首字母筛选，点选插入。",
+                  ". Drag over an area to pin or copy it. When local recognition finishes, copy all text or filter and click a match to insert it.")),
             4 => (L("核对落点，再写入", "Check the target before inserting"),
                 (available('V') ? L($"在目标输入框按 {map.Pick}。", $"Press {map.Pick} in the target field. ")
                     : L("点「选择落点」，再点目标输入框。", "Click Pick target, then click the destination field. ")) +
@@ -102,7 +103,14 @@ internal partial class Tour : Window
         };
         AutomationProperties.SetName(Heading, $"{Position.Text}  {Heading.Text}");
         AutomationProperties.SetHelpText(Heading, Description.Text);
-        Scene.ShowStep(step, english, map, motion);
+        Scene.ShowStep(step, english, map, motion && !DeferDemo);
+        if (DeferDemo) Scene.Progress = 0;
+    }
+
+    internal void ResumeDemo()
+    {
+        DeferDemo = false;
+        if (IsVisible && motion) Scene.Play();
     }
 
     private void ChangeLanguage(object sender, RoutedEventArgs e)

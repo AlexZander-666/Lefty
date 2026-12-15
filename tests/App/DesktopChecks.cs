@@ -50,17 +50,20 @@ internal static partial class Checks
             Console.WriteLine("Layout path: " + snapshots);
         }
         Basics();
+        await ReleaseChecks();
+        await UpdateWindowChecks();
+        await LaunchInterruptionChecks();
+        await VoiceStoreChecks();
         await TourChecks();
         SketchChecks();
         SilhouetteChecks();
         await StudioChecks();
         await QuickChecks();
-        EnglishChecks();
+        CheckVoiceSettings();
+        DictationChecks();
         ShortcutEditorChecks();
         ConfirmationChecks();
         MenuChecks();
-        await InkChecks();
-        PhoneticChecks();
         PreferenceChecks();
         if (args.Contains("--capture-fixture")) await CaptureFixture();
         Expect(Snip.Normalize(new System.Windows.Point(25,60), new System.Windows.Point(-240,5),
@@ -71,6 +74,11 @@ internal static partial class Checks
             panel.Show();
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             Save(panel, "start");
+            DeskDictationChecks(panel);
+            CapturePinChecks(panel);
+            await CaptureEditorChecks(panel);
+            ScrollCaptureChecks.Run();
+            RecorderChecks.Run();
             await AppearanceChecks(panel);
             panel.DispatchShortcut('L');
             Expect(!panel.IsVisible, "shortcut hides active panel");
@@ -115,10 +123,23 @@ internal static partial class Checks
             Expect(panel.Editor.Text == "新稿", "ignore stale preview");
             panel.Editor.Text = "我推荐这个。";
             panel.Editor.Select(3,2);
-            var pending = panel.ReadPng(Sample());
+            var textReady = new TaskCompletionSource<string>();
+            System.Threading.CancellationToken canceled = default;
+            var pending = panel.ReadCapture(CapturePin.Decode(Sample()), (_, _, token) =>
+            {
+                canceled = token;
+                return textReady.Task;
+            });
+            Expect(panel.CaptureActions.IsVisible && !panel.CopyFull.IsEnabled,
+                "image actions are ready before OCR");
+            System.Windows.Media.Imaging.BitmapSource? captured = null;
+            panel.CopyCapture(image => captured = image);
+            Expect(captured?.PixelWidth == 720, "copy pixels without waiting for recognition");
             panel.Fold();
+            Expect(canceled.IsCancellationRequested, "hiding the drawer cancels pending OCR tiles");
+            textReady.SetResult("Old selection");
             await pending;
-            Expect(!panel.IsVisible && !panel.Query.IsVisible, "cancel OCR on hide");
+            Expect(!panel.IsVisible && !panel.Query.IsVisible && !panel.CaptureActions.IsVisible, "cancel OCR on hide");
             panel.Reveal();
             pending = panel.ReadPng(Sample());
             panel.Editor.CaretIndex = 0;
@@ -190,23 +211,34 @@ internal static partial class Checks
             for (int x = region.Left; x < region.Right; x += 8)
                 if (WindowFromPoint(new System.Drawing.Point(x,y)) != source.Handle)
                     throw new InvalidOperationException("Synthetic capture blocked by another window.");
-        var png = Snip.Read(region);
+        var image = Snip.Read(region);
         source.Hide();
-        try
+        string words = await Snip.RecognizeAsync(image, false);
+        Expect(words.Contains("Resolve", StringComparison.OrdinalIgnoreCase), "physical fixture pixels to OCR");
+    }
+
+    internal static Process StartFixture(string mode) =>
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath!, mode)
         {
-            string words = await Luobi.Screen.ScreenReader.RecognizeAsync(png);
-            Expect(words.Contains("Resolve", StringComparison.OrdinalIgnoreCase), "physical fixture pixels to OCR");
-        }
-        finally { Array.Clear(png); }
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            Environment = { ["ZBW_TEST_CALLER"] = Environment.ProcessId.ToString() }
+        })!;
+
+    // A synthetic receiver has no user click to transfer foreground rights
+    // back to the test driver. Only the paired test executable may receive them.
+    private static bool ReturnToDriver()
+    {
+        if (!int.TryParse(Environment.GetEnvironmentVariable("ZBW_TEST_CALLER"),out int pid) || pid <= 0)
+            return false;
+        using var driver = Process.GetProcessById(pid);
+        return string.Equals(driver.MainModule?.FileName,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase)
+            && AllowSetForegroundWindow(pid);
     }
 
     private static async Task VerifyDelivery(Desk panel)
     {
-        using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--test-receiver")
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true,
-            StandardOutputEncoding = Encoding.UTF8
-        })!;
+        using var child = StartFixture("--test-receiver");
         async Task<string?> Receive() => await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
         try
         {
@@ -277,7 +309,9 @@ internal static partial class Checks
                     box.Focus();
                     box.Select(1,0);
                 }
-                Console.WriteLine(action);
+                bool ready = Native.GetForegroundWindow() == window.Handle &&
+                    (action == "button" ? button.Focused : box.Focused) && ReturnToDriver();
+                Console.WriteLine(ready ? action : "inactive");
             }
             window.Close();
         };
