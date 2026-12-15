@@ -32,7 +32,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         if let existing = loadedDesk { return existing }
         let workspace = Desk(style: style)
         workspace.shortcuts = shortcuts
-        workspace.recentCount = { [weak self] in self?.quick.history.count ?? 0 }
+        workspace.openTutorial = { [weak self] in self?.showTutorial() }
         workspace.appearanceChanged = { [weak self] value in
             self?.quick.apply(value)
             self?.updateLanguage()
@@ -44,6 +44,8 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     private var registry = RegisteredKeys<EventHotKeyRef>()
     private var shortcuts = Shortcuts.load()
     private var configuration: ShortcutEditor?
+    private var tutorial: Tutorial?
+    private let tutorialSeen = "Luobi.tutorialSeen.v1"
     private var handler: EventHandlerRef?
     private var conflict: String {
         style.l("快捷键冲突，请用菜单栏打开。", "Shortcut unavailable. Use the menu bar.")
@@ -62,9 +64,25 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         installShortcuts()
         updateLanguage()
         showQuick()
+        if !UserDefaults.standard.bool(forKey: tutorialSeen) { showTutorial() }
+    }
+
+    @objc private func showTutorial() {
+        loadedDesk?.simulatedTyping.cancel()
+        loadedDesk?.selection?.cancel()
+        if let workspace = loadedDesk { workspace.scanGeneration += 1 }
+        if tutorial == nil {
+            tutorial = Tutorial(style: style, shortcuts: shortcuts, active: Set(registry.active.keys)) { [weak self] in
+                guard let self else { return }
+                UserDefaults.standard.set(true, forKey: self.tutorialSeen)
+                self.tutorial = nil
+            }
+        }
+        tutorial?.present()
     }
 
     private func updateLanguage() {
+        tutorial?.close()
         let name = style.l("纸波纹", "Zephyr")
         item?.button?.image = LuobiMark.template(18, label: name)
         item?.button?.setAccessibilityLabel(name)
@@ -101,6 +119,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: style.l("快捷键…", "Keyboard Shortcuts…"), action: #selector(changeKeys), keyEquivalent: "").target = self
             menu.addItem(withTitle: style.l("外观与形状", "Appearance & Shape"), action: #selector(customize), keyEquivalent: "").target = self
             menu.addItem(withTitle: style.l("恢复默认外观", "Reset Appearance"), action: #selector(restore), keyEquivalent: "").target = self
+            menu.addItem(withTitle: style.l("新手教程", "Getting Started"), action: #selector(showTutorial), keyEquivalent: "").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: style.l("退出并清除内容", "Quit and Clear Notes"), action: #selector(NSApplication.terminate(_:)),
                          keyEquivalent: "q").target = NSApp
@@ -128,23 +147,26 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func open(_ mode: Quick.Mode) {
+        tutorial?.close()
         loadedDesk?.selection?.cancel()
         loadedDesk?.hide()
         quick.show(mode)
     }
     @objc private func showQuick() { open(.write) }
     @objc private func showRecent() { open(.recent) }
-    @objc private func workspace() { quick.hide(); desk.show() }
-    @objc private func scan() { quick.hide(); desk.scan() }
-    @objc private func customize() { quick.hide(); desk.customize() }
-    @objc private func restore() { quick.hide(); desk.restore() }
+    @objc private func workspace() { tutorial?.close(); quick.hide(); desk.show() }
+    @objc private func scan() { tutorial?.close(); quick.hide(); desk.scan() }
+    @objc private func customize() { tutorial?.close(); quick.hide(); desk.customize() }
+    @objc private func restore() { tutorial?.close(); quick.hide(); desk.restore() }
 
     private func shortcut(_ id: UInt32) {
         guard NSApp.modalWindow == nil, configuration?.window?.isVisible != true,
               registry.active[id] != nil else { return }
         if id == shortcuts.write.id { showQuick() }
         else if id == shortcuts.recent.id { showRecent() }
-        else if id == shortcuts.workspace.id { quick.hide(); desk.toggle() }
+        else if id == shortcuts.workspace.id {
+            if tutorial != nil { workspace() } else { quick.hide(); desk.toggle() }
+        }
         else if id == shortcuts.scan.id { scan() }
     }
 
@@ -178,6 +200,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     private static func releaseKey(_ key: EventHotKeyRef) { UnregisterEventHotKey(key) }
 
     @objc private func changeKeys() {
+        tutorial?.close()
         loadedDesk?.simulatedTyping.cancel()
         if #available(macOS 14, *) { NSApp.activate() }
         else { NSApp.activate(ignoringOtherApps: true) }

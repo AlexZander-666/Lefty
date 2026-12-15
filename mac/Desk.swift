@@ -83,7 +83,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     private var studio: AppearanceStudio?
     private var notice: DispatchWorkItem?
     var appearanceChanged: ((Appearance) -> Void)?
-    var recentCount: () -> Int = { 0 }
+    var openTutorial: (() -> Void)?
     var shortcuts = Shortcuts() { didSet { configureScan() } }
     private var located = false
     private(set) var revision = 0
@@ -271,9 +271,10 @@ final class Desk: NSObject, NSTextViewDelegate {
     @objc private func showMenu() {
         let menu = NSMenu()
         for (title, action) in [(style.l("外观与形状", "Appearance & Shape") + "    ⌘,", #selector(customize)),
-                                (style.l("模拟键盘输入 · Pro", "Simulate Typing · Pro"), #selector(simulate)),
+                                (style.l("模拟键盘输入", "Simulate Typing"), #selector(simulate)),
                                 (panel.level == .floating ? style.l("取消置顶", "Unpin Window") : style.l("置顶", "Keep on Top"), #selector(pin)),
                                 (style.l("撤销", "Undo"), #selector(undoDraft)), (style.l("清空草稿", "Clear Draft"), #selector(clearDraft)),
+                                (style.l("新手教程", "Getting Started"), #selector(tutorial)),
                                 (style.l("使用指南", "Quick Guide"), #selector(guide))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
@@ -289,7 +290,6 @@ final class Desk: NSObject, NSTextViewDelegate {
             self.applyAppearance(value)
             self.style.save()
         }
-        studio?.recentCount = recentCount
         studio?.window?.level = .floating
         studio?.showWindow(nil)
     }
@@ -299,7 +299,6 @@ final class Desk: NSObject, NSTextViewDelegate {
         studio?.close()
         var restored = Appearance.standard
         restored.english = style.english
-        restored.switchPlan(pro: style.proPreview)
         located = false
         applyAppearance(restored)
         style.save()
@@ -314,6 +313,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     @objc private func pin() { panel.level = panel.level == .floating ? .normal : .floating }
     @objc private func edit() { present(mode == .correction ? .draft : .correction) }
     @objc private func typeText() { present(mode == .input ? .draft : .input) }
+    @objc private func tutorial() { openTutorial?() }
     @objc private func guide() {
         let help = NSAlert()
         help.messageText = panel.title
@@ -324,9 +324,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(shortcuts.scan.label)  框选取词。⌘E  回改。⌘1  打开输入工具。
         ⌘,  外观与形状。Esc  关闭工具或收起窗口。
 
-        基础输入、复制和拖放免费。请核对目标和文字。草稿只保存在内存，退出时清除。
+        最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。复制或拖放后请核对目标和文字。
 
-        「更多」中的模拟键盘输入仅限 Pro 预览，需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
+        「更多」中的模拟键盘输入需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """, """
         \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label), ⌃↩ or ⌘↩. Esc hides unfinished text.
         \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar icon to customize shortcuts.
@@ -334,9 +334,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(shortcuts.scan.label)   Capture text. ⌘E   Revise. ⌘1   Input tools.
         ⌘,   Appearance and shape. Esc   Close tools or hide the window.
 
-        Typing, copying and dragging text are free. Check the destination and result. Your draft stays in memory until you quit.
+        Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after copying or dragging.
 
-        Simulate Typing in More requires Pro Preview and Accessibility access. Select a plain text field in another app and confirm to type one line. Editing, hiding or changing targets stops typing. Check any text already entered.
+        Simulate Typing in More requires Accessibility access. Select a plain text field in another app and confirm to type one line. Editing, hiding or changing targets stops typing. Check any text already entered.
         """)
         help.addButton(withTitle: style.l("知道了", "Got It"))
         help.beginSheetModal(for: panel, completionHandler: nil)

@@ -73,7 +73,7 @@ internal static partial class Checks
         try
         {
             var light = Appearance.Default;
-            quick.Configure(light, false);
+            quick.Configure(light);
             quick.ShowEntry();
             await Render("quick");
             Console.WriteLine("Zephyr Quick Note backdrop: " + (quick.Acrylic ? "DWM request accepted" : "WPF fallback"));
@@ -84,13 +84,13 @@ internal static partial class Checks
                 quick.Prompt.Text == "此刻想记下什么？" && Math.Abs(quick.Mark.ActualWidth - 21) < 1 &&
                 quick.Mark.OpacityMask is ImageBrush { Stretch: Stretch.Uniform, ImageSource: BitmapSource { PixelWidth: > 0 } },
                 "compact single-line entry with embedded pen mark and no shortcut label");
-            quick.Configure(light with { Dark = true, English = true }, false);
+            quick.Configure(light with { Dark = true, English = true });
             await Render("quick-dark-entry");
             Expect(quick.Title == "Zephyr · Quick Note" && quick.Prompt.Text == "What’s on your mind?" &&
                 quick.Sheen.IsVisible, "English prompt and dark highlight");
             Expect(quick.Glass.Opacity == (SystemParameters.HighContrast ? 1 : quick.Acrylic ? .61 : .90),
                 "quick entry uses readable transparency or high contrast");
-            quick.Configure(light with { Ivory = true, English = true }, false);
+            quick.Configure(light with { Ivory = true, English = true });
             await Render("quick-ivory-entry");
             quick.Entry.Text = "Ideas for tomorrow\r\nReview the sketches\r\nCall the printer";
             await Render("quick-lines");
@@ -100,7 +100,7 @@ internal static partial class Checks
                 Math.Abs(clip.Bottom - quick.ActualHeight * VisualTreeHelper.GetDpi(quick).DpiScaleY) <= 2,
                 "rounded frame includes the last line after resizing");
             quick.Entry.Clear();
-            quick.Configure(light, false);
+            quick.Configure(light);
             quick.HandleKey(Key.Enter, ModifierKeys.Control);
             Expect(quick.IsVisible && !quick.HasDraft, "empty quick note stays open");
             quick.Entry.Text = "未存";
@@ -122,7 +122,7 @@ internal static partial class Checks
                 quick.HasDraft && copied == null, "save clears entry and undo without changing clipboard");
             quick.ShowEntry();
             quick.Entry.Text = "仍在写";
-            quick.Configure(light with { English = true }, false);
+            quick.Configure(light with { English = true });
             quick.ShowRecent();
             Expect(quick.Entry.Text == "仍在写" && quick.Heading.Text == "Recent notes" &&
                 ((TextBlock)((Button)quick.Rows.Children[0]).Content).Text == "第一行 Second line ✨",
@@ -135,7 +135,7 @@ internal static partial class Checks
             quick.HandleKey(Key.Enter, ModifierKeys.None);
             Expect(!quick.IsVisible && copied == exact && quick.Entry.Text == "仍在写", "copy exact note without sending or touching pending text");
 
-            quick.Configure(light with { Dark = true }, true);
+            quick.Configure(light with { Dark = true });
             for (int i = 1; i <= 51; i++)
             {
                 quick.Entry.Text = "快写 " + i;
@@ -143,7 +143,7 @@ internal static partial class Checks
             }
             quick.ShowRecent();
             await Render("quick-dark");
-            Expect(quick.Count == 50 && quick.Rows.Children.Count == 5, "Pro keeps 50 notes and renders five");
+            Expect(quick.Count == 50 && quick.Rows.Children.Count == 5, "keeps 50 notes and renders five");
             for (int i = 0; i < 9; i++) quick.Scroll(-12);
             Expect(quick.Position.Text == "1 / 50", "partial wheel movement keeps the selected note");
             quick.Scroll(-12);
@@ -167,9 +167,9 @@ internal static partial class Checks
             for (int i = 0; i < 55; i++) quick.Scroll(-120);
             quick.HandleKey(Key.Enter, ModifierKeys.None);
             Expect(copied == "快写 2", "scroll clamps at oldest retained item");
-            quick.Configure(light with { Ivory = true, English = true }, false);
+            quick.Configure(light with { Ivory = true, English = true });
             quick.ShowRecent();
-            Expect(quick.Count == 5 && quick.Rows.Children.Count == 5, "downgrade discards older notes immediately");
+            Expect(quick.Count == 50 && quick.Rows.Children.Count == 5, "appearance changes preserve all 50 notes");
             Click((Button)quick.Rows.Children[4]);
             Expect(copied == "快写 47" && !quick.IsVisible, "click copies the indicated history row");
             // Use separate sample content for English images. History never translates a user's notes.
@@ -183,7 +183,7 @@ internal static partial class Checks
                 quick.Entry.Text = note;
                 quick.SaveEntry();
             }
-            Expect(quick.Count == 5, "free limit enforced on next save");
+            Expect(quick.Count == 50, "new notes replace only the oldest items after switching language");
             quick.ShowRecent();
             await Render("quick-ivory");
             Expect(quick.Heading.Text == "Recent notes" && quick.Guide.Text.Contains("Scroll") &&
@@ -191,7 +191,7 @@ internal static partial class Checks
                 ((TextBlock)((Button)quick.Rows.Children[0]).Content).Text == examples[^1],
                 "English history shows original English fixtures and localized controls");
             Click(quick.ClearRecent);
-            Expect(quick.Count == 5 && (string)quick.ClearRecent.Content == "Clear all notes?",
+            Expect(quick.Count == 50 && (string)quick.ClearRecent.Content == "Clear all notes?",
                 "confirm before clearing history in English");
             Click(quick.ClearRecent);
             Expect(!quick.HasDraft && quick.Count == 0 && copied == "快写 47", "clear removes notes without touching clipboard");

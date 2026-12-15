@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows;
 using System.Windows.Interop;
 using Forms = System.Windows.Forms;
@@ -21,6 +22,8 @@ internal sealed class DesktopSession : IDisposable
     private bool disposed;
     private bool confirming;
     private ShortcutEditor? editor;
+    internal Tour? Tutorial { get; private set; }
+    private Action? returnFromTour;
     private KeyMap automatic = KeyMap.Default;
     internal KeyMap Map => profile.Shortcuts ?? automatic;
     private string T(string zh, string en) => profile.Current.English ? en : zh;
@@ -31,7 +34,7 @@ internal sealed class DesktopSession : IDisposable
         desk = workbench;
         quick.IsSaveShortcut = (key, mods) => new Chord(key, mods) == Map.Save;
         quick.SaveShortcutLabel = Map.Save.ToString();
-        quick.Configure(profile.Current, profile.ProPreview);
+        quick.Configure(profile.Current);
         quick.OpenDesk += ShowDesk;
     }
 
@@ -65,7 +68,7 @@ internal sealed class DesktopSession : IDisposable
         }
         RefreshMenu();
         tray.Visible = true;
-        if (!Program.Testing) ShowEntry();
+        if (!Program.Testing) StartWelcome(Path.Combine(Path.GetDirectoryName(AppearanceStore.FilePath)!, "tour-seen"));
         if (automatic == KeyMap.Alternate && !Program.Testing)
             tray.ShowBalloonTip(4500, tray.Text, T("默认快捷键被占用。Ctrl+4 快写，Ctrl+5 最近记录。",
                 "Default keys in use. Ctrl+4 opens Quick Note, Ctrl+5 opens Recent."), Forms.ToolTipIcon.Info);
@@ -114,7 +117,7 @@ internal sealed class DesktopSession : IDisposable
         conflicts = "";
         profile = updated;
         quick.SaveShortcutLabel = Map.Save.ToString();
-        quick.Configure(profile.Current, profile.ProPreview);
+        quick.Configure(profile.Current);
         if (desk != null) { desk.Shortcuts = Map; desk.Conflicts = ""; desk.UpdateShortcutHints(); }
         RefreshMenu();
         return null;
@@ -145,6 +148,7 @@ internal sealed class DesktopSession : IDisposable
         else if (w == Recent) ShowRecent();
         else
         {
+            LeaveTour();
             quick.Hide();
             Workbench.DispatchShortcut((int)w);
         }
@@ -158,7 +162,7 @@ internal sealed class DesktopSession : IDisposable
             if (desk == null)
             {
                 desk = new Desk(profile);
-                desk.HistoryCount = () => quick.Count;
+                desk.TourRequested += OpenTutorial;
                 desk.ProfileChanged += value => Configure(value with { Shortcuts = profile.Shortcuts });
             }
             desk.Conflicts = conflicts;
@@ -168,9 +172,46 @@ internal sealed class DesktopSession : IDisposable
         }
     }
 
+    internal void StartWelcome(string marker)
+    {
+        if (File.Exists(marker)) ShowEntry();
+        else ShowTour(marker);
+    }
+
+    internal void OpenTutorial() => ShowTour(null);
+
+    private void ShowTour(string? marker)
+    {
+        if (Tutorial != null) { Tutorial.Activate(); return; }
+        bool fromDesk = desk?.IsVisible == true;
+        if (!Ready()) return;
+        returnFromTour = fromDesk ? ShowDesk : quick.Recent.IsVisible ? ShowRecent : ShowEntry;
+        quick.Hide();
+        Tutorial = new Tour(profile.Current, Map, HasKey);
+        Tutorial.Closed += (_, _) =>
+        {
+            Tutorial = null;
+            if (marker != null && !Tour.MarkSeen(marker) && !disposed && !Program.Testing)
+                tray.ShowBalloonTip(4000, tray.Text, T("无法保存教程设置，下次启动时将再次显示。",
+                    "Could not save your preference. The tour will open again at startup."), Forms.ToolTipIcon.Warning);
+            var resume = returnFromTour;
+            returnFromTour = null;
+            if (!disposed) resume?.Invoke();
+        };
+        Tutorial.Show();
+    }
+
+    // A requested hotkey or tray action takes precedence over restoring the previous view.
+    private void LeaveTour()
+    {
+        returnFromTour = null;
+        Tutorial?.Close();
+    }
+
     private bool Ready()
     {
         if (disposed || confirming || editor != null || desk?.IsModal == true) return false;
+        LeaveTour();
         desk?.Fold();
         return true;
     }
@@ -180,6 +221,7 @@ internal sealed class DesktopSession : IDisposable
     internal void ShowDesk()
     {
         if (editor != null) { editor.Activate(); return; }
+        LeaveTour();
         quick.Hide();
         Workbench.Reveal();
     }
@@ -187,7 +229,7 @@ internal sealed class DesktopSession : IDisposable
     private void Configure(AppearanceProfile value)
     {
         profile = value;
-        quick.Configure(profile.Current, profile.ProPreview);
+        quick.Configure(profile.Current);
         RefreshMenu();
         Persist();
     }
@@ -214,16 +256,17 @@ internal sealed class DesktopSession : IDisposable
         Add(T("快写", "Quick entry") + "    " + Map.Entry, ShowEntry);
         Add(T("最近记录", "Recent") + "    " + Map.Recent, ShowRecent);
         Add(T("工作台", "Workbench") + "    " + Map.Desk, ShowDesk);
-        Add(T("屏幕取词", "Capture text") + "    " + Map.Scan, () => { quick.Hide(); Workbench.DispatchShortcut('O'); });
+        Add(T("屏幕取词", "Capture text") + "    " + Map.Scan, () => { LeaveTour(); quick.Hide(); Workbench.DispatchShortcut('O'); });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add(T("外观与语言", "Appearance and language"), () => { ShowDesk(); Workbench.OpenStudio(); });
         Add(T("恢复默认外观", "Restore default appearance"), () =>
         {
             if (desk?.IsModal == true) return;
             ShowDesk();
-            Workbench.SaveAppearance(profile with { Current = Appearance.Default with { English = profile.Current.English }, SavedPro = null });
+            Workbench.SaveAppearance(profile with { Current = Appearance.Default with { English = profile.Current.English } });
         });
         Add(T("快捷键…", "Shortcuts…"), EditKeys);
+        Add(T("新手教程", "Getting Started"), OpenTutorial);
         Add(T("使用指南", "Help"), () => { if (desk?.IsModal != true) { ShowDesk(); Workbench.ShowHelp(); } });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add(T("退出并清除记录", "Quit and clear drafts"), Quit);
@@ -240,7 +283,7 @@ internal sealed class DesktopSession : IDisposable
             confirming = true;
             try
             {
-                if (!Confirmation.Ask(quick.IsVisible ? quick : desk?.IsVisible == true ? desk : null,
+                if (!Confirmation.Ask(Tutorial != null ? Tutorial : quick.IsVisible ? quick : desk?.IsVisible == true ? desk : null,
                     profile.Current, T("退出将清除草稿和全部快写记录，确定退出吗？", "Quit and clear all drafts and recent entries?"),
                     T("退出并清除", "Quit and clear"))) return;
             }
@@ -254,6 +297,7 @@ internal sealed class DesktopSession : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        LeaveTour();
         ReleaseKeys();
         tray.Visible = false;
         tray.ContextMenuStrip?.Dispose();

@@ -1,4 +1,4 @@
-# 纸波纹 · Zephyr 1.1
+# 纸波纹 · Zephyr 1.2
 
 **按 `Ctrl+1` 写下想法，`Ctrl+S` 暂存，`Ctrl+2` 找回。** 想修改、取词或把文字写到别处，按 `Ctrl+3` 打开工作台。无需账号。
 
@@ -8,11 +8,17 @@
 
 | 系统 | 压缩包 | 使用条件 |
 | --- | --- | --- |
-| Windows 11 x64 | `ZBW-v1.1-win-x64.zip` | 自带运行时，适合首次使用 |
-| Windows 11 x64 | `ZBW-v1.1-win-x64-lite.zip` | 轻量版，需安装微软 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
-| macOS 13+ | `ZBW-v1.1-macos-universal.zip` | Apple 芯片和 Intel Mac，操作与限制见 [Mac 指南](mac/README.md) |
+| Windows 11 x64 | `ZBW-v1.2-win-x64.zip` | 自带运行时，适合首次使用 |
+| Windows 11 x64 | `ZBW-v1.2-win-x64-lite.zip` | 轻量版，需安装微软 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
+| macOS 13+ | `ZBW-v1.2-macos-universal.zip` | Apple 芯片和 Intel Mac，操作与限制见 [Mac 指南](mac/README.md) |
 
 两个 Windows 包功能相同，文件名均使用 `ZBW`。完整解压并保留同目录文件。**标准版双击 `ZBW.exe`，轻量版双击 `Start-ZBW.cmd`。** 启动脚本也可识别 `%USERPROFILE%\.dotnet` 下的 .NET 8 桌面运行时，只对本次启动生效。已在系统中安装对应运行时的用户也可直接打开轻量版的 `ZBW.exe`。
+
+## 第一次使用
+
+首次打开 1.2 会显示分步动画教程，包括从旧版升级的用户。演示使用示例文字，不会读取屏幕、改动草稿或复制内容。点「下一步」继续，用 ← / → 翻页，点「重播动画」重看当前步骤。系统关闭动画时默认展示静态示例。点「跳过」、按 Esc 或完成教程即可开始快写。
+
+右击托盘图标或打开工作台「更多」→「新手教程」可随时重看。教程右上角可以临时切换中英文。切换整个软件的语言请打开「外观与语言」。
 
 以下使用 Windows 默认按键。首次启动时，若默认组合已被占用，纸波纹会尝试切换到下表的备用方案。右击托盘图标查看实际按键。手动设置的快捷键不会自动替换。
 
@@ -27,7 +33,7 @@
 2. 按 **Ctrl+S** 或 **Ctrl+Enter** 将这一条存入本次运行的最近记录，清空并收起快写框。保存不改动剪贴板。每条最多 32,767 个 UTF-16 单元。
 3. 按 **Ctrl+2**，用滚轮或 ↑ ↓ 选择，回车或单击记录即可复制全文并收起。到目标位置自行粘贴。点「清空」后需要再确认一次。
 
-**退出会清除所有快写、最近记录和工作台草稿。** 重要文字请先另存。快写和工作台各有一份草稿，切换时不会互相覆盖。要在工作台继续编辑快写，可从最近记录复制，再到工作台粘贴。
+最近记录保留最新 50 条，超出时移除最早的一条。**退出会清除所有快写、最近记录和工作台草稿。** 重要文字请先另存。快写和工作台各有一份草稿，切换时不会互相覆盖。要在工作台继续编辑快写，可从最近记录复制，再到工作台粘贴。
 
 ## 工作台
 
@@ -47,18 +53,9 @@
 - **双光标**　浏览一个参考窗口后，纸波纹会尝试把键盘焦点交还草稿。遇到可编辑区域、切换窗口或系统拒绝时会暂停。确认焦点后再打字。
 - **识别**　取词和手写需要对应的 Windows 语言组件。缺少时在系统语言选项中安装光学字符识别或手写功能。小字、相似字和多音字可能识别有误，请核对候选。
 
-## 外观、版本与快捷键
+## 外观、模拟输入与快捷键
 
-右击托盘图标选「外观与语言」，或在工作台按 **Ctrl+,**。选择中文或 English，再点「应用」。界面语言与输入方式独立。首次使用默认开启 Pro 预览，可在本机切换到免费版，预览无需付费。
-
-| 功能 | 免费版 | Pro 预览 |
-| --- | --- | --- |
-| 快写、工作台输入、回改、取词、普通写入、复制与拖放 | 支持 | 支持 |
-| 最近记录 | 最新 5 条 | 最新 50 条 |
-| 明亮、暗黑、米白及圆角矩形、椭圆、对话框 | 支持 | 支持 |
-| 自定义强调色、手绘工作台轮廓、导入素描、模拟键盘输入 | 不提供 | 支持 |
-
-**超出上限时移除最早的记录。切回免费版并应用时，只保留最新 5 条，重新开启 Pro 也无法找回其余记录。**
+所有功能免费开放。右击托盘图标选「外观与语言」，或在工作台按 **Ctrl+,**。选择中文或 English、明亮 / 暗黑 / 米白主题、强调色及外形，再点「应用」。界面语言与输入方式独立。升级时会恢复旧版暂存的自定义强调色和外形，沿用当前语言、主题与快捷键。
 
 - **工作台外形**　在预览区按住左键画轮廓，或导入 PNG、JPEG、BMP。请用纯色背景的清晰闭合线条或透明剪影，文件不超过 16 MB、最长边不超过 8,192 像素、总计不超过 2,400 万像素。纸波纹提取最大的外轮廓。凹陷过深、留不下输入区时，请画宽一些。可从托盘「恢复默认外观」。
 - **模拟键盘输入**　在「更多」中开启，30 秒内点选允许自动输入的普通文本框，按 `Ctrl+Alt+S` 确认。仅限单行，最多 4,096 个 UTF-16 单元。切换焦点、点「停止」或按 `Ctrl+3` 可中断。已输入的文字会保留，请检查目标。
@@ -67,7 +64,7 @@
 
 ## 隐私与退出
 
-纸波纹不记录全局按键。快写、草稿、历史、落点正文和取词截图只在内存中处理。Windows 偏好保存在 `%LOCALAPPDATA%\Luobi\appearance.json`，包括语言、主题、版本选择、快捷键和轮廓数据。导入素描不会把原图或路径写入偏好文件。
+纸波纹不记录全局按键。快写、草稿、历史、落点正文和取词截图只在内存中处理。Windows 偏好保存在 `%LOCALAPPDATA%\Luobi\appearance.json`，包括语言、主题、颜色、快捷键和轮廓数据。同目录的空文件 `tour-seen` 只表示已关闭过教程。导入素描不会把原图或路径写入偏好文件。
 
 输入和识别在本机完成。主动点击「搜索」会把选中文字或整份草稿交给默认浏览器，在必应搜索。复制会覆盖系统剪贴板，系统或其他应用可能保留剪贴板历史。右击托盘图标选「退出并清除记录」结束运行。
 
@@ -75,14 +72,16 @@
 
 Extract the entire ZIP on Windows 11 x64. Open **`ZBW.exe`** for the standard edition or **`Start-ZBW.cmd`** for Lite. The standard ZIP includes its runtime. Lite requires Microsoft's [.NET 8 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). Its launcher can also use a runtime under `%USERPROFILE%\.dotnet` without changing system settings. For macOS 13 or later, see the [Mac guide](mac/README.md).
 
+The animated tour opens once, including after upgrading from 1.1. Select **English** for the tour, use the arrow keys to navigate and choose **Replay** to repeat a demo. **Skip** or Esc takes you straight to Quick Note. Reopen **Getting Started** from the tray menu or **More** in the workspace.
+
 If the default shortcuts are unavailable at first launch, Zephyr tries **Ctrl+4** for Quick Note, **Ctrl+5** for recent notes, **Ctrl+Alt+Q** for the workspace and **Ctrl+Alt+E** for text capture. Check the tray menu for active shortcuts. Custom shortcuts stay as configured.
 
 1. Open the workspace, press **Ctrl+,** and select **English**, then **Apply**. English input is selected by default in English mode. You can still choose another input method without changing your draft.
 2. **Ctrl+1** opens Quick Note. **Ctrl+S** or **Ctrl+Enter** saves the note in memory and hides the window. **Esc** keeps unfinished text. Press **Ctrl+2**, scroll or use the arrow keys, then press Enter or click a note to copy it. Paste it where you need it.
 3. **Ctrl+3** opens a separate workspace. Use **Ctrl+Shift+1 / 2 / 3 / 4** for Pinyin, handwriting, symbols or English. **Ctrl+4** captures text and **Ctrl+E** opens revision tools. To insert a draft, press **Ctrl+Alt+V** in the destination field, verify the target, then click **Insert**. If verification fails, check the field before using Copy or Drag text.
-4. Choose **Shortcuts** in the tray menu to change global hotkeys that conflict with other apps. **Ctrl+,** in the workspace opens themes and window shapes. Pro preview adds custom colors, drawn or imported outlines and simulated typing at no charge. For simulated typing, choose a permitted text field, press **Ctrl+Alt+S** within 30 seconds and check the result.
+4. Choose **Shortcuts** in the tray menu to change global hotkeys that conflict with other apps. **Ctrl+,** in the workspace opens themes, custom colors and drawn or imported outlines. For **More → Simulate typing**, choose a permitted text field, press **Ctrl+Alt+S** within 30 seconds and check the result.
 
-Free keeps five notes and Pro preview keeps 50. **Switching to Free permanently discards all but the latest five. Quitting clears all drafts and notes.** Save important text elsewhere. Only preferences and shape data persist. Copy updates the clipboard. Search sends the selection or draft to Bing.
+All features are free. Zephyr keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Only preferences and shape data persist. Copy updates the clipboard. Search sends the selection or draft to Bing.
 
 ## 从源码构建
 

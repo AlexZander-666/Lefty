@@ -1,0 +1,106 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Threading.Tasks;
+
+namespace Luobi;
+
+internal static partial class Checks
+{
+    private static async Task TourChecks()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var folder = Directory.CreateTempSubdirectory("Zephyr-tour-");
+        var marker = Path.Combine(folder.FullName, "tour-seen");
+        try
+        {
+            using var session = new DesktopSession(AppearanceProfile.Default);
+            session.StartWelcome(marker);
+            var first = session.Tutorial!;
+            Expect(first.IsVisible && !session.WorkbenchLoaded && !File.Exists(marker), "first launch offers a tour without loading the desk");
+            session.OpenTutorial();
+            Expect(first == session.Tutorial, "only one tour at a time");
+            Click(first.Switch);
+            Expect(first.Title == "Zephyr · Getting Started" && first.Description.Text.Contains("tray"),
+                "language switch uses the tray fallback for unregistered keys");
+            Click(first.Next);
+            Click(first.Switch);
+            Expect(first.Step == 1 && first.Description.Text.Contains("50") && first.Title == "纸波纹 · 新手教程",
+                "switching tour language keeps current step");
+            Click(first.Skip);
+            Expect(session.Tutorial == null && new FileInfo(marker).Length == 0, "skip saves an empty marker");
+            session.StartWelcome(marker);
+            Expect(session.Tutorial == null && !session.WorkbenchLoaded, "returning users go directly to quick entry");
+            session.OpenTutorial();
+            Expect(session.Tutorial!.Step == 0 && session.Tutorial.HandleKey(Key.Escape) &&
+                session.Tutorial == null, "reopen from the beginning and dismiss with Escape");
+            session.OpenTutorial();
+            session.ShowRecent();
+            Expect(session.Tutorial == null && !session.WorkbenchLoaded, "recent shortcut interrupts the demo without opening the desk");
+            Expect(!Tour.MarkSeen(Path.Combine(marker, "blocked")), "unwritable preferences do not prevent dismissal");
+        }
+        finally { File.Delete(marker); folder.Delete(); }
+
+        foreach (bool english in new[] { false, true })
+        foreach (string theme in new[] { "light", "dark", "ivory" })
+        {
+            var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
+            var map = KeyMap.Alternate with { Save = new Chord(Key.B, ModifierKeys.Control | ModifierKeys.Shift) };
+            var tour = new Tour(style, map, id => id != 'O', motion: theme == "light")
+                { ShowActivated = false, Opacity = 0, Topmost = false };
+            tour.Show();
+            try
+            {
+                await tour.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+4") &&
+                    tour.Description.Text.Contains("Ctrl+Shift+B"), "tour uses active and customized keys");
+                Expect(tour.Scene.HasAnimatedProperties == (theme == "light"), "tour respects reduced motion");
+                if (theme == "dark" && !english)
+                {
+                    Click(tour.Replay);
+                    await Task.Delay(260);
+                    double t = tour.Scene.Progress;
+                    await Task.Delay(180);
+                    Expect(t > 0 && tour.Scene.Progress > t && tour.Step == 0, "explicit replay advances the animation without changing steps");
+                }
+                tour.HandleKey(Key.Right);
+                Click(tour.Back);
+                Expect(tour.Step == 0, "keyboard navigation goes back");
+                for (int i = 0; i < Tour.Count; i++)
+                {
+                    var name = $"tour-{(english ? "en" : "zh")}-{theme}-{i+1}";
+                    tour.UpdateLayout();
+                    Expect(tour.Step == i && tour.Description.DesiredSize.Height <= tour.CopyArea.ActualHeight &&
+                        tour.Next.IsVisible && tour.Skip.IsVisible, "tour navigation and layout " + name);
+                    if (english) EnglishSurface(tour, name);
+                    if (i == 3) Expect(!tour.Description.Text.Contains("Ctrl+Alt+E") &&
+                        tour.Description.Text.Contains(english ? "tray" : "托盘"), "unavailable capture shortcut uses menu");
+                    if (snapshots != null)
+                    {
+                        var view = (FrameworkElement)tour.Content;
+                        foreach (var progress in new[] { .35, 1.0 })
+                        {
+                            tour.Scene.Progress = progress;
+                            tour.UpdateLayout();
+                            var image = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight,
+                                96, 96, PixelFormats.Pbgra32);
+                            image.Render(view);
+                            var encoder = new PngBitmapEncoder();
+                            encoder.Frames.Add(BitmapFrame.Create(image));
+                            using var stream = File.Create(Path.Combine(snapshots, name + (progress < 1 ? "-mid" : "") + ".png"));
+                            encoder.Save(stream);
+                        }
+                    }
+                    Click(tour.Next);
+                }
+                Expect(!tour.IsVisible && !tour.Scene.HasAnimatedProperties, "finish closes tour and releases animation");
+            }
+            finally { if (tour.IsVisible) tour.Close(); }
+        }
+    }
+}

@@ -36,6 +36,7 @@ public partial class Desk : Window
     internal string Conflicts { get; set; } = "";
     internal KeyMap Shortcuts { get; set; } = KeyMap.Default;
     internal event Action<AppearanceProfile>? ProfileChanged;
+    internal event Action? TourRequested;
     internal bool IsModal => studio != null || busy;
 
     public Desk() : this(AppearanceProfile.Default) { }
@@ -208,6 +209,7 @@ public partial class Desk : Window
     }
     private void FoldClick(object sender, RoutedEventArgs e) => Fold();
     private void HelpClick(object sender, RoutedEventArgs e) => ShowHelp();
+    private void TourClick(object sender, RoutedEventArgs e) => TourRequested?.Invoke();
     private void DismissClick(object sender, RoutedEventArgs e) { CloseDrawer(); Editor.Focus(); }
     private void UndoClick(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanUndo) Editor.Undo(); }
     private void ClearClick(object sender, RoutedEventArgs e)

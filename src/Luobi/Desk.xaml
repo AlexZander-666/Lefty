@@ -143,6 +143,7 @@
         <Button Content="{DynamicResource Text.Search}" Click="SearchClick" ToolTip="{DynamicResource Text.SearchHint}"/>
         <Button Content="{DynamicResource Text.Undo}" Click="UndoClick" ToolTip="{DynamicResource Text.UndoHint}"/>
         <Button Content="{DynamicResource Text.Clear}" Click="ClearClick" ToolTip="{DynamicResource Text.ClearHint}"/>
+        <Button Content="{DynamicResource Text.Tour}" Click="TourClick"/>
         <Button Content="{DynamicResource Text.Guide}" Click="HelpClick"/>
        </WrapPanel>
        <StackPanel x:Name="Tools" Visibility="Collapsed">

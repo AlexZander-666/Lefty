@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo 'Requires macOS and Xcode command line tools.' >&2; exit 1; }
 mkdir -p dist artifacts
 stage="$(mktemp -d "$PWD/artifacts/mac.XXXXXXXX")"
-name=ZBW-v1.1-macos-universal
+name=ZBW-v1.2-macos-universal
 app="$stage/ZBW.app"
 res="$app/Contents/Resources"
 bin="$app/Contents/MacOS/ZBW"

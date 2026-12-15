@@ -12,11 +12,12 @@ namespace Luobi;
 internal partial class Quick : Window
 {
     private const int PageSize = 5;
+    internal const int HistoryLimit = 50;
     private readonly List<string> notes = new();
     private readonly Action<string> copy;
     private bool english, dark, closing, composing, confirming;
     private string saveShortcutLabel = "Ctrl+S";
-    private int limit = 5, index, first, wheelRemainder;
+    private int index, first, wheelRemainder;
     internal event Action? OpenDesk;
     internal Func<Key, ModifierKeys, bool> IsSaveShortcut { get; set; } =
         (key, modifiers) => key == Key.S && modifiers == ModifierKeys.Control;
@@ -52,19 +53,17 @@ internal partial class Quick : Window
             composing = e.TextComposition.CompositionText.Length != 0);
         TextCompositionManager.AddPreviewTextInputHandler(Entry, (_, _) => composing = false);
         Entry.LostKeyboardFocus += (_, _) => composing = false;
-        Configure(Appearance.Default, false);
+        Configure(Appearance.Default);
     }
 
     private string L(string zh, string en) => english ? en : zh;
 
-    internal void Configure(Appearance style, bool pro)
+    internal void Configure(Appearance style)
     {
         english = style.English;
         dark = style.Dark;
         Palette.Apply(this, style);
         InputMethod.SetPreferredImeState(Entry, english ? InputMethodState.Off : InputMethodState.DoNotCare);
-        limit = pro ? 50 : 5;
-        Trim();
         Title = L("纸波纹 · 快写", "Zephyr · Quick Note");
         Prompt.Text = L("此刻想记下什么？", "What’s on your mind?");
         Sheen.Visibility = dark ? Visibility.Visible : Visibility.Collapsed;
@@ -184,15 +183,9 @@ internal partial class Quick : Window
             return;
         }
         notes.Insert(0, value);
-        Trim();
+        if (notes.Count > HistoryLimit) notes.RemoveAt(HistoryLimit);
         ClearField();
         Hide();
-    }
-
-    private void Trim()
-    {
-        if (notes.Count > limit) notes.RemoveRange(limit, notes.Count - limit);
-        index = Math.Min(index, Math.Max(0, notes.Count - 1));
     }
 
     private void ClearField()

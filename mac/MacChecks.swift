@@ -88,6 +88,42 @@ func macChecks(arguments: [String]) throws {
     let updated = registry.change(custom, register: { $0.id }, release: { released.append($0) })
     try check(updated == nil && registry.active.count == 4 && registry.active[custom.save.id] == nil,
               "save stays local to the quick editor")
+    for english in [false, true] {
+        for theme in 0...2 {
+            var style = Appearance.standard
+            style.english = english
+            style.dark = theme == 1
+            style.ivory = theme == 2
+            var dismissed = 0
+            let tour = Tutorial(style: style, shortcuts: custom, active: Set(registry.active.keys)) { dismissed += 1 }
+            guard let surface = tour.contentView else { throw OutlineError.invalid }
+            try check(!tour.isVisible && tour.stepIndex == 0 && tour.backgroundColor == style.paper &&
+                      tour.command.stringValue.contains(custom.write.label) && tour.detail.stringValue.contains(custom.save.label),
+                      "tour opens with configured write and save keys, English = \(english), theme = \(theme)")
+            tour.goBack()
+            tour.advance()
+            try check(tour.stepIndex == 1 && tour.command.stringValue.contains(custom.recent.label),
+                      "tour clamps first step and shows current history shortcut")
+            tour.goBack()
+            for step in 0..<6 {
+                guard tour.stepIndex == step, !english || !containsHan(surface),
+                      surface.subviews.allSatisfy({ surface.bounds.contains($0.frame) }),
+                      tour.detail.cell?.cellSize(forBounds: tour.detail.bounds).height ?? .infinity <= tour.detail.bounds.height,
+                      try tour.hasDistinctDemoFrames() else { throw OutlineError.invalid }
+                if theme == 0 || step == 5 {
+                    try snapshot("tour-\(theme)-\(step + 1)-\(english ? "en" : "zh")", view: surface)
+                }
+                tour.advance()
+            }
+            try check(dismissed == 1, "six animated examples fit and finish once, English = \(english), theme = \(theme)")
+        }
+    }
+    var skipped = 0
+    let replay = Tutorial(style: .standard, shortcuts: custom, active: []) { skipped += 1 }
+    try check(replay.stepIndex == 0 && replay.command.stringValue.contains("菜单栏") &&
+              !replay.command.stringValue.contains(custom.write.label), "replay starts at first step and avoids unavailable shortcuts")
+    replay.cancelOperation(nil)
+    try check(skipped == 1, "Escape dismisses without stepping through the tutorial")
     var applied: Shortcuts?
     let editor = ShortcutEditor(style: .standard, current: custom) { applied = $0; return nil }
     try check(editor.read() == custom, "hotkey editor displays all modifiers and keys")
@@ -153,7 +189,7 @@ func macChecks(arguments: [String]) throws {
         quick.editor.string = "记录 \(i)"
         _ = quick.key(36, modifiers: [.command])
     }
-    try check(quick.history.count == 50 && quick.history.last == "记录 3", "Pro recents bounded newest first")
+    try check(quick.history.count == 50 && quick.history.last == "记录 3", "everyone gets 50 recents, newest first")
     quick.prepare(.recent)
     quick.wheel(-4, precise: false)
     try check(quick.selected == 1, "one wheel event advances one entry")
@@ -168,30 +204,27 @@ func macChecks(arguments: [String]) throws {
     _ = quick.key(126, modifiers: [])
     _ = quick.key(36, modifiers: [])
     try check(copied == "记录 4" && quick.history.count == 50, "Return copies selected text only")
-    let downgrade = AppearanceStudio(style: quick.style) { quick.apply($0) }
-    downgrade.recentCount = { quick.history.count }
-    var removalCount = 0
-    downgrade.confirmRemoval = { removalCount = $0; return false }
-    guard let selector = downgrade.window?.contentView?.subviews.compactMap({ $0 as? NSSegmentedControl })
-            .first(where: { $0.label(forSegment: 0) == "免费版" }) else { throw OutlineError.invalid }
-    selector.selectedSegment = 0
-    selector.sendAction(selector.action, to: selector.target)
-    downgrade.commit()
-    try check(removalCount == 45 && quick.history.count == 50 && quick.style.proPreview,
-              "canceling downgrade keeps the plan and all recent notes")
-    downgrade.confirmRemoval = { $0 == 45 }
-    downgrade.commit()
-    try check(!quick.style.proPreview && quick.history.count == 5 && quick.history.last == "记录 48",
-              "confirmed downgrade removes only the older notes")
-    var free = Appearance.standard
-    free.switchPlan(pro: false)
-    free.ivory = true
-    free.english = true
-    let keysEnglish = ShortcutEditor(style: free, current: custom) { _ in nil }
+    let look = AppearanceStudio(style: quick.style) { quick.apply($0) }
+    guard let controls = look.window?.contentView?.subviews,
+          let hex = controls.compactMap({ $0 as? NSTextField }).first(where: { $0.isEditable }) else {
+        throw OutlineError.invalid
+    }
+    try check(controls.compactMap { $0 as? NSSegmentedControl }.count == 3 && hex.isEnabled &&
+              controls.compactMap { $0 as? NSButton }.contains { $0.title == "导入素描…" && $0.isEnabled },
+              "studio offers language, theme, shape, color and import without plans")
+    hex.stringValue = "#45807A"
+    look.commit()
+    try check(quick.style.current.hex == "45807A" && quick.history.count == 50 && quick.history.last == "记录 3",
+              "customizing the accent retains all recent notes")
+    var ivory = Appearance.standard
+    ivory.ivory = true
+    ivory.english = true
+    let keysEnglish = ShortcutEditor(style: ivory, current: custom) { _ in nil }
     try snapshot("shortcuts-en", view: keysEnglish.window?.contentView)
     keysEnglish.close()
-    quick.apply(free)
-    try check(quick.history.count == 5 && quick.history.last == "记录 48", "changing theme retains remaining notes")
+    quick.apply(ivory)
+    try check(quick.history.count == 50 && quick.history.last == "记录 3", "changing theme retains all notes")
+    quick.clear()
     quick.prepare(.write)
     try snapshot("quick-ivory", view: quick.panel.contentView)
     for line in ["Check print layout", "Team meeting on Friday at four", "Pick up the studio keys", "Confirm next week’s itinerary", "Call Alex"] {
@@ -200,7 +233,7 @@ func macChecks(arguments: [String]) throws {
     }
     quick.prepare(.recent)
     quick.wheel(-42, precise: true)
-    try check(quick.selected == 1 && quick.history.count == 5, "trackpad advances a free account one item")
+    try check(quick.selected == 1 && quick.history.count == 5, "trackpad advances one item")
     try snapshot("recent-ivory", view: quick.panel.contentView)
     var night = Appearance.standard
     night.dark = true
@@ -302,11 +335,6 @@ func macChecks(arguments: [String]) throws {
     try check(desk.panel.title == "纸波纹" && desk.style.dark && !desk.style.ivory &&
               desk.style.paper != english.paper && desk.editor.string == saved, "switch back to Chinese and dark")
     try snapshot("bubble")
-    for pro in [false, true] {
-        desk.style.switchPlan(pro: pro)
-        desk.layoutDesk()
-        try check(desk.editor.string == saved, "plan change retains draft")
-    }
     let studio = AppearanceStudio(style: desk.style) { _ in }
     try snapshot("studio", view: studio.window?.contentView)
     studio.close()

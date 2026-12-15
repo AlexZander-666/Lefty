@@ -94,9 +94,7 @@ internal readonly record struct ShapeLayout(double Width, double Height, Rect Co
     }
 }
 
-// Preview selection is a local preference. It never represents a purchased license.
-internal sealed record AppearanceProfile(Appearance Current, bool ProPreview = true, Appearance? SavedPro = null,
-    KeyMap? Shortcuts = null)
+internal sealed record AppearanceProfile(Appearance Current, KeyMap? Shortcuts = null)
 {
     public static AppearanceProfile Default { get; } = new(Appearance.Default);
 
@@ -104,15 +102,15 @@ internal sealed record AppearanceProfile(Appearance Current, bool ProPreview = t
     {
         if (Current == null) throw new InvalidDataException("缺少外观设置。");
         Current.Validate();
-        SavedPro?.Validate();
         if (Shortcuts is { Valid: false }) throw new InvalidDataException("Invalid shortcuts.");
-        if (!ProPreview && Studio.ForFree(Current) != Current)
-            throw new InvalidDataException("请为免费版选择预设外观。");
     }
 }
 
 internal static class AppearanceStore
 {
+    // Only the reader understands v1.1's parked design. Saves use AppearanceProfile.
+    private sealed record StoredProfile(Appearance Current, KeyMap? Shortcuts, bool? ProPreview, Appearance? SavedPro);
+
     internal static string FilePath => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Luobi", "appearance.json");
 
@@ -122,9 +120,14 @@ internal static class AppearanceStore
         {
             using var input = File.OpenRead(file);
             if (input.Length > 96 * 1024) return AppearanceProfile.Default;
-            var style = JsonSerializer.Deserialize<AppearanceProfile>(input);
-            style?.Validate();
-            return style ?? AppearanceProfile.Default;
+            var stored = JsonSerializer.Deserialize<StoredProfile>(input);
+            if (stored?.Current == null) return AppearanceProfile.Default;
+            var current = stored.Current;
+            if (stored.ProPreview == false && stored.SavedPro is { } saved)
+                current = current with { Accent = saved.Accent, Outline = saved.Outline, Aspect = saved.Aspect };
+            var style = new AppearanceProfile(current, stored.Shortcuts);
+            style.Validate();
+            return style;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
         {

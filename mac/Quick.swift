@@ -62,7 +62,7 @@ final class Quick: NSObject, NSTextViewDelegate {
             if mode == .recent && window.isVisible { prepare(.recent) }
         }
     }
-    private var limit: Int { style.proPreview ? 50 : 5 }
+    private let limit = 50
     var openStudio: (() -> Void)?
     var copy: (String) -> Bool = { text in
         let board = NSPasteboard.general
@@ -128,7 +128,6 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func apply(_ value: Appearance) {
         style = value
-        trim()
         window.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         window.title = style.l("纸波纹快写", "Zephyr Quick Note")
         let opacity: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.60

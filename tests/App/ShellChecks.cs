@@ -38,6 +38,15 @@ internal static partial class Checks
         await Task.Delay(200);
         Expect(quick.IsVisible && quick.Count == 1 && quick.Entry.IsKeyboardFocused,
             "return to quick note with history intact and ready to type");
+        quick.Entry.Text = "Keep this draft";
+        session.OpenTutorial();
+        await Task.Delay(160);
+        Expect(session.Tutorial is { IsVisible: true, Next.IsKeyboardFocused: true } && !quick.IsVisible,
+            "tutorial takes focus on Next");
+        session.Tutorial!.HandleKey(System.Windows.Input.Key.Escape);
+        await Task.Delay(200);
+        Expect(quick.Entry.IsKeyboardFocused && quick.Count == 1 && quick.Entry.Text == "Keep this draft",
+            "dismissing the tour returns focus without altering drafts or history");
         session.Dispose();
     }
 

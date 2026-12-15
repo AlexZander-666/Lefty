@@ -17,11 +17,7 @@ final class SimulatedTyping: NSObject {
     private let startButton = NSButton(title: "", target: nil, action: nil)
     private let hint = NSTextField(wrappingLabelWithString: "")
 
-    static func rejection(_ text: String, pro: Bool, style: Appearance = .standard) -> String? {
-        if !pro {
-            return style.l("模拟键盘输入仅限 Pro。可在外观中开启 Pro 预览。",
-                           "Simulated typing requires Pro. Enable the Pro preview in Appearance.")
-        }
+    static func rejection(_ text: String, style: Appearance = .standard) -> String? {
         if text.isEmpty || text.utf16.count > 4096 {
             return style.l("请先写下 1 至 4096 个字符。", "Enter 1 to 4,096 characters first.")
         }
@@ -38,7 +34,7 @@ final class SimulatedTyping: NSObject {
     func start(text: String, style: Appearance, owner: NSWindow, status: @escaping (String) -> Void) {
         cancel()
         self.style = style
-        if let error = Self.rejection(text, pro: style.proPreview, style: style) { status(error); return }
+        if let error = Self.rejection(text, style: style) { status(error); return }
         guard AXIsProcessTrusted() else {
             status(style.l("请先在系统设置的「隐私与安全性 → 辅助功能」中允许纸波纹。",
                            "Allow Zephyr in System Settings → Privacy & Security → Accessibility."))
@@ -69,7 +65,7 @@ final class SimulatedTyping: NSObject {
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.backgroundColor = style.paper
         panel.titlebarAppearsTransparent = true
-        panel.title = style.l("模拟键盘输入 · Pro", "Simulated Typing · Pro")
+        panel.title = style.l("模拟键盘输入", "Simulated Typing")
         let unit = count == 1 ? "character" : "characters"
         hint.stringValue = style.l("先点目标输入框，再确认逐字输入 \(count) 个字符。",
                                    "Click another app’s text field, then confirm to type \(count) \(unit).")
@@ -192,21 +188,21 @@ final class SimulatedTyping: NSObject {
 
 @MainActor
 func simulationChecks() throws {
-    guard SimulatedTyping.rejection("草稿", pro: false) != nil,
-          SimulatedTyping.rejection("中文 👋", pro: true) == nil,
-          SimulatedTyping.rejection("a\rb", pro: true) != nil,
-          SimulatedTyping.rejection("a\tb", pro: true) != nil,
-          SimulatedTyping.rejection("a" + String(repeating: "\u{301}", count: 21), pro: true) != nil,
-          SimulatedTyping.rejection(String(repeating: "a", count: 4097), pro: true) != nil else {
+    guard SimulatedTyping.rejection("") != nil,
+          SimulatedTyping.rejection("中文 👋") == nil,
+          SimulatedTyping.rejection("a\rb") != nil,
+          SimulatedTyping.rejection("a\tb") != nil,
+          SimulatedTyping.rejection("a" + String(repeating: "\u{301}", count: 21)) != nil,
+          SimulatedTyping.rejection(String(repeating: "a", count: 4097)) != nil else {
         throw NSError(domain: "TypingChecks", code: 1)
     }
-    print("PASS Pro typing admission, length and control character checks")
+    print("PASS typing admission, length and control character checks")
     for english in [false, true] {
         var style = Appearance.standard
         style.english = english
-        guard let denied = SimulatedTyping.rejection("Test", pro: false, style: style),
-              denied.contains(style.l("模拟", "Simulated")),
-              SimulatedTyping.rejection("test\n", pro: true, style: style) != nil else {
+        guard SimulatedTyping.rejection("Test", style: style) == nil,
+              let denied = SimulatedTyping.rejection("test\n", style: style),
+              denied.contains(style.l("单行", "one line")) else {
             throw NSError(domain: "TypingChecks", code: 2)
         }
         for theme in 0...2 {

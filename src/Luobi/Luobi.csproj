@@ -7,7 +7,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <AssemblyName>ZBW</AssemblyName>
     <Product>纸波纹 · Zephyr</Product>
     <Description>纸波纹 · 先写，再决定写到哪里</Description>

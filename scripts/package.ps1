@@ -88,8 +88,8 @@ function Install-LuobiBundle([string]$Stage, [string]$Dist, [string[]]$Items) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$name = 'ZBW-v1.1-win-x64'
-$checksum = 'SHA256SUMS.txt'
+$name = 'ZBW-v1.2-win-x64'
+$checksum = "$name.sha256"
 if ($Lite) {
     $name += '-lite'
     $checksum = "$name.sha256"
@@ -165,7 +165,7 @@ try {
             'Extract the entire ZIP, keep all files together and double-click Start-ZBW.cmd.'
             'The launcher can also use a local .NET 8 Desktop runtime in %USERPROFILE%\.dotnet.'
             'With a system-wide Desktop Runtime installation, you can open ZBW.exe directly.'
-            'For a portable edition with the runtime included, use ZBW-v1.1-win-x64.zip.'
+            'For a portable edition with the runtime included, use ZBW-v1.2-win-x64.zip.'
         ) | Set-Content -LiteralPath (Join-Path $publish 'README-LITE.txt') -Encoding Ascii
     }
     $docs = New-Item -Path (Join-Path $publish 'docs') -ItemType Directory -Force

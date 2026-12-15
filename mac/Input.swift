@@ -427,7 +427,6 @@ func inputChecks() throws {
     var output = ""
     let pad = InputPanel { output += $0 }
     var style = Appearance.standard
-    style.switchPlan(pro: false)
     pad.configure(style: style)
     for c in "nihaoshijie2 ." { pad.key(String(c)) }
     try check(output == "你好世界。", "select a prefix and continue composing")
@@ -449,7 +448,7 @@ func inputChecks() throws {
         }
         pad.showMode(1)
         for c in "Draft 42, A+B=OK!" { pad.key(String(c)) }
-        try check(output == "Draft 42, A+B=OK!", "free direct English input preserves punctuation and case")
+        try check(output == "Draft 42, A+B=OK!", "direct English input preserves punctuation and case")
         pad.select(19)
         pad.select(0)
         pad.select(29)
@@ -465,7 +464,7 @@ func inputChecks() throws {
             pad.key("h")
             pad.key(" ")
             try check(output == "你好" && pad.layer?.backgroundColor == style.layer.cgColor,
-                      "free pinyin survives a theme change, English UI = \(english), theme = \(theme)")
+                      "pinyin survives a theme change, English UI = \(english), theme = \(theme)")
         }
         for width: CGFloat in [300, 470] {
             pad.frame.size.width = width

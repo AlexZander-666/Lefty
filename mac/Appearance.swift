@@ -19,21 +19,13 @@ struct DraftLook: Codable, Equatable {
     var valid: Bool {
         !(dark && ivory) && hex.count == 6 && hex.allSatisfy { $0.isHexDigit } && shape.interior() != nil
     }
-
-    var free: DraftLook {
-        var look = self
-        look.hex = "202020"
-        if !look.shape.isPreset { look.shape = .round }
-        return look
-    }
 }
 
 struct Appearance: Codable {
     private static let key = "Luobi.appearance.v1"
-    private enum CodingKeys: String, CodingKey { case current, proPreview, savedPro, useEnglish }
+    private enum CodingKeys: String, CodingKey { case current, useEnglish }
+    private enum LegacyKeys: String, CodingKey { case proPreview, savedPro }
     var current = DraftLook()
-    private(set) var proPreview = true
-    private var savedPro: DraftLook?
     private var useEnglish: Bool?
     private var fallback = false
     private var safe = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -74,27 +66,27 @@ struct Appearance: Codable {
         return luma > 0.179 ? .black : .white
     }
 
-    mutating func switchPlan(pro: Bool) {
-        guard pro != proPreview else { return }
-        if pro {
-            if let savedPro {
-                current.hex = savedPro.hex
-                current.shape = savedPro.shape
-            }
-            savedPro = nil
-        } else {
-            savedPro = current
-            current = current.free
+    private init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        current = try values.decode(DraftLook.self, forKey: .current)
+        useEnglish = try values.decodeIfPresent(Bool.self, forKey: .useEnglish)
+        // v1.1 hid custom designs when the user left the preview. Their
+        // current theme and language may have changed in the meantime.
+        let old = try decoder.container(keyedBy: LegacyKeys.self)
+        if try old.decodeIfPresent(Bool.self, forKey: .proPreview) == false,
+           let saved = try old.decodeIfPresent(DraftLook.self, forKey: .savedPro), saved.valid {
+            current.hex = saved.hex
+            current.shape = saved.shape
         }
-        proPreview = pro
     }
 
     static func load() -> Appearance { restore(UserDefaults.standard.data(forKey: key)) }
 
     static func restore(_ data: Data?) -> Appearance {
         guard let data, data.count <= 131072,
-              let style = try? JSONDecoder().decode(Appearance.self, from: data), style.current.valid,
-              style.savedPro?.valid != false, style.proPreview || style.current == style.current.free else {
+              let style = try? JSONDecoder().decode(Appearance.self, from: data), style.current.valid else {
             return .standard
         }
         return style

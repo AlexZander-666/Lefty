@@ -28,13 +28,15 @@ func appearanceChecks() throws {
               !path.contains(CGPoint(x: box.midX, y: box.maxY - 8)), "concave shape leaves safe writing area")
     try check(path.contains(CGPoint(x: inside.midX, y: inside.maxY - 1)), "content remains in shape")
     let custom = style.current
-    style.switchPlan(pro: false)
-    try check(!style.proPreview && style.current.shape == .round && style.dark && style.current.hex == "202020",
-              "free plan hides custom controls")
-    let saved = try JSONEncoder().encode(style)
-    var restored = Appearance.restore(saved)
-    restored.switchPlan(pro: true)
-    try check(restored.current == custom, "Pro restores previous custom settings")
+    struct Legacy: Encodable {
+        let current: DraftLook
+        let proPreview: Bool
+        var savedPro: DraftLook?
+        var useEnglish: Bool?
+    }
+    let saved = try JSONEncoder().encode(Legacy(current: custom, proPreview: true))
+    let restored = Appearance.restore(saved)
+    try check(restored.current == custom, "old preview profile retains custom settings")
     try check(!restored.english && !restored.ivory && restored.l("外观", "Appearance") == "外观",
               "older preferences default to Chinese without changing theme")
     let darkPaper = style.paper
@@ -42,26 +44,32 @@ func appearanceChecks() throws {
     style.ivory = true
     try check(!style.dark && style.ivory && style.paper != darkPaper && style.paper != Appearance.standard.paper &&
               style.layer != Appearance.standard.layer && style.ink != Appearance.standard.ink,
-              "free Ivory palette covers text, paper and controls")
-    let localized = try JSONEncoder().encode(style)
-    var free = Appearance.restore(localized)
-    try check(free.ivory && free.english && !free.proPreview &&
-              free.l("外观", "Appearance") == "Appearance" && OutlineError.cramped.message(free).contains("space"),
-              "free language and theme persist with localized feedback")
-    free.switchPlan(pro: true)
-    try check(free.ivory && free.english && free.current.hex == custom.hex && free.current.shape == custom.shape,
-              "changing plan retains language and theme while restoring custom accent and silhouette")
-    free.dark = true
-    try check(!free.ivory && free.dark && free.paper == darkPaper, "Dark replaces Ivory")
-    free.dark = false
-    try check(free.paper == Appearance.standard.paper && !free.ivory, "Light restores default paper")
+              "Ivory palette covers text, paper and controls")
+    style.current.hex = "202020"
+    style.current.shape = .oval
+    var old = Legacy(current: style.current, proPreview: false, useEnglish: true)
+    let plain = Appearance.restore(try JSONEncoder().encode(old))
+    try check(plain.english && plain.current == style.current, "legacy profile without hidden settings keeps selected shape")
+    old.savedPro = custom
+    var migrated = Appearance.restore(try JSONEncoder().encode(old))
+    try check(migrated.ivory && migrated.english && migrated.current.hex == custom.hex && migrated.current.shape == custom.shape,
+              "legacy profile restores hidden accent and silhouette while keeping current theme and language")
+    let localized = try JSONEncoder().encode(migrated)
+    let json = String(decoding: localized, as: UTF8.self)
+    try check(!json.contains("proPreview") && !json.contains("savedPro") &&
+              Appearance.restore(localized).current == migrated.current && Appearance.restore(localized).english &&
+              OutlineError.cramped.message(migrated).contains("space"), "new settings round-trip without plan fields")
+    migrated.dark = true
+    try check(!migrated.ivory && migrated.dark && migrated.paper == darkPaper, "Dark replaces Ivory")
+    migrated.dark = false
+    try check(migrated.paper == Appearance.standard.paper && !migrated.ivory, "Light restores default paper")
     try check(Appearance.restore(Data([0, 0])).current == Appearance.standard.current, "corrupt preferences recover")
     for shape in [DraftShape.oval, DraftShape.bubble] {
         style.current.shape = shape
         let frame = CGRect(origin: .zero, size: style.size(for: standard, maxSize: screen))
         let area = style.content(in: frame)
         try check(frame.width > standard.width && area.width >= 352 && area.height >= 204,
-                  "free built-in shape fits")
+                  "built-in shape fits")
     }
     let drawing = CGRect(x: 20, y: 20, width: 280, height: 140)
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")

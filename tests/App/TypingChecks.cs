@@ -15,11 +15,10 @@ internal static partial class Checks
     private static async Task TypingChecks(Desk panel)
     {
         const string sample = "草稿🌙abc";
-        Expect(SimulatedTyping.Rejection(sample, false)?.Contains("Pro") == true, "free tier refuses simulated keys");
-        Expect(SimulatedTyping.Rejection(sample, true) == null &&
-            SimulatedTyping.Rejection("a\tb", true) != null && SimulatedTyping.Rejection("a\nb", true) != null &&
-            SimulatedTyping.Rejection(new string('a', 4097), true) != null &&
-            SimulatedTyping.Rejection("\ud800", true) != null, "simulation rejects shortcut and control input");
+        Expect(SimulatedTyping.Rejection(sample) == null, "single-line simulated typing available by default");
+        Expect(SimulatedTyping.Rejection("a\tb") != null && SimulatedTyping.Rejection("a\nb") != null &&
+            SimulatedTyping.Rejection(new string('a', 4097)) != null && SimulatedTyping.Rejection("") != null &&
+            SimulatedTyping.Rejection("\ud800") != null, "simulation rejects bad lengths, invalid text and controls");
         using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--test-receiver")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardInput = true,
@@ -32,8 +31,8 @@ internal static partial class Checks
             nint window = (nint)handle;
             Native.GetWindowThreadProcessId(window, out uint pid);
             Expect(pid == child.Id, "simulation confined to dedicated process");
-            async Task<string> Run(bool pro = true, CancellationToken token = default)
-                => await Task.Run(() => SimulatedTyping.Run(sample, pro, window, token));
+            async Task<string> Run(CancellationToken token = default)
+                => await Task.Run(() => SimulatedTyping.Run(sample, window, token));
             async Task SelectField(string kind)
             {
                 AllowSetForegroundWindow(child.Id);
@@ -42,9 +41,8 @@ internal static partial class Checks
             }
 
             await SelectField("edit");
-            Expect((await Run(false)).Contains("Pro"), "free run blocked before injection");
-            Expect((await Run(true, new CancellationToken(true))).Contains("停止"), "cancel before first key");
-            Expect((await Run()).Contains("结束"), "Pro sends Unicode text events");
+            Expect((await Run(new CancellationToken(true))).Contains("停止"), "cancel before first key");
+            Expect((await Run()).Contains("结束"), "simulated typing sends Unicode text events");
             await Task.Delay(100);
             await SelectField("readonly");
             Expect((await Run()).Contains("无法核实"), "read-only simulation rejected");

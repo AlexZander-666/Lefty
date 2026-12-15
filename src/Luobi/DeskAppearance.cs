@@ -12,7 +12,6 @@ public partial class Desk
     private AppearanceProfile profile = AppearanceProfile.Default;
     private Appearance appearance = Appearance.Default;
     private Studio? studio;
-    internal Func<int>? HistoryCount { get; set; }
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
     private void ClearStatus()
@@ -103,20 +102,10 @@ public partial class Desk
         StopFollowing();
         EndPick();
         CloseDrawer();
-        studio = new Studio(appearance, profile.ProPreview, profile.SavedPro) { Owner = this };
+        studio = new Studio(appearance) { Owner = this };
         try
         {
-            if (studio.ShowDialog() == true)
-            {
-                int removed = (HistoryCount?.Invoke() ?? 0) - 5;
-                if (!studio.ProPreview && removed > 0 &&
-                    !Confirmation.Ask(this, studio.Result, studio.Result.English
-                        ? $"Keep the latest 5 notes and permanently discard {removed} older notes?"
-                        : $"免费版只保留最近 5 条，将永久清除更早的 {removed} 条记录。继续吗？",
-                        studio.Result.English ? "Switch to Free" : "切换至免费版"))
-                    return;
-                SaveAppearance(new(studio.Result, studio.ProPreview, studio.SavedPro));
-            }
+            if (studio.ShowDialog() == true) SaveAppearance(profile with { Current = studio.Result });
         }
         finally
         {

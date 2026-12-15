@@ -21,9 +21,9 @@ internal static partial class Checks
         })
         {
             string text = style.English
-                ? "Keep the latest 5 notes and permanently discard 45 older notes?"
+                ? "Quit and clear all drafts and recent entries?"
                 : "退出将清除草稿和全部快写记录，确定退出吗？";
-            string action = style.English ? "Switch to Free" : "退出并清除";
+            string action = style.English ? "Quit and clear" : "退出并清除";
             var prompt = new Confirmation.Dialog(null, style, text, action);
             string name = style.Dark ? "confirm-dark-en" : style.Ivory ? "confirm-ivory-en" : "confirm";
             try

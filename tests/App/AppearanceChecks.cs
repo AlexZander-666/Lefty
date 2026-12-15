@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -30,13 +31,24 @@ internal static partial class Checks
                 loaded.Outline.SequenceEqual(Ticket), "restart restores vertices and colors");
             Expect(!AppearanceStore.Save(file, new(style with { Accent = "#AABBZZ" })) &&
                 AppearanceStore.Load(file).Current.Dark, "invalid edit leaves saved profile intact");
-            Expect(!AppearanceStore.Save(file, new(style, false)), "free profile rejects custom shape and accent");
-            Expect(AppearanceStore.Save(file, new(Appearance.Default, false, style)) &&
-                AppearanceStore.Load(file) is { ProPreview: false, SavedPro.Dark: true }, "saved Pro design survives free mode");
             var shortcuts = KeyMap.Default with { Recent = new(System.Windows.Input.Key.R, System.Windows.Input.ModifierKeys.Alt) };
-            Expect(AppearanceStore.Save(file, new(Appearance.Default with { Ivory = true, English = true }, false, style, shortcuts)) &&
-                AppearanceStore.Load(file) is { Current.Ivory: true, Current.English: true } restored && restored.Shortcuts == shortcuts,
-                "language, ivory, shortcuts and previous Pro design survive restart");
+            var current = Appearance.Default with { Ivory = true, English = true };
+            void Legacy(Appearance selected, bool preview, Appearance? saved) =>
+                File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(new
+                    { Current = selected, ProPreview = preview, SavedPro = saved, Shortcuts = shortcuts }));
+            Legacy(current, false, style);
+            var restored = AppearanceStore.Load(file);
+            Expect(restored.Current is { Ivory: true, Dark: false, English: true } && restored.Shortcuts == shortcuts &&
+                restored.Current.Accent == style.Accent && restored.Current.Outline.SequenceEqual(Ticket) &&
+                restored.Current.Aspect == style.Aspect, "legacy hidden design respects the active theme, language and shortcuts");
+            Expect(AppearanceStore.Save(file, restored) && !File.ReadAllText(file).Contains("Pro") &&
+                AppearanceStore.Load(file).Current.Outline.SequenceEqual(Ticket), "resaving removes legacy plan data");
+            Legacy(current, false, null);
+            Expect(AppearanceStore.Load(file).Current is { Ivory: true, English: true, Outline.Length: 0 },
+                "legacy basic preferences without a parked design stay intact");
+            Legacy(style, true, null);
+            Expect(AppearanceStore.Load(file).Current is { Dark: true } active && active.Outline.SequenceEqual(Ticket) &&
+                active.Accent == style.Accent, "legacy active custom design stays intact");
             File.WriteAllText(file, "{");
             Expect(AppearanceStore.Load(file) == AppearanceProfile.Default, "damaged preferences recover");
             File.WriteAllText(file, new string(' ', 100_000));
@@ -110,6 +122,17 @@ internal static partial class Checks
         Expect(((Button)panel.Characters.Children[0]).Content is ",", "English punctuation palette");
         panel.TypeMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await CheckEnglish("pinyin-en");
+        var map = panel.Shortcuts;
+        panel.Shortcuts = KeyMap.Default with
+        {
+            Entry = new(System.Windows.Input.Key.K, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt)
+        };
+        panel.ShowHelp();
+        var notes = panel.Results.Children.OfType<TextBlock>().Select(item => item.Text).ToArray();
+        Expect(notes[0].Contains("Ctrl+Alt+K") && notes[0].Contains("50") &&
+            notes.Any(text => text.Contains("Simulate typing") && text.Contains("Ctrl+Alt+S")) &&
+            notes.All(text => !text.Contains("Pro")), "help uses each configured shortcut once and has no tier labels");
+        panel.Shortcuts = map;
         panel.ShowHelp();
         await CheckEnglish("help-en");
         panel.ShowTools();

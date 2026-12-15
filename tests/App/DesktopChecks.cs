@@ -50,6 +50,7 @@ internal static partial class Checks
             Console.WriteLine("Layout path: " + snapshots);
         }
         Basics();
+        await TourChecks();
         SketchChecks();
         SilhouetteChecks();
         await StudioChecks();

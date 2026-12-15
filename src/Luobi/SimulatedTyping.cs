@@ -12,9 +12,8 @@ namespace Luobi;
 
 internal static class SimulatedTyping
 {
-    internal static string? Rejection(string text, bool pro)
+    internal static string? Rejection(string text)
     {
-        if (!pro) return "模拟键盘输入仅限 Pro。可在「外观与形状」开启 Pro 预览。";
         if (text.Length is 0 or > 4096) return "请先写下 1 至 4096 个字符。";
         if (text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
             return "仅模拟单行文字，请先移除换行、制表符和控制字符。";
@@ -41,9 +40,9 @@ internal static class SimulatedTyping
     }
 
     // Run UI Automation on an MTA worker. Only the confirmed field may receive text.
-    internal static async Task<string> Run(string text, bool pro, nint window, CancellationToken token)
+    internal static async Task<string> Run(string text, nint window, CancellationToken token)
     {
-        if (Rejection(text, pro) is { } why) return why;
+        if (Rejection(text) is { } why) return why;
         const string interrupted = "模拟输入已停止，请核对目标内容。";
         try
         {
@@ -76,7 +75,7 @@ public partial class Desk
         StopFollowing();
         EndPick();
         CloseDrawer();
-        if (SimulatedTyping.Rejection(Editor.Text, profile.ProPreview) is { } error)
+        if (SimulatedTyping.Rejection(Editor.Text) is { } error)
         {
             Inform(error, true);
             return;
@@ -108,10 +107,9 @@ public partial class Desk
         Native.UnregisterHotKey(hwnd, 'K');
         var window = Native.GetForegroundWindow();
         string text = Editor.Text;
-        bool pro = profile.ProPreview;
         TypingGuide.Text = HintKeys(this.T("正在逐字输入，按 Ctrl+Alt+L 停止。"));
         var token = request.Token;
-        var result = await Task.Run(() => SimulatedTyping.Run(text, pro, window, token));
+        var result = await Task.Run(() => SimulatedTyping.Run(text, window, token));
         if (typing != request) return;
         CancelTyping();
         Inform(result);

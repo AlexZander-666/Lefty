@@ -94,32 +94,18 @@ internal static partial class Checks
             finally { File.Delete(file); }
             studio.Hex.Text = "#aabbcc";
             studio.FinishStroke([new(0,0), new(160,0), new(170,90), new(0,80)]);
-            var pro = studio.Result;
-            Click(studio.Free);
-            Expect(!studio.ProPreview && studio.SavedPro == pro && studio.Result.Accent == "#202020" &&
-                studio.Result.Outline.Length == 0, "free mode parks advanced settings");
-            await Render("editor-free", normalWidth, normalHeight);
-            var free = studio.Result;
-            studio.FinishStroke([new(8,8), new(208,8), new(208,108), new(8,108)]);
-            await studio.ImportAsync(file);
-            Click(studio.Undo);
-            Expect(studio.Result == free && studio.Message.Text.Length == 0 && !studio.AllowDrop &&
-                !studio.Hex.IsEnabled && !studio.Import.IsEnabled && !studio.Undo.IsEnabled,
-                "free blocks advanced tools, drops and history");
-            Click(studio.Oval);
+            var custom = studio.Result;
+            Click(studio.English);
             Click(studio.DarkMode);
-            Expect(studio.Result.Dark && studio.Result.Outline.Length != 0 && Studio.IsPreset(studio.Result.Outline),
-                "free retains built-in shapes and themes");
-            Click(studio.Pro);
-            Expect(studio.ProPreview && studio.SavedPro == null && studio.Result == pro && studio.Hex.IsEnabled,
-                "Pro preview restores parked shape and accent");
-            var restored = new Studio(free, false, pro);
-            try
-            {
-                Click(restored.Pro);
-                Expect(restored.Result == pro && restored.SavedPro == null, "restore Pro choices from previous session");
-            }
-            finally { restored.Close(); }
+            Expect(studio.Result == (custom with { English = true, Dark = true }) && studio.AllowDrop &&
+                studio.Board.IsHitTestVisible && studio.Hex.IsEnabled && studio.Import.IsEnabled && studio.Undo.IsEnabled &&
+                studio.FindName("Free") == null && studio.FindName("Pro") == null,
+                "shape, accent and all editing tools remain available across language and theme changes");
+            Click(studio.Oval);
+            Expect(studio.Result.Aspect == 1.95 && studio.Result.Accent == "#AABBCC", "preset preserves custom accent");
+            Click(studio.Undo);
+            Expect(studio.Result.Outline == custom.Outline && studio.Result.Aspect == custom.Aspect,
+                "undo preset restores the hand-drawn design");
             Expect(initial.Outline.Length == 0 && !initial.Dark && initial.Accent == "#202020",
                 "preview never mutates initial settings");
         }

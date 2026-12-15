@@ -23,30 +23,12 @@ internal partial class Studio : Window
             .Prepend(new Point(32, 0)));
 
     internal Appearance Result { get; private set; }
-    internal bool ProPreview { get; private set; }
-    internal Appearance? SavedPro { get; private set; }
     private readonly List<Appearance> history = new();
     private bool updating, importing, closed;
 
-    internal static bool IsPreset(Point[] points) =>
-        points.Length == 0 || points.SequenceEqual(EllipsePoints) || points.SequenceEqual(BubblePoints);
-
-    internal static Appearance ForFree(Appearance value)
+    internal Studio(Appearance initial)
     {
-        if (!IsPreset(value.Outline)) return value with { Accent = Appearance.Default.Accent, Outline = Array.Empty<Point>(), Aspect = Appearance.Default.Aspect };
-        return value with
-        {
-            Accent = Appearance.Default.Accent,
-            Aspect = value.Outline.Length == 0 ? Appearance.Default.Aspect :
-                value.Outline.SequenceEqual(EllipsePoints) ? 1.95 : 460d / 242
-        };
-    }
-
-    internal Studio(Appearance initial, bool proPreview = true, Appearance? savedPro = null)
-    {
-        ProPreview = proPreview;
-        SavedPro = proPreview ? null : savedPro;
-        Result = proPreview ? initial : ForFree(initial);
+        Result = initial;
         InitializeComponent();
         Closed += (_, _) => closed = true;
         foreach (var (name, value) in new[] { ("自动黑白", "#202020"), ("雾蓝", "#526A89"),
@@ -72,7 +54,6 @@ internal partial class Studio : Window
 
     private void Change(Appearance value)
     {
-        if (!ProPreview) value = ForFree(value);
         if (value != Result)
         {
             if (history.Count == 32) history.RemoveAt(0);
@@ -102,13 +83,7 @@ internal partial class Studio : Window
         Chinese.Background = Result.English ? Brushes.Transparent : (Brush)Resources["Paper"];
         English.Background = Result.English ? (Brush)Resources["Paper"] : Brushes.Transparent;
         IvoryMode.Background = Result.Ivory ? (Brush)Resources["Paper"] : Brushes.Transparent;
-        Free.Background = ProPreview ? Brushes.Transparent : (Brush)Resources["Paper"];
-        Pro.Background = ProPreview ? (Brush)Resources["Paper"] : Brushes.Transparent;
-        AllowDrop = Board.IsHitTestVisible = Accents.IsEnabled = Import.IsEnabled = ProPreview;
-        Accents.Visibility = ProPreview ? Visibility.Visible : Visibility.Collapsed;
-        Guide.Text = this.T(ProPreview
-            ? "在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。"
-            : "免费版可选三种外形和深浅色。切换到 Pro 预览可手绘、导入素描和自定义颜色。");
+        Guide.Text = this.T("在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。");
         LightMode.Background = Result.Dark || Result.Ivory ? Brushes.Transparent : (Brush)Resources["Paper"];
         DarkMode.Background = Result.Dark ? (Brush)Resources["Paper"] : Brushes.Transparent;
         Round.Background = Result.Outline.Length == 0 ? (Brush)Resources["Wash"] : Brushes.Transparent;
@@ -178,24 +153,6 @@ internal partial class Studio : Window
         }
     }
 
-    private void PlanClick(object sender, RoutedEventArgs e)
-    {
-        if (ProPreview == (sender == Pro)) return;
-        ProPreview = sender == Pro;
-        if (ProPreview)
-        {
-            if (SavedPro is { } saved) Result = saved with { English = Result.English };
-            SavedPro = null;
-        }
-        else
-        {
-            SavedPro = Result;
-            Result = ForFree(Result);
-        }
-        history.Clear();
-        Refresh();
-    }
-
     private void ModeClick(object sender, RoutedEventArgs e) => Change(Result with { Dark = sender == DarkMode, Ivory = sender == IvoryMode });
     private void LanguageClick(object sender, RoutedEventArgs e) => Change(Result with { English = sender == English });
     private void ResetClick(object sender, RoutedEventArgs e) => Change(Appearance.Default with { English = Result.English });
@@ -209,7 +166,7 @@ internal partial class Studio : Window
 
     private void HexChanged(object sender, TextChangedEventArgs e)
     {
-        if (updating || !ProPreview) return;
+        if (updating) return;
         var code = Hex.Text.Trim();
         if (code.StartsWith('#')) code = code[1..];
         if (code.Length != 6 || !int.TryParse(code, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out _))
@@ -224,13 +181,13 @@ internal partial class Studio : Window
     private void ShapeClick(object sender, RoutedEventArgs e)
     {
         var outline = sender == Oval ? EllipsePoints : sender == Bubble ? BubblePoints : Appearance.Default.Outline;
-        var shape = ForFree(Result with { Outline = outline });
-        Change(shape with { Accent = Result.Accent });
+        double aspect = sender == Oval ? 1.95 : sender == Bubble ? 460d / 242 : Appearance.Default.Aspect;
+        Change(Result with { Outline = outline, Aspect = aspect });
     }
 
     private void StartStroke(object sender, MouseButtonEventArgs e)
     {
-        if (!ProPreview || !Board.CaptureMouse()) return;
+        if (!Board.CaptureMouse()) return;
         Focus();
         Model.Visibility = Visibility.Hidden;
         Line.Points = new PointCollection { e.GetPosition(Board) };
@@ -263,7 +220,6 @@ internal partial class Studio : Window
 
     internal void FinishStroke(Point[] points)
     {
-        if (!ProPreview) return;
         var bounds = Rect.Empty;
         foreach (var p in points) bounds.Union(p);
         if (bounds.Width < 12 || bounds.Height < 12)
@@ -285,7 +241,6 @@ internal partial class Studio : Window
 
     private async void ImportClick(object sender, RoutedEventArgs e)
     {
-        if (!ProPreview) return;
         var dialog = new OpenFileDialog
         {
             Title = this.T("选择一张素描"), Filter = this.T("素描图片") + "|*.png;*.jpg;*.jpeg;*.bmp",
@@ -296,24 +251,24 @@ internal partial class Studio : Window
 
     private void CheckDrop(object sender, DragEventArgs e)
     {
-        e.Effects = ProPreview && !importing && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = !importing && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private async void ImportDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (!ProPreview || importing) return;
+        if (importing) return;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } files) await ImportAsync(files[0]);
         else Message.Text = this.T("请一次拖入一张 PNG、JPG 或 BMP 图片。");
     }
 
     internal async Task ImportAsync(string path)
     {
-        if (!ProPreview || importing) return;
+        if (importing) return;
         importing = true;
         bool canApply = Apply.IsEnabled;
-        Controls.IsEnabled = Free.IsEnabled = Pro.IsEnabled = Apply.IsEnabled = Reset.IsEnabled = false;
+        Controls.IsEnabled = Apply.IsEnabled = Reset.IsEnabled = false;
         Message.Text = this.T("正在本机提取外形…");
         try
         {
@@ -332,7 +287,7 @@ internal partial class Studio : Window
         finally
         {
             importing = false;
-            Controls.IsEnabled = Free.IsEnabled = Pro.IsEnabled = Reset.IsEnabled = true;
+            Controls.IsEnabled = Reset.IsEnabled = true;
         }
     }
 

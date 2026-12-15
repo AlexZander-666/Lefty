@@ -58,14 +58,11 @@ private final class StudioSegments: NSSegmentedControl {
 
 @MainActor
 final class AppearanceStudio: NSWindowController {
-    var recentCount: () -> Int = { 0 }
-    var confirmRemoval: ((Int) -> Bool)?
     private var style: Appearance
     private let apply: (Appearance) -> Void
     private var history: [DraftLook] = []
     private let canvas = ShapeBoard(frame: NSRect(x: 22, y: 206, width: 510, height: 218))
     private let language = StudioSegments(frame: .zero)
-    private let plan = StudioSegments(frame: .zero)
     private let presets = StudioSegments(frame: .zero)
     private let theme = StudioSegments(frame: .zero)
     private let color = NSColorWell()
@@ -98,16 +95,15 @@ final class AppearanceStudio: NSWindowController {
             root.addSubview(control)
         }
         heading.font = .systemFont(ofSize: 21, weight: .semibold)
-        for group in [language, plan, theme, presets] {
-            group.segmentCount = group === language || group === plan ? 2 : 3
+        for group in [language, theme, presets] {
+            group.segmentCount = group === language ? 2 : 3
             group.trackingMode = .selectOne
             group.segmentDistribution = .fillEqually
         }
         submit.primary = true
         for button in [defaults, cancel, undoButton, sketch, submit] { button.isBordered = false }
         place(heading, 22, 438, 152)
-        place(language, 180, 438, 150, #selector(changeLanguage))
-        place(plan, 346, 438, 188, #selector(changePlan))
+        place(language, 344, 438, 188, #selector(changeLanguage))
         root.addSubview(canvas)
         canvas.registerForDraggedTypes([.fileURL])
         canvas.onStroke = { [weak self] points in self?.accept(points) }
@@ -144,17 +140,12 @@ final class AppearanceStudio: NSWindowController {
             control.setAccessibilityLabel(name)
         }
         labels(language, [l("中文", "Chinese"), "English"], l("界面语言", "Interface language"))
-        labels(plan, [l("免费版", "Free"), l("Pro 预览", "Pro Preview")], l("版本", "Plan"))
         labels(presets, [l("圆角", "Rounded"), l("椭圆", "Oval"), l("对话框", "Bubble")], l("外形", "Shape"))
         labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))
-        plan.toolTip = l("本机预览，无需付费", "Local preview. No payment required.")
         undoButton.title = l("撤销", "Undo")
         sketch.title = l("导入素描…", "Import Sketch…")
-        guide.stringValue = style.proPreview
-            ? l("在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。",
-                "Draw one continuous outline above or drop in a sketch. Release to close the shape.")
-            : l("免费版可选三种外形和主题。应用后只保留最新 5 条记录，第 6 条起的旧记录将永久删除。",
-                "Free includes three shapes and themes. Applying Free keeps the newest five notes and permanently deletes older ones.")
+        guide.stringValue = l("在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。",
+                              "Draw one continuous outline above or drop in a sketch. Release to close the shape.")
         accentLabel.stringValue = l("强调色", "Accent")
         code.toolTip = l("输入六位颜色值，留空跟随主题。", "Enter six hex digits. Leave blank to follow the theme.")
         code.setAccessibilityLabel(l("强调色 HEX", "Accent hex code"))
@@ -166,29 +157,26 @@ final class AppearanceStudio: NSWindowController {
     }
 
     private func refresh() {
-        let pro = style.proPreview
         localize()
         window?.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         window?.backgroundColor = style.paper
         window?.contentView?.needsDisplay = true
-        for group in [language, plan, theme, presets] { group.style = style }
+        for group in [language, theme, presets] { group.style = style }
         for button in [defaults, cancel, undoButton, sketch, submit] { button.style = style }
         for label in [heading, accentLabel, code] { label.textColor = style.ink }
         for label in [message, guide] { label.textColor = style.secondary }
         code.backgroundColor = style.layer
         canvas.style = style
-        canvas.enabled = pro && !importing
+        canvas.enabled = !importing
         language.selectedSegment = style.english ? 1 : 0
         theme.selectedSegment = style.dark ? 1 : style.ivory ? 2 : 0
-        plan.selectedSegment = pro ? 1 : 0
         presets.selectedSegment = [DraftShape.round, .oval, .bubble].firstIndex(of: style.current.shape) ?? -1
         color.color = style.accent
         code.stringValue = "#" + style.accent.studioHex
-        code.isEnabled = pro && !importing
+        code.isEnabled = !importing
         color.isEnabled = code.isEnabled
         sketch.isEnabled = code.isEnabled
         undoButton.isEnabled = !history.isEmpty && !importing
-        plan.isEnabled = !importing
         language.isEnabled = !importing
         defaults.isEnabled = !importing
         presets.isEnabled = !importing
@@ -200,19 +188,10 @@ final class AppearanceStudio: NSWindowController {
         guard !importing else { return }
         let old = style.current
         edit(&style.current)
-        if !style.proPreview { style.current = style.current.free }
         if style.current != old {
             if history.count == 32 { history.removeFirst() }
             history.append(old)
         }
-        refresh()
-    }
-
-    @objc private func changePlan() {
-        guard !importing, style.proPreview != (plan.selectedSegment == 1) else { return }
-        color.deactivate()
-        style.switchPlan(pro: plan.selectedSegment == 1)
-        history.removeAll()
         refresh()
     }
 
@@ -233,12 +212,11 @@ final class AppearanceStudio: NSWindowController {
     }
 
     @objc private func pickColor() {
-        guard style.proPreview, let rgb = color.color.usingColorSpace(.sRGB) else { return }
+        guard let rgb = color.color.usingColorSpace(.sRGB) else { return }
         change { $0.hex = rgb.studioHex }
     }
 
     @objc private func editColor() {
-        guard style.proPreview else { return }
         let input = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if input.isEmpty { change { $0.hex = "202020" }; return }
         let hex = (input.hasPrefix("#") ? String(input.dropFirst()) : input).uppercased()
@@ -259,7 +237,7 @@ final class AppearanceStudio: NSWindowController {
     }
 
     private func accept(_ points: [CGPoint]) {
-        guard style.proPreview, !importing else { return }
+        guard !importing else { return }
         do {
             let shape = try DraftShape.drawn(points)
             change { $0.shape = shape }
@@ -267,7 +245,7 @@ final class AppearanceStudio: NSWindowController {
     }
 
     @objc private func chooseFile() {
-        guard style.proPreview, !importing, let window else { return }
+        guard !importing, let window else { return }
         let panel = NSOpenPanel()
         panel.title = style.l("选择素描", "Choose a Sketch")
         panel.prompt = style.l("导入", "Import")
@@ -279,7 +257,7 @@ final class AppearanceStudio: NSWindowController {
     }
 
     private func read(_ url: URL) {
-        guard style.proPreview, !importing else { return }
+        guard !importing else { return }
         color.deactivate()
         importing = true
         refresh()
@@ -298,24 +276,6 @@ final class AppearanceStudio: NSWindowController {
 
     @objc private func dismiss() { color.deactivate(); close() }
 
-    private func confirmDowngrade() -> Bool {
-        guard !style.proPreview else { return true }
-        let count = recentCount() - 5
-        guard count > 0 else { return true }
-        if let confirmRemoval = confirmRemoval { return confirmRemoval(count) }
-        let alert = NSAlert()
-        alert.window.appearance = window?.appearance
-        alert.alertStyle = .warning
-        let unit = count == 1 ? "note" : "notes"
-        alert.messageText = style.l("切换到免费版并删除 \(count) 条旧记录？",
-                                    "Switch to Free and delete \(count) older \(unit)?")
-        alert.informativeText = style.l("只保留最新 5 条。第 6 条起的记录将永久删除，切回 Pro 预览也无法恢复。取消可保留所有记录。",
-                                       "Only the newest five notes will remain. Returning to Pro Preview won’t restore deleted notes. Cancel to keep them all.")
-        alert.addButton(withTitle: style.l("取消", "Cancel"))
-        alert.addButton(withTitle: style.l("删除并切换", "Delete and Switch"))
-        return alert.runModal() == .alertSecondButtonReturn
-    }
-
     @objc func commit() {
         guard !importing else { return }
         window?.makeFirstResponder(nil)
@@ -326,7 +286,6 @@ final class AppearanceStudio: NSWindowController {
             message.stringValue = OutlineError.cramped.message(style)
             return
         }
-        guard confirmDowngrade() else { return }
         apply(style)
         dismiss()
     }

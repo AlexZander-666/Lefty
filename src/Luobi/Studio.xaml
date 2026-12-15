@@ -5,7 +5,7 @@
  Width="584" Height="610" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
  FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}"
  TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
- PreviewKeyDown="StudioKey" DragOver="CheckDrop" Drop="ImportDrop">
+ PreviewKeyDown="StudioKey" AllowDrop="True" DragOver="CheckDrop" Drop="ImportDrop">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -58,15 +58,9 @@
          Background="{DynamicResource Paper}" Padding="24,18,24,20">
   <Border.Effect><DropShadowEffect ShadowDepth="3" BlurRadius="14" Opacity=".2"/></Border.Effect>
   <DockPanel>
-   <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,16">
-    <Border DockPanel.Dock="Right" Background="{DynamicResource Wash}" CornerRadius="10" Padding="3">
-     <StackPanel Orientation="Horizontal">
-      <Button x:Name="Free" Content="{DynamicResource Text.Free}" Padding="14,4" Click="PlanClick"/>
-      <Button x:Name="Pro" Content="{DynamicResource Text.Preview}" Padding="14,4" Click="PlanClick" ToolTip="{DynamicResource Text.NoCharge}"/>
-     </StackPanel>
-    </Border>
+   <Border DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,16">
     <TextBlock Text="{DynamicResource Text.Appearance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
-   </DockPanel>
+   </Border>
    <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,14,0,0">
     <Button x:Name="Reset" Content="{DynamicResource Text.Defaults}" Padding="3,6" Click="ResetClick" Foreground="{DynamicResource Subtle}"/>
     <Button x:Name="Apply" DockPanel.Dock="Right" Content="{DynamicResource Text.Apply}" Background="{DynamicResource Ink}"
@@ -165,7 +159,7 @@
        </StackPanel>
       </Border>
      </WrapPanel>
-     <WrapPanel x:Name="Accents">
+     <WrapPanel>
        <TextBlock Text="{DynamicResource Text.Accent}" VerticalAlignment="Center" Margin="0,0,16,0"/>
        <StackPanel x:Name="ColorsRow" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0"/>
        <Border Background="{DynamicResource Wash}" CornerRadius="8" Padding="10,6">
