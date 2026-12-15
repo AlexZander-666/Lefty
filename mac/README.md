@@ -1,4 +1,8 @@
-# 纸波纹 · Zephyr · macOS 预览版
+# 左助 · Lefty · macOS v1.1
+
+[下载 Mac 通用包](https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-macos-universal.zip) · [返回使用指南](../README.md) · [v1.3 开发预览](https://alexzander-666.github.io/Lefty/#preview)
+
+v1.1 发布时使用旧名「纸波纹」（Zephyr）。此版本启动后进入快写，Control+S 只暂存，Control+2 选择记录后按回车复制。
 
 支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 ZBW.app。开发包使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
@@ -21,6 +25,8 @@
 - 按 Command+, 独立切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题、预设轮廓和版本。Pro 预览开放自定义强调色、手绘轮廓和导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。
 
 ## English
+
+The [v1.1 release](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1) predates the Lefty rename. Open ZBW.app. In this version, Control+S saves without changing the clipboard.
 
 Open Quick Note with Control+1 or click the menu bar icon. Control+S, Control+Return or Command+Return saves up to 32,767 UTF-16 units to memory and hides the editor. Esc hides unfinished text. Press Control+2 for recent notes, then scroll or use ↑ and ↓. Click a note or press Return to copy it. Paste it yourself.
 

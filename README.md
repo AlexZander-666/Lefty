@@ -1,16 +1,42 @@
-# 纸波纹 · Zephyr 1.1
+# 左助 · Lefty
 
-**按 `Ctrl+1` 写下想法，`Ctrl+S` 暂存，`Ctrl+2` 找回。** 想修改、取词或把文字写到别处，按 `Ctrl+3` 打开工作台。无需账号。
+[官网](https://alexzander-666.github.io/Lefty/) · [下载 v1.1](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1) · [开发版预览](https://alexzander-666.github.io/Lefty/#preview) · [关于 Alex](https://alexzander-666.github.io/Lefty/#alex)
+
+读论文时想记下一行推导，或想从截图里摘一句话？左助是 Windows 11 和 macOS 上的中英文快写工具。快写、屏幕取词和草稿编辑都可以在本机完成，无需注册。
+
+## 先试一条快写
+
+1. 按 **Ctrl+1** 写下想法，再按 **Ctrl+S** 暂存。此时剪贴板内容保持不变。
+2. 按 **Ctrl+2** 选中记录，回车复制，回到原来的窗口粘贴。
+3. 需要改写时，按 **Ctrl+3** 打开独立工作台。要从图片提取文字，按 **Ctrl+4** 框选并核对结果。
+
+**退出会清空草稿和最近记录。** 需要长期保留的内容，请先粘贴到文档里。
+
+## 下载版与开发版
+
+当前公开版 **v1.1** 发布于改名前，应用内仍显示「纸波纹」或 Zephyr，文件名沿用 ZBW。下文和当前 `main` 分支均对应 v1.1。
+
+| 操作 | v1.1 可下载 | v1.3 开发中 |
+| --- | --- | --- |
+| 启动 | 快写框 | 工作台，按 Ctrl+1 进入快写 |
+| Ctrl+S | 快写暂存 | 保存并复制，会覆盖剪贴板 |
+| 最近记录 | 免费 5 条，Pro 预览 50 条 | 50 条 |
+| 截图与语音 | 框选取词 | 新增截图标注、滚动拼接和离线听写 |
+| 个性化 | 主题、轮廓和快捷键 | 可排列常用工具，沿手绘轮廓调整按钮 |
+
+[查看 v1.3 操作预览](https://alexzander-666.github.io/Lefty/#preview)。开发版功能尚未随 v1.1 安装包提供。
 
 [English quick start](#english-quick-start) · [macOS 预览版](mac/README.md) · [验证记录](docs/verification.md)
 
 ## 选择安装包
 
+点下表中的文件名即可下载，无需登录 GitHub。解压前可用发布页的 [SHA-256 校验清单](https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-SHA256SUMS.txt) 核对文件。
+
 | 系统 | 压缩包 | 使用条件 |
 | --- | --- | --- |
-| Windows 11 x64 | `ZBW-v1.1-win-x64.zip` | 自带运行时，适合首次使用 |
-| Windows 11 x64 | `ZBW-v1.1-win-x64-lite.zip` | 轻量版，需安装微软 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
-| macOS 13+ | `ZBW-v1.1-macos-universal.zip` | Apple 芯片和 Intel Mac，操作与限制见 [Mac 指南](mac/README.md) |
+| Windows 11 x64 | [ZBW-v1.1-win-x64.zip](https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-win-x64.zip) | 自带运行时，适合首次使用 |
+| Windows 11 x64 | [ZBW-v1.1-win-x64-lite.zip](https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-win-x64-lite.zip) | 轻量版，需安装微软 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
+| macOS 13+ | [ZBW-v1.1-macos-universal.zip](https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-macos-universal.zip) | Apple 芯片和 Intel Mac，操作与限制见 [Mac 指南](mac/README.md) |
 
 两个 Windows 包功能相同，文件名均使用 `ZBW`。完整解压并保留同目录文件。**标准版双击 `ZBW.exe`，轻量版双击 `Start-ZBW.cmd`。** 启动脚本也可识别 `%USERPROFILE%\.dotnet` 下的 .NET 8 桌面运行时，只对本次启动生效。已在系统中安装对应运行时的用户也可直接打开轻量版的 `ZBW.exe`。
 
@@ -72,6 +98,8 @@
 输入和识别在本机完成。主动点击「搜索」会把选中文字或整份草稿交给默认浏览器，在必应搜索。复制会覆盖系统剪贴板，系统或其他应用可能保留剪贴板历史。右击托盘图标选「退出并清除记录」结束运行。
 
 ## English quick start
+
+Lefty is a bilingual writing assistant for Windows and macOS. [Download v1.1](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1) without signing in. It shipped as Zephyr, so the files still use ZBW. This guide covers v1.1. The [v1.3 preview](https://alexzander-666.github.io/Lefty/#preview) adds offline dictation, screenshot annotation and customizable tool layouts. In v1.3, saving also copies the note to the clipboard.
 
 Extract the entire ZIP on Windows 11 x64. Open **`ZBW.exe`** for the standard edition or **`Start-ZBW.cmd`** for Lite. The standard ZIP includes its runtime. Lite requires Microsoft's [.NET 8 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). Its launcher can also use a runtime under `%USERPROFILE%\.dotnet` without changing system settings. For macOS 13 or later, see the [Mac guide](mac/README.md).
 
