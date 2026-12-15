@@ -192,7 +192,7 @@ code { font: 16px/1.65 Consolas, "SFMono-Regular", "Liberation Mono", monospace;
 #version { min-height: 44px; color: var(--accent); }
 #fallback, noscript {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 54px);
   width: 100%;
   line-height: 40px;
   text-align: center;
