@@ -1,6 +1,22 @@
 import AppKit
 import Vision
 
+// Keep the state independent of language, including in-flight recognition.
+enum InkStatus {
+    case ready, drawing, reading, retry, candidates, unavailable
+
+    func text(in style: Appearance) -> String {
+        switch self {
+        case .ready: return style.l("写一个字或一行短词", "Write a character or short phrase.")
+        case .drawing: return style.l("停笔后自动识别", "Pause to recognize your writing.")
+        case .reading: return style.l("正在本机识别…", "Reading handwriting on this Mac…")
+        case .retry: return style.l("未识别，请写大些或重写", "Try writing larger or more clearly.")
+        case .candidates: return style.l("点选候选词插入草稿", "Choose a word to insert it.")
+        case .unavailable: return style.l("识别不可用，请改用拼音", "Recognition unavailable. Try Pinyin.")
+        }
+    }
+}
+
 // Normalized, bottom-left coordinates keep mouse strokes and Vision's input
 // aligned across resizing and Retina displays. No screen capture is needed.
 @MainActor
@@ -8,24 +24,34 @@ final class InkCanvas: NSView {
     private var strokes = [[CGPoint]]()
     private var generation = 0
     private let queue = DispatchQueue(label: "Luobi.Ink", qos: .userInitiated)
-    var results: (([String], String) -> Void)?
+    var results: (([String], InkStatus) -> Void)?
     var empty: Bool { strokes.isEmpty }
+    private var paper = NSColor.textBackgroundColor
+    private var ink = NSColor.labelColor
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10
         layer?.masksToBounds = true
-        setAccessibilityLabel("手写区")
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func configure(style: Appearance) {
+        paper = style.paper
+        ink = style.ink
+        layer?.borderColor = style.edge.cgColor
+        layer?.borderWidth = 1
+        setAccessibilityLabel(style.l("手写区", "Handwriting area"))
+        needsDisplay = true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(NSColor.textBackgroundColor.cgColor)
+        context.setFillColor(paper.cgColor)
         context.fill(bounds)
-        context.setStrokeColor(NSColor.labelColor.cgColor)
+        context.setStrokeColor(ink.cgColor)
         InkRecognition.draw(strokes, in: context, size: bounds.size)
     }
 
@@ -40,7 +66,7 @@ final class InkCanvas: NSView {
         generation += 1
         strokes.append([position(event)])
         needsDisplay = true
-        results?([], "停笔后自动识别")
+        results?([], .drawing)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -58,7 +84,7 @@ final class InkCanvas: NSView {
         guard !empty else { return }
         strokes.removeLast()
         needsDisplay = true
-        results?([], empty ? "写一个字或一行短词" : "停笔后自动识别")
+        results?([], empty ? .ready : .drawing)
         schedule()
     }
 
@@ -66,7 +92,7 @@ final class InkCanvas: NSView {
         generation += 1
         strokes.removeAll()
         needsDisplay = true
-        results?([], "写一个字或一行短词")
+        results?([], .ready)
     }
 
     private func schedule() {
@@ -82,15 +108,15 @@ final class InkCanvas: NSView {
         guard !empty, let image = InkRecognition.image(strokes, size: bounds.size) else { return }
         generation += 1
         let token = generation
-        results?([], "正在本机识别…")
+        results?([], .reading)
         queue.async { [weak self] in
             let words = try? InkRecognition.read(image)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, token == self.generation else { return }
                 if let words = words {
-                    self.results?(words, words.isEmpty ? "未识别，请写大些或重写" : "点选候选词插入草稿")
+                    self.results?(words, words.isEmpty ? .retry : .candidates)
                 } else {
-                    self.results?([], "识别不可用，请改用拼音")
+                    self.results?([], .unavailable)
                 }
             }
         }

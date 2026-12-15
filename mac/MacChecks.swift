@@ -53,16 +53,39 @@ func macChecks(arguments: [String]) throws {
     try check(desk.editor.string.hasPrefix("北京大学"), "insert selected OCR result")
     let saved = desk.editor.string
     desk.present(.input)
-    for (index, name) in ["pinyin", "handwriting", "symbols"].enumerated() {
+    for (index, name) in ["pinyin", "english", "handwriting", "symbols"].enumerated() {
         desk.input.showMode(index)
         if index == 0 { desk.input.key("n") }
         try check(desk.input.frame.width >= 300 && desk.input.frame.height == 250, "input layout \(name)")
         try snapshot(name)
     }
     desk.present(.draft)
-    desk.style.dark = true
-    desk.style.current.shape = .bubble
-    desk.layoutDesk()
+    let selected = NSRange(location: 0, length: 4)
+    desk.editor.setSelectedRange(selected)
+    var english = Appearance.standard
+    english.english = true
+    english.ivory = true
+    desk.applyAppearance(english)
+    try check(desk.panel.title == "Luobi" && desk.editor.string == saved && desk.editor.selectedRange() == selected &&
+              desk.style.paper != Appearance.standard.paper && !desk.style.dark, "English and ivory preserve the selected draft")
+    try snapshot("ivory")
+    desk.present(.correction)
+    try check(desk.tools.query.placeholderString == "Find" && desk.tools.query.stringValue == "北京大学",
+              "translated prompts preserve selection contents")
+    try snapshot("edit-en")
+    desk.present(.words, lines: ["北京大学", "Shanghai"])
+    try check(desk.tools.suggestions.first?.label == "Insert all text", "localized OCR action")
+    desk.present(.input)
+    desk.input.showMode(0)
+    desk.input.key("n")
+    try snapshot("pinyin-en")
+    desk.present(.draft)
+    var dark = Appearance.standard
+    dark.dark = true
+    dark.current.shape = .bubble
+    desk.applyAppearance(dark)
+    try check(desk.panel.title == "落笔" && desk.style.dark && !desk.style.ivory &&
+              desk.style.paper != english.paper && desk.editor.string == saved, "switch back to Chinese and dark")
     try snapshot("bubble")
     for pro in [false, true] {
         desk.style.switchPlan(pro: pro)
@@ -72,6 +95,9 @@ func macChecks(arguments: [String]) throws {
     let studio = AppearanceStudio(style: desk.style) { _ in }
     try snapshot("studio", view: studio.window?.contentView)
     studio.close()
+    let bilingual = AppearanceStudio(style: english) { _ in }
+    try snapshot("studio-en", view: bilingual.window?.contentView)
+    bilingual.close()
     desk.editor.undoManager?.removeAllActions()
     desk.clearDraft()
     try check(desk.editor.string.isEmpty, "clear draft")

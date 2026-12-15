@@ -13,57 +13,93 @@ final class SimulatedTyping: NSObject {
     private var operation: Task<Void, Never>?
     private var draft = ""
     private var notify: ((String) -> Void)?
-    private let startButton = NSButton(title: "确认输入", target: nil, action: nil)
-    private let hint = NSTextField(labelWithString: "")
+    private var style = Appearance.standard
+    private let startButton = NSButton(title: "", target: nil, action: nil)
+    private let hint = NSTextField(wrappingLabelWithString: "")
 
-    static func rejection(_ text: String, pro: Bool) -> String? {
-        if !pro { return "模拟键盘输入仅限 Pro。可在外观中开启 Pro 预览。" }
-        if text.isEmpty || text.utf16.count > 4096 { return "请先写下 1 至 4096 个字符。" }
-        if text.contains(where: { String($0).utf16.count > 20 }) { return "请先移除过长的组合字符。" }
+    static func rejection(_ text: String, pro: Bool, style: Appearance = .standard) -> String? {
+        if !pro {
+            return style.l("模拟键盘输入仅限 Pro。可在外观中开启 Pro 预览。",
+                           "Simulated typing requires Pro. Enable the Pro preview in Appearance.")
+        }
+        if text.isEmpty || text.utf16.count > 4096 {
+            return style.l("请先写下 1 至 4096 个字符。", "Enter 1 to 4,096 characters first.")
+        }
+        if text.contains(where: { String($0).utf16.count > 20 }) {
+            return style.l("请先移除过长的组合字符。", "Remove unusually long character sequences first.")
+        }
         if text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) != nil {
-            return "仅模拟单行文字，请先移除换行、制表符和控制字符。"
+            return style.l("仅模拟单行文字，请先移除换行、制表符和控制字符。",
+                           "Use one line of text without tabs, line breaks or control characters.")
         }
         return nil
     }
 
-    func start(text: String, pro: Bool, owner: NSWindow, status: @escaping (String) -> Void) {
+    func start(text: String, style: Appearance, owner: NSWindow, status: @escaping (String) -> Void) {
         cancel()
-        if let error = Self.rejection(text, pro: pro) { status(error); return }
+        self.style = style
+        if let error = Self.rejection(text, pro: style.proPreview, style: style) { status(error); return }
         guard AXIsProcessTrusted() else {
-            status("请先在系统设置的「隐私与安全性 → 辅助功能」中允许落笔。")
+            status(style.l("请先在系统设置的「隐私与安全性 → 辅助功能」中允许落笔。",
+                           "Allow Luobi in System Settings → Privacy & Security → Accessibility."))
             return
         }
         draft = text
         notify = status
-        let frame = NSRect(x: owner.frame.minX, y: owner.frame.minY - 98, width: 370, height: 90)
+        let panel = confirmation(at: owner.frame.origin, count: text.count)
+        panel.setFrame(panel.constrainFrameRect(panel.frame, to: owner.screen), display: true)
+        controls = panel
+        panel.orderFrontRegardless()
+        operation = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            if !Task.isCancelled {
+                self?.finish(style.l("选择超时，已取消模拟输入。", "Selection timed out. Typing canceled."))
+            }
+        }
+    }
+
+    private func confirmation(at origin: NSPoint, count: Int) -> NSPanel {
+        let frame = NSRect(x: origin.x, y: origin.y - 145, width: 388, height: 104)
         let panel = TypingPanel(contentRect: frame, styleMask: [.titled, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.level = .floating
-        panel.title = "模拟键盘输入 · Pro"
-        hint.stringValue = "先点目标输入框，再确认逐字输入 \(text.count) 个字符。"
-        hint.frame = NSRect(x: 16, y: 53, width: 340, height: 22)
+        panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
+        panel.backgroundColor = style.paper
+        panel.titlebarAppearsTransparent = true
+        panel.title = style.l("模拟键盘输入 · Pro", "Simulated Typing · Pro")
+        let unit = count == 1 ? "character" : "characters"
+        hint.stringValue = style.l("先点目标输入框，再确认逐字输入 \(count) 个字符。",
+                                   "Click another app’s text field, then confirm to type \(count) \(unit).")
+        hint.textColor = style.ink
+        hint.frame = NSRect(x: 18, y: 52, width: 352, height: 42)
+        startButton.title = style.l("确认输入", "Confirm typing")
         startButton.target = self
         startButton.action = #selector(confirm)
-        startButton.frame = NSRect(x: 247, y: 10, width: 110, height: 32)
+        startButton.frame = NSRect(x: 232, y: 12, width: 140, height: 32)
+        startButton.isBordered = false
+        startButton.wantsLayer = true
+        startButton.layer?.backgroundColor = style.accent.cgColor
+        startButton.layer?.cornerRadius = 12
+        startButton.attributedTitle = NSAttributedString(string: startButton.title,
+            attributes: [.foregroundColor: style.onAccent, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+        startButton.alphaValue = 1
         startButton.isEnabled = true
-        let stop = NSButton(title: "停止", target: self, action: #selector(cancel))
-        stop.frame = NSRect(x: 146, y: 10, width: 98, height: 32)
+        let stop = NSButton(title: style.l("停止", "Stop"), target: self, action: #selector(cancel))
+        stop.frame = NSRect(x: 130, y: 12, width: 94, height: 32)
+        stop.isBordered = false
+        stop.contentTintColor = style.ink
         panel.contentView?.addSubview(hint)
         panel.contentView?.addSubview(startButton)
         panel.contentView?.addSubview(stop)
-        panel.setFrame(panel.constrainFrameRect(panel.frame, to: owner.screen), display: true)
-        controls = panel
-        panel.orderFrontRegardless()
-        operation = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            if !Task.isCancelled { self?.finish("选择超时，已取消模拟输入。") }
-        }
+        return panel
     }
 
-    @objc func cancel() { finish("模拟输入已停止，请核对目标内容。") }
+    @objc func cancel() {
+        finish(style.l("模拟输入已停止，请核对目标内容。", "Typing stopped. Check the target field."))
+    }
     private func finish(_ result: String) {
         operation?.cancel()
         operation = nil
@@ -108,12 +144,15 @@ final class SimulatedTyping: NSObject {
     @objc private func confirm() {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let initial = Self.field(for: pid) else {
-            hint.stringValue = "无法核实目标，请选中其他应用的普通可编辑文本框。"
+            hint.stringValue = style.l("无法核实目标，请选中其他应用的普通可编辑文本框。",
+                                       "Choose a regular, editable text field in another app.")
             return
         }
         operation?.cancel()
         startButton.isEnabled = false
-        hint.stringValue = "正在逐字输入，切换焦点或点击停止可中断。"
+        startButton.alphaValue = 0.5
+        hint.stringValue = style.l("正在逐字输入，切换焦点或点击停止可中断。",
+                                   "Typing… Click Stop or switch focus to interrupt.")
         operation = Task { [weak self] in
             guard let self else { return }
             for character in self.draft {
@@ -134,8 +173,20 @@ final class SimulatedTyping: NSObject {
                     event.postToPid(pid)
                 }
             }
-            self.finish("模拟输入结束，请核对目标内容。")
+            self.finish(self.style.l("模拟输入结束，请核对目标内容。", "Typing finished. Check the target field."))
         }
+    }
+
+    // Inspect only a local, hidden panel. No permission check or event is sent.
+    fileprivate static func checkConfirmation(_ style: Appearance) -> Bool {
+        let fixture = SimulatedTyping()
+        fixture.style = style
+        let panel = fixture.confirmation(at: .zero, count: 4096)
+        defer { panel.close() }
+        guard let view = panel.contentView else { return false }
+        return !panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
+            panel.title.contains(style.l("模拟", "Typing")) && fixture.hint.stringValue.contains("4096") &&
+            view.subviews.allSatisfy { view.bounds.contains($0.frame) }
     }
 }
 
@@ -150,4 +201,19 @@ func simulationChecks() throws {
         throw NSError(domain: "TypingChecks", code: 1)
     }
     print("PASS Pro typing admission, length and control character checks")
+    for english in [false, true] {
+        var style = Appearance.standard
+        style.english = english
+        guard let denied = SimulatedTyping.rejection("Test", pro: false, style: style),
+              denied.contains(style.l("模拟", "Simulated")),
+              SimulatedTyping.rejection("test\n", pro: true, style: style) != nil else {
+            throw NSError(domain: "TypingChecks", code: 2)
+        }
+        for theme in 0...2 {
+            style.dark = theme == 1
+            style.ivory = theme == 2
+            guard SimulatedTyping.checkConfirmation(style) else { throw NSError(domain: "TypingChecks", code: 3) }
+        }
+    }
+    print("PASS bilingual, non-activating confirmation layouts in three themes")
 }

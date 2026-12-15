@@ -1,21 +1,75 @@
 import AppKit
 
+// A macOS 26 offscreen capture can omit the sheet backing and the text in
+// glass controls. Draw the same opaque surfaces for live and cached views.
+private final class StudioPaper: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+        dirtyRect.fill()
+    }
+}
+
+@MainActor
+private func drawStudioLabel(_ text: String, in rect: CGRect, ink: NSColor) {
+    let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: ink]
+    let label = text as NSString
+    let size = label.size(withAttributes: attrs)
+    label.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attrs)
+}
+
+private final class StudioButton: NSButton {
+    var style = Appearance.standard { didSet { needsDisplay = true } }
+    var primary = false
+
+    override func draw(_ dirtyRect: NSRect) {
+        let color = primary && isEnabled ? style.ink : style.layer
+        (cell?.isHighlighted == true ? style.edge : color).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        let ink = primary && isEnabled && cell?.isHighlighted != true ? style.paper : style.ink
+        drawStudioLabel(title, in: bounds, ink: isEnabled ? ink : style.secondary)
+    }
+}
+
+private final class StudioSegments: NSSegmentedControl {
+    var style = Appearance.standard { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard segmentCount > 0 else { return }
+        style.layer.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let w = bounds.width / CGFloat(segmentCount)
+        for i in 0..<segmentCount {
+            let box = CGRect(x: CGFloat(i) * w, y: 0, width: w, height: bounds.height)
+            if selectedSegment == i {
+                style.paper.setFill()
+                NSBezierPath(roundedRect: box.insetBy(dx: 2, dy: 2), xRadius: 7, yRadius: 7).fill()
+            }
+            drawStudioLabel(label(forSegment: i) ?? "", in: box, ink: isEnabled ? style.ink : style.secondary)
+        }
+    }
+}
+
 @MainActor
 final class AppearanceStudio: NSWindowController {
     private var style: Appearance
     private let apply: (Appearance) -> Void
     private var history: [DraftLook] = []
     private let canvas = ShapeBoard(frame: NSRect(x: 22, y: 206, width: 510, height: 218))
-    private let plan = NSSegmentedControl(labels: ["免费版", "Pro 预览"], trackingMode: .selectOne, target: nil, action: nil)
-    private let presets = NSSegmentedControl(labels: ["圆角", "椭圆", "对话框"], trackingMode: .selectOne, target: nil, action: nil)
-    private let theme = NSSegmentedControl(labels: ["浅色", "深色"], trackingMode: .selectOne, target: nil, action: nil)
+    private let language = StudioSegments(frame: .zero)
+    private let plan = StudioSegments(frame: .zero)
+    private let presets = StudioSegments(frame: .zero)
+    private let theme = StudioSegments(frame: .zero)
     private let color = NSColorWell()
     private let code = NSTextField(string: "")
     private let guide = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
-    private let undoButton = NSButton(title: "撤销", target: nil, action: nil)
-    private let sketch = NSButton(title: "导入素描…", target: nil, action: nil)
-    private let submit = NSButton(title: "应用", target: nil, action: nil)
+    private let heading = NSTextField(labelWithString: "")
+    private let accentLabel = NSTextField(labelWithString: "")
+    private let undoButton = StudioButton(frame: .zero)
+    private let sketch = StudioButton(frame: .zero)
+    private let submit = StudioButton(frame: .zero)
+    private let defaults = StudioButton(frame: .zero)
+    private let cancel = StudioButton(frame: .zero)
     private var importing = false
 
     init(style: Appearance, apply: @escaping (Appearance) -> Void) {
@@ -24,45 +78,46 @@ final class AppearanceStudio: NSWindowController {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 554, height: 490),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
-        panel.title = "落笔"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.center()
-        guard let root = panel.contentView else { return }
+        let root = StudioPaper(frame: NSRect(x: 0, y: 0, width: 554, height: 490))
+        panel.contentView = root
         func place(_ control: NSControl, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ selector: Selector? = nil) {
             control.frame = NSRect(x: x, y: y, width: width, height: 30)
             if let selector { control.target = self; control.action = selector }
             root.addSubview(control)
         }
-        let title = NSTextField(labelWithString: "外观")
-        title.font = .systemFont(ofSize: 21, weight: .semibold)
-        place(title, 22, 438, 130)
-        place(plan, 358, 438, 176, #selector(changePlan))
-        plan.toolTip = "本机预览，无需付费"
+        heading.font = .systemFont(ofSize: 21, weight: .semibold)
+        for group in [language, plan, theme, presets] {
+            group.segmentCount = group === language || group === plan ? 2 : 3
+            group.trackingMode = .selectOne
+            group.segmentDistribution = .fillEqually
+        }
+        submit.primary = true
+        for button in [defaults, cancel, undoButton, sketch, submit] { button.isBordered = false }
+        place(heading, 22, 438, 152)
+        place(language, 180, 438, 150, #selector(changeLanguage))
+        place(plan, 346, 438, 188, #selector(changePlan))
         root.addSubview(canvas)
         canvas.registerForDraggedTypes([.fileURL])
         canvas.onStroke = { [weak self] points in self?.accept(points) }
         canvas.onImport = { [weak self] url in self?.read(url) }
-        place(presets, 20, 163, 202, #selector(changePreset))
-        place(undoButton, 230, 163, 76, #selector(revert))
-        place(sketch, 414, 163, 122, #selector(chooseFile))
+        place(presets, 20, 163, 228, #selector(changePreset))
+        place(undoButton, 258, 163, 78, #selector(revert))
+        place(sketch, 378, 163, 158, #selector(chooseFile))
         for field in [guide, message] {
             field.font = .systemFont(ofSize: 12)
-            field.textColor = .secondaryLabelColor
             field.lineBreakMode = .byWordWrapping
             field.maximumNumberOfLines = 2
         }
         place(guide, 24, 125, 508)
-        place(theme, 20, 84, 134, #selector(changeTheme))
-        place(NSTextField(labelWithString: "强调色"), 264, 78, 58)
-        place(color, 322, 84, 46, #selector(pickColor))
-        place(code, 376, 84, 100, #selector(editColor))
-        code.toolTip = "六位十六进制颜色，例如 #45807A"
-        code.setAccessibilityLabel("强调色 HEX")
-        color.setAccessibilityLabel("选择强调色")
+        place(theme, 20, 84, 228, #selector(changeTheme))
+        place(accentLabel, 282, 78, 64)
+        place(color, 350, 84, 46, #selector(pickColor))
+        place(code, 404, 84, 126, #selector(editColor))
         place(message, 24, 49, 506)
-        place(NSButton(title: "恢复默认", target: nil, action: nil), 16, 14, 104, #selector(resetLook))
-        let cancel = NSButton(title: "取消", target: nil, action: nil)
+        place(defaults, 16, 14, 158, #selector(resetLook))
         place(cancel, 344, 14, 90, #selector(dismiss))
         cancel.keyEquivalent = "\u{1b}"
         place(submit, 438, 14, 98, #selector(commit))
@@ -71,12 +126,51 @@ final class AppearanceStudio: NSWindowController {
 
     required init?(coder: NSCoder) { return nil }
 
+    private func localize() {
+        let l = style.l
+        window?.title = l("落笔", "Luobi")
+        heading.stringValue = l("外观", "Appearance")
+        func labels(_ control: NSSegmentedControl, _ text: [String], _ name: String) {
+            for (i, value) in text.enumerated() { control.setLabel(value, forSegment: i) }
+            control.setAccessibilityLabel(name)
+        }
+        labels(language, ["中文", "English"], l("界面语言", "Interface language"))
+        labels(plan, [l("免费版", "Free"), l("Pro 预览", "Pro Preview")], l("版本", "Plan"))
+        labels(presets, [l("圆角", "Rounded"), l("椭圆", "Oval"), l("对话框", "Bubble")], l("外形", "Shape"))
+        labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))
+        plan.toolTip = l("本机预览，无需付费", "Local preview. No payment required.")
+        undoButton.title = l("撤销", "Undo")
+        sketch.title = l("导入素描…", "Import Sketch…")
+        guide.stringValue = style.proPreview
+            ? l("在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。",
+                "Draw one continuous outline above or drop in a sketch. Release to close the shape.")
+            : l("免费版可选三种外形和主题。切换到 Pro 预览可手绘、导入素描和自定义颜色。",
+                "Free includes three shapes and themes. Try Pro Preview to draw, import or pick a custom accent.")
+        accentLabel.stringValue = l("强调色", "Accent")
+        code.toolTip = l("六位十六进制颜色，例如 #45807A", "Six-digit hex color, e.g. #45807A")
+        code.setAccessibilityLabel(l("强调色 HEX", "Accent hex code"))
+        color.setAccessibilityLabel(l("选择强调色", "Choose an accent color"))
+        defaults.title = l("恢复默认", "Restore Defaults")
+        cancel.title = l("取消", "Cancel")
+        submit.title = l("应用", "Apply")
+        message.stringValue = importing ? l("正在本机提取外形…", "Tracing the outline locally…") : ""
+    }
+
     private func refresh() {
         let pro = style.proPreview
+        localize()
         window?.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
+        window?.backgroundColor = style.paper
+        window?.contentView?.needsDisplay = true
+        for group in [language, plan, theme, presets] { group.style = style }
+        for button in [defaults, cancel, undoButton, sketch, submit] { button.style = style }
+        for label in [heading, accentLabel, code] { label.textColor = style.ink }
+        for label in [message, guide] { label.textColor = style.secondary }
+        code.backgroundColor = style.layer
         canvas.style = style
         canvas.enabled = pro && !importing
-        theme.selectedSegment = style.dark ? 1 : 0
+        language.selectedSegment = style.english ? 1 : 0
+        theme.selectedSegment = style.dark ? 1 : style.ivory ? 2 : 0
         plan.selectedSegment = pro ? 1 : 0
         presets.selectedSegment = [DraftShape.round, .oval, .bubble].firstIndex(of: style.current.shape) ?? -1
         color.color = style.accent
@@ -85,14 +179,12 @@ final class AppearanceStudio: NSWindowController {
         color.isEnabled = code.isEnabled
         sketch.isEnabled = code.isEnabled
         undoButton.isEnabled = !history.isEmpty && !importing
-        guide.stringValue = pro
-            ? "在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。"
-            : "免费版可选三种外形和深浅色。切换到 Pro 预览可手绘、导入素描和自定义颜色。"
         plan.isEnabled = !importing
+        language.isEnabled = !importing
+        defaults.isEnabled = !importing
         presets.isEnabled = !importing
         theme.isEnabled = !importing
         submit.isEnabled = !importing
-        message.stringValue = importing ? "正在本机提取外形…" : ""
     }
 
     private func change(_ edit: (inout DraftLook) -> Void) {
@@ -115,7 +207,17 @@ final class AppearanceStudio: NSWindowController {
         refresh()
     }
 
-    @objc private func changeTheme() { change { $0.dark = theme.selectedSegment == 1 } }
+    @objc private func changeLanguage() {
+        style.english = language.selectedSegment == 1
+        refresh()
+    }
+
+    @objc private func changeTheme() {
+        change {
+            $0.dark = theme.selectedSegment == 1
+            $0.ivory = theme.selectedSegment == 2
+        }
+    }
     @objc private func changePreset() {
         let shapes = [DraftShape.round, .oval, .bubble]
         if shapes.indices.contains(presets.selectedSegment) { change { $0.shape = shapes[presets.selectedSegment] } }
@@ -133,7 +235,7 @@ final class AppearanceStudio: NSWindowController {
         let input = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let hex = (input.hasPrefix("#") ? String(input.dropFirst()) : input).uppercased()
         guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }) else {
-            message.stringValue = "请输入六位颜色值，例如 #45807A。"
+            message.stringValue = style.l("请输入六位颜色值，例如 #45807A。", "Enter six hex digits, e.g. #45807A.")
             return
         }
         change { $0.hex = hex }
@@ -151,12 +253,14 @@ final class AppearanceStudio: NSWindowController {
         do {
             let shape = try DraftShape.drawn(points)
             change { $0.shape = shape }
-        } catch { message.stringValue = error.localizedDescription }
+        } catch { message.stringValue = (error as? OutlineError ?? .invalid).message(style) }
     }
 
     @objc private func chooseFile() {
         guard style.proPreview, !importing, let window else { return }
         let panel = NSOpenPanel()
+        panel.title = style.l("选择素描", "Choose a Sketch")
+        panel.prompt = style.l("导入", "Import")
         panel.allowedContentTypes = SketchImport.formats
         panel.allowsMultipleSelection = false
         panel.beginSheetModal(for: window) { [weak self] reply in
@@ -177,7 +281,7 @@ final class AppearanceStudio: NSWindowController {
             switch result {
             case let .success(shape): self.change { $0.shape = shape }
             case let .failure(error):
-                self.message.stringValue = (error as? OutlineError ?? .unreadable).localizedDescription
+                self.message.stringValue = (error as? OutlineError ?? .unreadable).message(self.style)
             }
         }
     }
@@ -191,7 +295,7 @@ final class AppearanceStudio: NSWindowController {
         guard message.stringValue.isEmpty else { return }
         let size = window?.screen?.visibleFrame.size ?? CGSize(width: 1280, height: 720)
         guard style.canFit(on: size) else {
-            message.stringValue = OutlineError.cramped.localizedDescription
+            message.stringValue = OutlineError.cramped.message(style)
             return
         }
         apply(style)
@@ -217,13 +321,13 @@ private final class ShapeBoard: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(white: style.dark ? 0.07 : 0.93, alpha: 1).setFill()
+        style.layer.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
         if let start = stroke.first {
             let line = NSBezierPath()
             line.move(to: start)
             for p in stroke.dropFirst() { line.line(to: p) }
-            NSColor.labelColor.setStroke()
+            style.ink.setStroke()
             line.lineWidth = 2.5
             line.stroke()
             return
@@ -233,9 +337,9 @@ private final class ShapeBoard: NSView {
         let h = w / shape.aspect
         let outline = CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
         let path = shape.path(in: outline)
-        NSColor(white: style.dark ? 0.15 : 1, alpha: 1).setFill()
+        style.paper.setFill()
         path.fill()
-        NSColor.separatorColor.setStroke()
+        style.edge.setStroke()
         path.stroke()
         guard let rect = shape.interior()?.scaled(to: outline) else { return }
         let scale = min(rect.width / 492, rect.height / 228)
@@ -245,13 +349,13 @@ private final class ShapeBoard: NSView {
                 .font: NSFont.systemFont(ofSize: size * scale), .foregroundColor: ink
             ])
         }
-        label("落笔", 21, 187, 16, .labelColor)
-        label("•••     —", 414, 187, 16, .secondaryLabelColor)
-        label("写下此刻的想法…", 21, 138, 18, .secondaryLabelColor)
+        label(style.l("落笔", "Luobi"), 21, 187, 16, style.ink)
+        label("•••     —", 414, 187, 16, style.secondary)
+        label(style.l("写下此刻的想法…", "Write down a thought…"), 21, 138, 18, style.secondary)
         let button = CGRect(x: rect.minX + 400 * scale, y: rect.minY + 14 * scale, width: 72 * scale, height: 32 * scale)
         style.accent.setFill()
         NSBezierPath(roundedRect: button, xRadius: 16 * scale, yRadius: 16 * scale).fill()
-        label("复制", 422, 20, 14, style.onAccent)
+        label(style.l("复制", "Copy"), style.english ? 419 : 422, 20, 14, style.onAccent)
     }
 
     override func mouseDown(with event: NSEvent) {

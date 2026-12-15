@@ -33,38 +33,43 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         let bar = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item = bar
         if let button = bar.button {
-            button.image = NSImage(systemSymbolName: "pencil.tip", accessibilityDescription: "落笔")
-            button.toolTip = "落笔   ⌃⌥L   右键打开菜单"
             button.target = self
             button.action = #selector(statusClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+        desk.languageChanged = { [weak self] in self?.updateLanguage() }
+        updateLanguage()
+        desk.show()
+        installShortcuts()
+    }
 
+    private func updateLanguage() {
+        let name = desk.style.l("落笔", "Luobi")
+        item?.button?.image = NSImage(systemSymbolName: "pencil.tip", accessibilityDescription: name)
+        item?.button?.toolTip = name + "   ⌃⌥L   " + desk.style.l("右键打开菜单", "Right-click for options")
         // Keep standard text editing commands available in an accessory app.
         let main = NSMenu()
-        let editing = NSMenu(title: "编辑")
-        main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = editing
-        for (title, action, key) in [("撤销", "undo:", "z"), ("重做", "redo:", "Z"),
-                                     ("剪切", "cut:", "x"), ("复制", "copy:", "c"),
-                                     ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+        let editing = NSMenu(title: desk.style.l("编辑", "Edit"))
+        main.addItem(withTitle: editing.title, action: nil, keyEquivalent: "").submenu = editing
+        for (title, action, key) in [(desk.style.l("撤销", "Undo"), "undo:", "z"), (desk.style.l("重做", "Redo"), "redo:", "Z"),
+                                     (desk.style.l("剪切", "Cut"), "cut:", "x"), (desk.style.l("复制", "Copy"), "copy:", "c"),
+                                     (desk.style.l("粘贴", "Paste"), "paste:", "v"), (desk.style.l("全选", "Select All"), "selectAll:", "a")] {
             editing.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
         }
         NSApp.mainMenu = main
-        desk.show()
-        installShortcuts()
     }
 
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
-            for (title, selector) in [("打开落笔    ⌃⌥L", #selector(Desk.show)),
-                                     ("屏幕取词    ⌃⌥O", #selector(Desk.scan)),
-                                     ("外观与形状", #selector(Desk.customize)),
-                                     ("恢复默认外观", #selector(Desk.restore))] {
+            for (title, selector) in [(desk.style.l("打开落笔", "Open Luobi") + "    ⌃⌥L", #selector(Desk.show)),
+                                     (desk.style.l("屏幕取词", "Capture Text") + "    ⌃⌥O", #selector(Desk.scan)),
+                                     (desk.style.l("外观与形状", "Appearance & Shape"), #selector(Desk.customize)),
+                                     (desk.style.l("恢复默认外观", "Reset Appearance"), #selector(Desk.restore))] {
                 menu.addItem(withTitle: title, action: selector, keyEquivalent: "").target = desk
             }
             menu.addItem(.separator())
-            menu.addItem(withTitle: "退出并清除草稿", action: #selector(NSApplication.terminate(_:)),
+            menu.addItem(withTitle: desk.style.l("退出并清除草稿", "Quit and Clear Draft"), action: #selector(NSApplication.terminate(_:)),
                          keyEquivalent: "q").target = NSApp
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
         } else {
@@ -80,10 +85,11 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !desk.editor.string.isEmpty else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "退出并清除草稿？"
-        alert.informativeText = "草稿只保留在内存中。"
-        alert.addButton(withTitle: "继续写")
-        alert.addButton(withTitle: "退出并清除")
+        alert.window.appearance = desk.panel.appearance
+        alert.messageText = desk.style.l("退出并清除草稿？", "Quit and clear the draft?")
+        alert.informativeText = desk.style.l("草稿只保留在内存中。", "Your draft is kept in memory and will be lost when you quit.")
+        alert.addButton(withTitle: desk.style.l("继续写", "Keep Writing"))
+        alert.addButton(withTitle: desk.style.l("退出并清除", "Quit and Clear"))
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
@@ -113,7 +119,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        if keys.count != 2 { desk.inform("快捷键被占用，请使用菜单栏图标。") }
+        if keys.count != 2 { desk.inform(desk.style.l("快捷键被占用，请使用菜单栏图标。", "Shortcut in use. Open Luobi from the menu bar.")) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

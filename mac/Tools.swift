@@ -28,17 +28,17 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         wantsLayer = true
         layer?.cornerRadius = 12
         title.font = .systemFont(ofSize: 13, weight: .semibold)
-        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭")
         closeButton.title = ""
         closeButton.target = self
         closeButton.action = #selector(dismiss)
         closeButton.isBordered = false
         note.font = .systemFont(ofSize: 12)
-        note.textColor = .secondaryLabelColor
-        for (index, label) in ["补逗号", "加括号", "撤去末段"].enumerated() {
-            let button = NSButton(title: label, target: self, action: #selector(operation(_:)))
+        for index in 0..<3 {
+            let button = NSButton(title: "", target: self, action: #selector(operation(_:)))
             button.tag = index
-            button.bezelStyle = .rounded
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 8
+            button.isBordered = false
             operations.append(button)
             addSubview(button)
         }
@@ -60,12 +60,12 @@ final class DraftTools: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         let width = bounds.width
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.045).cgColor
         title.frame = NSRect(x: 14, y: 216, width: width - 58, height: 20)
         closeButton.frame = NSRect(x: width - 40, y: 214, width: 30, height: 26)
         let edit = desk.mode == .correction
+        let slot = (width - 18) / 3
         for (index, button) in operations.enumerated() {
-            button.frame = NSRect(x: 10 + CGFloat(index) * 90, y: 177, width: 90, height: 31)
+            button.frame = NSRect(x: 12 + CGFloat(index) * slot, y: 178, width: slot - 6, height: 28)
         }
         query.frame = NSRect(x: 12, y: edit ? 144 : 178, width: edit ? width / 2 - 16 : width - 24, height: 26)
         replacement.frame = NSRect(x: width / 2 + 4, y: 144, width: width / 2 - 16, height: 26)
@@ -78,19 +78,45 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         }
     }
 
+    func applyAppearance() {
+        let style = desk.style
+        let edit = desk.mode == .correction
+        title.stringValue = edit ? style.l("回改   点预览确认", "Revise   Choose a change") :
+            style.l("屏幕取词   点选插入", "Capture Text   Choose to insert")
+        title.textColor = style.ink
+        layer?.backgroundColor = style.layer.cgColor
+        note.textColor = style.secondary
+        let closeLabel = style.l("关闭", "Close")
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: closeLabel)
+        closeButton.contentTintColor = style.ink
+        closeButton.setAccessibilityLabel(closeLabel)
+        let actions = [style.l("补逗号", "Comma"), style.l("加括号", "Wrap"), style.l("撤去末段", "Trim End")]
+        for (i, button) in operations.enumerated() {
+            button.isHidden = !edit
+            button.layer?.backgroundColor = style.paper.cgColor
+            button.attributedTitle = NSAttributedString(string: actions[i], attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: style.ink
+            ])
+        }
+        replacement.isHidden = !edit
+        replacement.placeholderString = style.l("改为", "Replace with")
+        query.placeholderString = edit ? style.l("原文", "Find") : style.l("输入原文、英文或拼音首字母", "Search text or Pinyin initials")
+        for field in [query, replacement] {
+            field.textColor = style.ink
+            field.backgroundColor = style.paper
+            field.setAccessibilityLabel(field.placeholderString ?? "")
+        }
+        if edit { display(suggestions) } else { update() }
+    }
+
     func begin(lines: [String]) {
         self.lines = lines
         stamp = desk.revision
         let edit = desk.mode == .correction
-        title.stringValue = edit ? "回改   点预览确认" : "屏幕取词   点选插入"
-        for button in operations { button.isHidden = !edit }
-        replacement.isHidden = !edit
-        replacement.placeholderString = "改为"
-        query.placeholderString = edit ? "原文" : "输入原文、英文或拼音首字母"
         if edit {
             query.stringValue = (desk.editor.string as NSString).substring(with: desk.editor.selectedRange())
         }
-        update()
+        applyAppearance()
         window?.makeFirstResponder(edit && !query.stringValue.isEmpty ? replacement : query)
     }
 
@@ -155,7 +181,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
             let values = (key.isEmpty ? [text] : []) + lines + tokens
             for value in values where !value.isEmpty && seen.insert(value).inserted {
                 if !key.isEmpty && !Self.matches(value, query: key) { continue }
-                let label = value.contains("\n") ? "插入全部识别文字" : value
+                let label = value.contains("\n") ? desk.style.l("插入全部识别文字", "Insert all text") : value
                 found.append(Suggestion(range: nil, text: value, label: label))
                 if found.count == 40 { break }
             }
@@ -185,7 +211,8 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         choices.subviews = []
         note.isHidden = !items.isEmpty
         note.stringValue = desk.mode == .correction && (query.stringValue.isEmpty || replacement.stringValue.isEmpty)
-            ? "填写原文和新词，或选择上方操作。" : "没有匹配项，请换个关键词。"
+            ? desk.style.l("填写原文和新词，或选择上方操作。", "Enter both words or choose an action.")
+            : desk.style.l("没有匹配项，请换个关键词。", "No matches. Try another keyword.")
         for (i, candidate) in items.enumerated() {
             let button = NSButton(title: candidate.label, target: self, action: #selector(choose(_:)))
             button.toolTip = candidate.label
@@ -334,7 +361,7 @@ extension Desk {
         if let selection = selection { selection.cancel(); return }
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             show()
-            inform("请在「隐私与安全性」中允许屏幕录制后重试。")
+            inform(style.l("请在「隐私与安全性」中允许屏幕录制后重试。", "Allow Screen Recording in Privacy & Security."))
             return
         }
         simulatedTyping.cancel()
@@ -356,12 +383,12 @@ extension Desk {
                     let lines = try await Task.detached { try ScreenWords.recognize(image) }.value
                     guard token == self.scanGeneration && version == self.revision && !self.panel.isVisible else { return }
                     self.show()
-                    if lines.isEmpty { self.inform("没有识别到文字，请缩小范围。") }
+                    if lines.isEmpty { self.inform(self.style.l("没有识别到文字，请缩小范围。", "No text found. Try a smaller area.")) }
                     else { self.present(.words, lines: lines) }
                 } catch {
                     guard token == self.scanGeneration && !self.panel.isVisible else { return }
                     self.show()
-                    self.inform("取词失败，请检查屏幕录制权限或缩小范围。")
+                    self.inform(self.style.l("取词失败，请检查屏幕录制权限或缩小范围。", "Check Screen Recording access or select a smaller area."))
                 }
             }
         }

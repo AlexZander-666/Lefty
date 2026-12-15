@@ -6,13 +6,23 @@ import Vision
 enum OutlineError: LocalizedError {
     case invalid, cramped, unsupported, oversized, unreadable
 
-    var errorDescription: String? {
+    var errorDescription: String? { message(.standard) }
+
+    func message(_ style: Appearance) -> String {
         switch self {
-        case .invalid: return "请画出较大的闭合轮廓，或导入背景干净、外形清晰的素描。"
-        case .cramped: return "轮廓内没有足够的书写空间，请加宽外形或减少凹陷。"
-        case .unsupported: return "请选择一张 PNG、JPEG 或 BMP 素描。"
-        case .oversized: return "请使用 16 MB 以内、最长边不超过 8192 像素且不超过 2400 万像素的图片。"
-        case .unreadable: return "无法读取图片，请检查文件后重试。"
+        case .invalid:
+            return style.l("请画出较大的闭合轮廓，或导入背景干净、外形清晰的素描。",
+                           "Draw a larger closed shape or import a clear sketch on a plain background.")
+        case .cramped:
+            return style.l("轮廓内没有足够的书写空间，请加宽外形或减少凹陷。",
+                           "Leave more space for writing. Widen the outline or reduce the indentations.")
+        case .unsupported:
+            return style.l("请选择一张 PNG、JPEG 或 BMP 素描。", "Choose a PNG, JPEG or BMP image.")
+        case .oversized:
+            return style.l("请使用 16 MB 以内、最长边不超过 8192 像素且不超过 2400 万像素的图片。",
+                           "Use an image up to 16 MB and 24 megapixels, with no side longer than 8,192 pixels.")
+        case .unreadable:
+            return style.l("无法读取图片，请检查文件后重试。", "Couldn’t read this image. Check the file and try again.")
         }
     }
 }

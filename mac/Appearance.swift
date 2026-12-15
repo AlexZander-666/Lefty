@@ -1,37 +1,71 @@
 import AppKit
 
 struct DraftLook: Codable, Equatable {
-    var dark = false
+    // Keep the original dark flag readable in profiles written before Ivory.
+    var dark = false {
+        didSet { if dark { ivoryEnabled = nil } }
+    }
+    private var ivoryEnabled: Bool?
+    var ivory: Bool {
+        get { ivoryEnabled == true }
+        set {
+            if newValue { dark = false }
+            ivoryEnabled = newValue ? true : nil
+        }
+    }
     var hex = "202020"
     var shape = DraftShape.round
 
     var valid: Bool {
-        hex.count == 6 && hex.allSatisfy { $0.isHexDigit } && shape.interior() != nil
+        !(dark && ivory) && hex.count == 6 && hex.allSatisfy { $0.isHexDigit } && shape.interior() != nil
     }
 
     var free: DraftLook {
-        DraftLook(dark: dark, shape: shape.isPreset ? shape : .round)
+        var look = self
+        look.hex = "202020"
+        if !look.shape.isPreset { look.shape = .round }
+        return look
     }
 }
 
 struct Appearance: Codable {
     private static let key = "Luobi.appearance.v1"
-    private enum CodingKeys: String, CodingKey { case current, proPreview, savedPro }
+    private enum CodingKeys: String, CodingKey { case current, proPreview, savedPro, useEnglish }
     var current = DraftLook()
     private(set) var proPreview = true
     private var savedPro: DraftLook?
+    private var useEnglish: Bool?
     private var fallback = false
     private var safe = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     static var standard: Appearance { Appearance() }
+    var english: Bool {
+        get { useEnglish == true }
+        set { useEnglish = newValue }
+    }
+    func l(_ chinese: String, _ englishText: String) -> String { english ? englishText : chinese }
     var dark: Bool {
         get { current.dark }
         set { current.dark = newValue }
     }
+    var ivory: Bool {
+        get { current.ivory }
+        set { current.ivory = newValue }
+    }
+
+    private func rgb(_ color: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat(color >> 16) / 255, green: CGFloat((color >> 8) & 255) / 255,
+                blue: CGFloat(color & 255) / 255, alpha: 1)
+    }
+
+    var paper: NSColor { rgb(dark ? 0x232323 : ivory ? 0xF7F3E8 : 0xFFFFFF) }
+    var layer: NSColor { rgb(dark ? 0x363636 : ivory ? 0xECE6D7 : 0xF1F1F1) }
+    var ink: NSColor { rgb(dark ? 0xF4F4F4 : ivory ? 0x302D26 : 0x202020) }
+    var secondary: NSColor { rgb(dark ? 0xBDBDBD : ivory ? 0x665F52 : 0x636363) }
+    var edge: NSColor { rgb(dark ? 0x464646 : ivory ? 0xD5CDBB : 0xE0E0E0) }
     var accent: NSColor {
-        let color = UInt32(dark && current.hex == "202020" ? "F1F1F1" : current.hex, radix: 16) ?? 0x202020
-        return NSColor(srgbRed: CGFloat(color >> 16) / 255, green: CGFloat((color >> 8) & 255) / 255,
-                       blue: CGFloat(color & 255) / 255, alpha: 1)
+        if current.hex == "202020" { return dark ? rgb(0xF1F1F1) : ink }
+        return rgb(UInt32(current.hex, radix: 16) ?? 0x202020)
     }
     var onAccent: NSColor {
         func linear(_ c: CGFloat) -> CGFloat { c < 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
@@ -43,7 +77,10 @@ struct Appearance: Codable {
     mutating func switchPlan(pro: Bool) {
         guard pro != proPreview else { return }
         if pro {
-            current = savedPro ?? current
+            if let savedPro {
+                current.hex = savedPro.hex
+                current.shape = savedPro.shape
+            }
             savedPro = nil
         } else {
             savedPro = current

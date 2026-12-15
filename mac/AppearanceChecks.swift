@@ -35,6 +35,26 @@ func appearanceChecks() throws {
     var restored = Appearance.restore(saved)
     restored.switchPlan(pro: true)
     try check(restored.current == custom, "Pro restores previous custom settings")
+    try check(!restored.english && !restored.ivory && restored.l("外观", "Appearance") == "外观",
+              "older preferences default to Chinese without changing theme")
+    let darkPaper = style.paper
+    style.english = true
+    style.ivory = true
+    try check(!style.dark && style.ivory && style.paper != darkPaper && style.paper != Appearance.standard.paper &&
+              style.layer != Appearance.standard.layer && style.ink != Appearance.standard.ink,
+              "free Ivory palette covers text, paper and controls")
+    let localized = try JSONEncoder().encode(style)
+    var free = Appearance.restore(localized)
+    try check(free.ivory && free.english && !free.proPreview &&
+              free.l("外观", "Appearance") == "Appearance" && OutlineError.cramped.message(free).contains("space"),
+              "free language and theme persist with localized feedback")
+    free.switchPlan(pro: true)
+    try check(free.ivory && free.english && free.current.hex == custom.hex && free.current.shape == custom.shape,
+              "changing plan retains language and theme while restoring custom accent and silhouette")
+    free.dark = true
+    try check(!free.ivory && free.dark && free.paper == darkPaper, "Dark replaces Ivory")
+    free.dark = false
+    try check(free.paper == Appearance.standard.paper && !free.ivory, "Light restores default paper")
     try check(Appearance.restore(Data([0, 0])).current == Appearance.standard.current, "corrupt preferences recover")
     for shape in [DraftShape.oval, DraftShape.bubble] {
         style.current.shape = shape
@@ -64,7 +84,32 @@ func appearanceChecks() throws {
     try Data([0, 1, 2]).write(to: url)
     try check((try? SketchImport.read(url)) == nil, "damaged picture rejected")
 
+    func readable(_ control: NSView) -> Bool {
+        guard let rep = control.bitmapImageRepForCachingDisplay(in: control.bounds) else { return false }
+        control.cacheDisplay(in: control.bounds, to: rep)
+        var light: CGFloat = 0, dark: CGFloat = 1
+        for y in (rep.pixelsHigh / 5)..<(rep.pixelsHigh * 4 / 5) {
+            for x in (rep.pixelsWide / 10)..<(rep.pixelsWide * 9 / 10) {
+                guard let pixel = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.95 else { continue }
+                dark = min(dark, pixel.greenComponent)
+                light = max(light, pixel.greenComponent)
+            }
+        }
+        return light - dark > 0.45
+    }
     let editor = AppearanceStudio(style: restored) { _ in }
-    try check(editor.window?.contentView != nil, "appearance editor initializes")
+    guard let controls = editor.window?.contentView?.subviews,
+          let apply = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title == "应用" }),
+          let lang = controls.compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.label(forSegment: 0) == "中文" }) else {
+        throw OutlineError.invalid
+    }
+    try check(readable(apply) && readable(lang), "dark studio button and segment labels contrast with their backgrounds")
+    lang.selectedSegment = 1
+    lang.sendAction(lang.action, to: lang.target)
+    try check(editor.window?.title == "Luobi" && apply.title == "Apply" && !restored.english, "instant local language preview")
     editor.close()
+    let englishStudio = AppearanceStudio(style: style) { _ in }
+    try check(englishStudio.window?.title == "Luobi" && englishStudio.window?.backgroundColor == style.paper,
+              "English Ivory editor renders without applying or saving preferences")
+    englishStudio.close()
 }

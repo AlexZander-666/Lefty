@@ -2,8 +2,10 @@ import AppKit
 
 @MainActor
 final class InputPanel: NSView {
+    private enum Mode: Int { case pinyin, latin, ink, symbols }
+    weak var editor: NSTextView?
     private let accept: (String) -> Void
-    private let modes = NSSegmentedControl(labels: ["拼音", "手写", "符号"], trackingMode: .selectOne,
+    private let modes = NSSegmentedControl(labels: ["拼音", "英文", "手写", "符号"], trackingMode: .selectOne,
                                             target: nil, action: nil)
     private let prompt = NSTextField(labelWithString: "")
     private let guide = NSTextField(labelWithString: "")
@@ -12,21 +14,27 @@ final class InputPanel: NSView {
     private let next = NSButton(title: "›", target: nil, action: nil)
     private let canvas = InkCanvas(frame: .zero)
     private let inkActions = ["撤一笔", "清空", "识别"].map { NSButton(title: $0, target: nil, action: nil) }
-    private let symbols = [
-        ("常用标点", "，。！？、；：…“”‘’（）《》〈〉【】「」『』—·～￥％＆＠＃"),
-        ("数学与单位", "＋−×÷＝≠≈±＜＞≤≥∞∑√π∫∈∩∪∅Δ℃°‰㎡㎏㎞²³αβ"),
-        ("方向与图形", "←↑→↓↔↕↖↗↘↙⇒⇔○●□■△▲▽▼◇◆☆★♡♥✓✗※◎⊕⊙"),
-        ("表情", "😀😊😂😄😅🥰😍🤔🫡🥳😎😢😭🙃🙏👍👏🤝💪🎉🌹❤️✨🔥💡☕🌙🍀")
-    ]
+    private var symbols: [(String, String)] { [
+        (style.l("常用标点", "Punctuation"), "，。！？、；：…“”‘’（）《》〈〉【】「」『』—·～￥％＆＠＃"),
+        (style.l("数学与单位", "Math and units"), "＋−×÷＝≠≈±＜＞≤≥∞∑√π∫∈∩∪∅Δ℃°‰㎡㎏㎞²³αβ"),
+        (style.l("方向与图形", "Arrows and shapes"), "←↑→↓↔↕↖↗↘↙⇒⇔○●□■△▲▽▼◇◆☆★♡♥✓✗※◎⊕⊙"),
+        (style.l("表情", "Emoji"), "😀😊😂😄😅🥰😍🤔🫡🥳😎😢😭🙃🙏👍👏🤝💪🎉🌹❤️✨🔥💡☕🌙🍀")
+    ] }
+    private var shifted = false
+    private var keyboard: [String] {
+        let keys = "qwertyuiopasdfghjkl⇧zxcvbnm⌫"
+        return (shifted ? keys.uppercased() : keys).map { String($0) } + [
+            ",", style.l("空格", "Space"), ".", style.l("换行", "Return")
+        ]
+    }
     private var buttons = [NSButton]()
-    private var accent = NSColor.labelColor
-    private var onAccent = NSColor.white
-    private var tile = NSColor.secondaryLabelColor
-    private var mode = 0, currentPage = 0
+    private var style = Appearance.standard
+    private var mode = Mode.pinyin
+    private var currentPage = 0
     private var composition = ""
     private var choices = [Pinyin.Candidate]()
     private var inkWords = [String]()
-    private var inkHint = ""
+    private var inkHint = InkStatus.ready
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -39,11 +47,13 @@ final class InputPanel: NSView {
         modes.target = self
         modes.action = #selector(switched)
         modes.segmentDistribution = .fillEqually
+        modes.font = .systemFont(ofSize: 12)
         prompt.font = .systemFont(ofSize: 16, weight: .medium)
         prompt.lineBreakMode = .byTruncatingHead
         guide.font = .systemFont(ofSize: 12)
         guide.textColor = .secondaryLabelColor
         guide.alignment = .center
+        guide.lineBreakMode = .byTruncatingTail
         page.alignment = .center
         page.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         for view in [modes, prompt, guide, page, previous, next, canvas] as [NSView] { addSubview(view) }
@@ -52,13 +62,13 @@ final class InputPanel: NSView {
             button.action = #selector(turn(_:))
             button.font = .systemFont(ofSize: 22)
             button.isBordered = false
-            button.setAccessibilityLabel(button === previous ? "上一页" : "下一页")
         }
         for (i, button) in inkActions.enumerated() {
             button.tag = i
             button.target = self
             button.action = #selector(inkAction(_:))
             button.isBordered = false
+            button.font = .systemFont(ofSize: 12)
             addSubview(button)
         }
         for slot in 0..<32 {
@@ -72,26 +82,35 @@ final class InputPanel: NSView {
             buttons.append(button)
         }
         canvas.results = { [weak self] words, hint in
-            guard let self = self, self.mode == 1 else { return }
+            guard let self = self, self.mode == .ink else { return }
             self.inkWords = words
             self.inkHint = hint
             self.refresh()
         }
+        configure(style: .standard)
         reset()
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(dark: Bool, accent: NSColor) {
-        self.accent = accent
-        func linear(_ c: CGFloat) -> CGFloat { c < 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-        let rgb = accent.usingColorSpace(.sRGB) ?? .black
-        let luma = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
-        onAccent = luma > 0.179 ? .black : .white
-        tile = NSColor(white: dark ? 0.21 : 1, alpha: 1)
-        appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        layer?.backgroundColor = NSColor(white: dark ? 0.13 : 0.95, alpha: 1).cgColor
-        canvas.needsDisplay = true
+    func configure(style: Appearance) {
+        self.style = style
+        appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
+        layer?.backgroundColor = style.layer.cgColor
+        canvas.configure(style: style)
+        prompt.textColor = style.ink
+        guide.textColor = style.secondary
+        page.textColor = style.secondary
+        let labels = [style.l("拼音", "Pinyin"), style.l("英文", "English"),
+                      style.l("手写", "Ink"), style.l("符号", "Symbols")]
+        for (i, label) in labels.enumerated() { modes.setLabel(label, forSegment: i) }
+        let actions = [style.l("撤一笔", "Undo"), style.l("清空", "Clear"), style.l("识别", "Read")]
+        for (i, button) in inkActions.enumerated() {
+            button.title = actions[i]
+            button.contentTintColor = style.ink
+        }
+        previous.setAccessibilityLabel(style.l("上一页", "Previous page"))
+        next.setAccessibilityLabel(style.l("下一页", "Next page"))
         refresh()
     }
 
@@ -99,8 +118,9 @@ final class InputPanel: NSView {
     override func mouseDown(with event: NSEvent) { begin() }
 
     func reset() {
-        mode = 0
-        modes.selectedSegment = mode
+        mode = .pinyin
+        modes.selectedSegment = mode.rawValue
+        shifted = false
         currentPage = 0
         composition = ""
         choices.removeAll()
@@ -110,11 +130,11 @@ final class InputPanel: NSView {
     }
 
     func showMode(_ index: Int) {
-        guard (0...2).contains(index) else { return }
+        guard let selected = Mode(rawValue: index) else { return }
         reset()
-        mode = index
+        mode = selected
         modes.selectedSegment = index
-        inkHint = "写一个字或一行短词"
+        inkHint = .ready
         refresh()
         begin()
     }
@@ -131,7 +151,7 @@ final class InputPanel: NSView {
         begin()
     }
 
-    private var pages: Int { mode == 2 ? symbols.count : max(1, (choices.count + 5) / 6) }
+    private var pages: Int { mode == .symbols ? symbols.count : max(1, (choices.count + 5) / 6) }
 
     private func movePage(_ delta: Int) {
         currentPage = max(0, min(pages - 1, currentPage + delta))
@@ -140,40 +160,46 @@ final class InputPanel: NSView {
     }
 
     private func refresh() {
-        let ink = mode == 1
+        let ink = mode == .ink
         canvas.isHidden = !ink
         for control in inkActions {
             control.isHidden = !ink
             control.isEnabled = !canvas.empty
         }
-        prompt.isHidden = ink
-        page.isHidden = ink
-        previous.isHidden = ink
-        next.isHidden = ink
+        prompt.isHidden = ink || mode == .latin
+        page.isHidden = prompt.isHidden || pages == 1
+        previous.isHidden = page.isHidden
+        next.isHidden = page.isHidden
         previous.isEnabled = currentPage > 0
         next.isEnabled = currentPage + 1 < pages
         page.stringValue = "\(currentPage + 1)/\(pages)"
         var labels: [String]
         switch mode {
-        case 1:
+        case .ink:
             labels = inkWords
-            guide.stringValue = inkHint
+            guide.stringValue = inkHint.text(in: style)
             prompt.stringValue = ""
-        case 2:
+        case .latin:
+            labels = keyboard
+            prompt.stringValue = ""
+            guide.stringValue = style.l("直接输入草稿，按 ⇧ 切换一次大写。", "Type directly. ⇧ capitalizes one letter.")
+        case .symbols:
             labels = symbols[currentPage].1.map { String($0) }
             prompt.stringValue = symbols[currentPage].0
-            guide.stringValue = "点选插入　左右方向键翻页"
-        default:
+            guide.stringValue = style.l("点选插入　左右方向键翻页", "Click to insert. Use ← and → to turn pages.")
+        case .pinyin:
             labels = choices.dropFirst(currentPage * 6).prefix(6).enumerated().map { "\($0.offset + 1)   \($0.element.text)" }
-            prompt.stringValue = composition.isEmpty ? "输入全拼或首字母" : composition
-            if composition.isEmpty { guide.stringValue = "试试 nihao 或 nh　用 v 输入 ü" }
-            else if !Pinyin.available { guide.stringValue = "未找到词库，请使用系统输入法" }
-            else if choices.isEmpty { guide.stringValue = "没有候选词，按回车输入原文" }
+            prompt.stringValue = composition.isEmpty ? style.l("输入全拼或首字母", "Type Pinyin or initials") : composition
+            if composition.isEmpty { guide.stringValue = style.l("试试 nihao 或 nh　用 v 输入 ü", "Try nihao or nh. Type v for ü.") }
+            else if !Pinyin.available { guide.stringValue = style.l("未找到词库，请使用系统输入法", "Dictionary missing. Use system input.") }
+            else if choices.isEmpty { guide.stringValue = style.l("没有候选词，按回车输入原文", "No matches. Return inserts the spelling.") }
             else if choices[currentPage * 6].text.count >= 6 {
-                guide.stringValue = "空格输入「\(choices[currentPage * 6].text)」"
+                let word = choices[currentPage * 6].text
+                guide.stringValue = style.l("空格输入「\(word)」", "Space inserts “\(word)”")
             }
-            else { guide.stringValue = "空格首选　1–6 选词　− / = 翻页" }
+            else { guide.stringValue = style.l("空格首选　1–6 选词　− / = 翻页", "Space for first · 1–6 to pick · − / = to page") }
         }
+        guide.toolTip = guide.stringValue
         for (slot, button) in buttons.enumerated() {
             button.isHidden = !labels.indices.contains(slot)
             if button.isHidden {
@@ -181,13 +207,16 @@ final class InputPanel: NSView {
                 button.toolTip = nil
                 continue
             }
-            let primary = mode == 0 && slot == 0
-            button.layer?.backgroundColor = primary ? accent.cgColor : tile.cgColor
+            let primary = (mode == .pinyin && slot == 0) || (mode == .latin && shifted && slot == 19)
+            button.layer?.backgroundColor = primary ? style.accent.cgColor : style.paper.cgColor
             button.attributedTitle = NSAttributedString(string: labels[slot], attributes: [
-                .font: NSFont.systemFont(ofSize: mode == 2 ? 17 : 14, weight: primary ? .medium : .regular),
-                .foregroundColor: primary ? onAccent : NSColor.labelColor
+                .font: NSFont.systemFont(ofSize: mode == .symbols ? 17 : 14, weight: primary ? .medium : .regular),
+                .foregroundColor: primary ? style.onAccent : style.ink
             ])
-            button.toolTip = labels[slot]
+            let label = labels[slot] == "⇧" ? style.l("大写", "Shift") :
+                labels[slot] == "⌫" ? style.l("退格", "Backspace") : labels[slot]
+            button.setAccessibilityLabel(label)
+            button.toolTip = label
         }
         needsLayout = true
     }
@@ -195,9 +224,9 @@ final class InputPanel: NSView {
     override func layout() {
         super.layout()
         let width = bounds.width, inside = max(1, width - 24)
-        let tabs = min(inside, 238)
+        let tabs = min(inside, style.english ? 328 : 270)
         modes.frame = NSRect(x: (width - tabs) / 2, y: 8, width: tabs, height: 27)
-        prompt.frame = NSRect(x: 16, y: 46, width: max(1, inside - 115), height: 23)
+        prompt.frame = NSRect(x: 16, y: 46, width: max(1, inside - (page.isHidden ? 8 : 115)), height: 23)
         previous.frame = NSRect(x: width - 117, y: 38, width: 30, height: 32)
         page.frame = NSRect(x: width - 87, y: 49, width: 45, height: 19)
         next.frame = NSRect(x: width - 42, y: 38, width: 30, height: 32)
@@ -209,17 +238,36 @@ final class InputPanel: NSView {
                                   width: canvasWidth / 3, height: 28)
         }
         for (i, button) in buttons.enumerated() where !button.isHidden {
-            if mode == 1 {
+            if mode == .ink {
                 button.frame = NSRect(x: canvasWidth + 20, y: 41 + CGFloat(i) * 49,
                                       width: inside - canvasWidth - 8, height: 43)
+            } else if mode == .latin {
+                button.frame = keyFrame(i, unit: (inside + 3) / 10)
             } else {
-                let columns = mode == 2 ? 8 : 2
+                let columns = mode == .symbols ? 8 : 2
                 let w = (inside + 4) / CGFloat(columns)
-                let h: CGFloat = mode == 2 ? 35 : 46
+                let h: CGFloat = mode == .symbols ? 35 : 46
                 button.frame = NSRect(x: 12 + CGFloat(i % columns) * w, y: 76 + CGFloat(i / columns) * h,
                                       width: w - 4, height: h - 5).integral
             }
         }
+    }
+
+    private func keyFrame(_ index: Int, unit: CGFloat) -> NSRect {
+        // Use ten equal units per row, with wider Shift, Delete and Return keys.
+        let x: CGFloat, row: CGFloat, length: CGFloat
+        switch index {
+        case 0...9:  (x, row, length) = (CGFloat(index), 0, 1)
+        case 10...18: (x, row, length) = (CGFloat(index - 10) + 0.5, 1, 1)
+        case 19: (x, row, length) = (0, 2, 1.5)
+        case 20...26: (x, row, length) = (CGFloat(index - 20) + 1.5, 2, 1)
+        case 27: (x, row, length) = (8.5, 2, 1.5)
+        case 28: (x, row, length) = (0, 3, 1.5)
+        case 29: (x, row, length) = (1.5, 3, 4.5)
+        case 30: (x, row, length) = (6, 3, 1.5)
+        default: (x, row, length) = (7.5, 3, 2.5)
+        }
+        return NSRect(x: 12 + x * unit, y: 46 + 43 * row, width: length * unit - 3, height: 38).integral
     }
 
     private func update(_ keys: String) {
@@ -229,18 +277,28 @@ final class InputPanel: NSView {
         refresh()
     }
 
-    private func select(_ slot: Int, suffix: String = "") {
+    fileprivate func select(_ slot: Int, suffix: String = "") {
         switch mode {
-        case 1:
+        case .ink:
             guard inkWords.indices.contains(slot) else { return }
             let text = inkWords[slot]
             canvas.clear()
             accept(text)
-        case 2:
+        case .latin:
+            switch slot {
+            case 19: shifted.toggle(); refresh()
+            case 27: editor?.deleteBackward(nil)
+            case 29: accept(" ")
+            case 31: accept("\n")
+            default:
+                guard keyboard.indices.contains(slot) else { return }
+                key(keyboard[slot])
+            }
+        case .symbols:
             let chars = Array(symbols[currentPage].1)
             guard chars.indices.contains(slot) else { return }
             accept(String(chars[slot]))
-        default:
+        case .pinyin:
             let index = currentPage * 6 + slot
             guard choices.indices.contains(index) else { return }
             let choice = choices[index]
@@ -250,23 +308,54 @@ final class InputPanel: NSView {
         begin()
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if mode == .latin, window?.firstResponder === self, let editor = editor,
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            switch event.charactersIgnoringModifiers {
+            case "z": editor.undoManager?.undo()
+            case "a": editor.selectAll(nil)
+            case "c": editor.copy(nil)
+            case "x": editor.cut(nil)
+            case "v": editor.paste(nil)
+            default: return super.performKeyEquivalent(with: event)
+            }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
             super.keyDown(with: event)
             return
         }
+        if mode == .latin {
+            switch event.keyCode {
+            case 53: window?.cancelOperation(nil)
+            case 51: editor?.deleteBackward(nil)
+            case 117: editor?.deleteForward(nil)
+            case 36, 76: accept("\n")
+            case 123: editor?.moveLeft(nil)
+            case 124: editor?.moveRight(nil)
+            case 125: editor?.moveDown(nil)
+            case 126: editor?.moveUp(nil)
+            default:
+                if let text = event.characters { key(text) }
+            }
+            return
+        }
         switch event.keyCode {
         case 53:
             if !composition.isEmpty { update("") }
-            else if mode == 1 && !canvas.empty { canvas.clear() }
+            else if mode == .ink && !canvas.empty { canvas.clear() }
             else { window?.cancelOperation(nil) }
         case 51, 117:
-            if mode == 1 { canvas.undoStroke() }
+            if mode == .ink { canvas.undoStroke() }
             else if !composition.isEmpty { update(String(composition.dropLast())) }
         case 123, 116: movePage(-1)
         case 124, 121: movePage(1)
         case 36, 76:
-            if mode == 1 { canvas.recognize() }
+            if mode == .ink { canvas.recognize() }
             else if !composition.isEmpty {
                 let text = composition
                 update("")
@@ -279,13 +368,21 @@ final class InputPanel: NSView {
     }
 
     func key(_ text: String) {
+        if mode == .latin {
+            guard text.utf8.count == 1, let code = text.utf8.first, (32...126).contains(code) else { return }
+            let letter = (65...90).contains(code) || (97...122).contains(code)
+            accept(shifted && letter ? text.uppercased() : text)
+            if shifted && letter { shifted = false; refresh() }
+            begin()
+            return
+        }
         if text == "-" || text == "=" { movePage(text == "-" ? -1 : 1); return }
-        if mode != 2, let number = Int(text), (1...6).contains(number), mode == 1 || !composition.isEmpty {
+        if mode != .symbols, let number = Int(text), (1...6).contains(number), mode == .ink || !composition.isEmpty {
             select(number - 1)
             return
         }
-        if text == " " && (mode == 1 || !composition.isEmpty) { select(0); return }
-        guard mode == 0 else { return }
+        if text == " " && (mode == .ink || !composition.isEmpty) { select(0); return }
+        guard mode == .pinyin else { return }
         if text == " " || Int(text) != nil {
             if composition.isEmpty { accept(text); begin() }
             return
@@ -316,20 +413,39 @@ func inputChecks() throws {
     try check(Pinyin.find("jintianxiawusandiankaihui").first?.text == "今天下午三点开会", "compose pinyin phrase")
     var output = ""
     let pad = InputPanel { output += $0 }
-    pad.configure(dark: true, accent: .white)
+    var style = Appearance.standard
+    style.switchPlan(pro: false)
+    pad.configure(style: style)
     for c in "nihaoshijie2 ." { pad.key(String(c)) }
     try check(output == "你好世界。", "select a prefix and continue composing")
     let ni = Pinyin.find("ni")
     for c in "ni=2" { pad.key(String(c)) }
     try check(ni.count > 7 && output.hasSuffix(ni[7].text), "second page candidate")
-    for width: CGFloat in [300, 470] {
-        pad.frame.size.width = width
-        for mode in 0...2 {
-            pad.showMode(mode)
-            if mode == 0 { pad.key("n") }
-            pad.layoutSubtreeIfNeeded()
-            try check(pad.subviews.filter { !$0.isHidden }.allSatisfy { pad.bounds.contains($0.frame) },
-                      "input mode \(mode) fits \(width)")
+    for english in [false, true] {
+        style.english = english
+        pad.configure(style: style)
+        output = ""
+        pad.showMode(1)
+        for c in "Draft 42, A+B=OK!" { pad.key(String(c)) }
+        try check(output == "Draft 42, A+B=OK!", "free direct English input preserves punctuation and case")
+        pad.select(19)
+        pad.select(0)
+        pad.select(29)
+        pad.select(1)
+        try check(output.hasSuffix("Q w"), "on-screen shift, space and lowercase keys")
+        pad.showMode(0)
+        for c in "nh " { pad.key(String(c)) }
+        try check(output.hasSuffix("你好"), "free pinyin is independent of interface language")
+        for width: CGFloat in [300, 470] {
+            pad.frame.size.width = width
+            for mode in 0...3 {
+                pad.showMode(mode)
+                if mode == 0 { pad.key("n") }
+                pad.layoutSubtreeIfNeeded()
+                let visible = pad.subviews.filter { !$0.isHidden }
+                try check(visible.allSatisfy { pad.bounds.contains($0.frame) && !$0.frame.isEmpty },
+                          "input mode \(mode) fits \(width), English UI = \(english)")
+            }
         }
     }
     pad.reset()
