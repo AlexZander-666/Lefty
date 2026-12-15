@@ -50,8 +50,6 @@ final class CapturePin: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         surface.image = image
         surface.imageScaling = .scaleProportionallyUpOrDown
-        surface.toolTip = style.l("拖动移动，滚动缩放，双击缩略或恢复。⌘C 复制，⇧⌘C 复制并关闭，Esc 关闭。",
-            "Drag to move, scroll to zoom, double-click to shrink or restore. ⌘C copies, ⇧⌘C copies and closes. Esc closes.")
         contentView?.addSubview(surface)
         func configure(_ button: NSButton, _ symbol: String, _ label: String, _ action: Selector) {
             button.title = ""
@@ -67,7 +65,7 @@ final class CapturePin: NSPanel {
         configure(smaller, "minus", style.l("缩小", "Zoom out"), #selector(shrinkImage))
         configure(larger, "plus", style.l("放大", "Zoom in"), #selector(enlargeImage))
         configure(scaleButton, "", style.l("恢复原始比例", "Reset zoom"), #selector(resetImage))
-        configure(dismiss, "xmark", style.l("关闭贴图  Esc", "Close image  Esc"), #selector(closeImage))
+        configure(dismiss, "xmark", style.l("关闭贴图", "Close image"), #selector(closeImage))
         let area = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         resizeImage(1, within: area, around: NSPoint(x: area.midX, y: area.midY))
     }

@@ -16,9 +16,11 @@ internal static partial class Checks
 {
     internal static async Task Startup(DesktopSession session)
     {
-        session.Start();
-        session.StartQuick();
-        var quick = (Quick)Application.Current.MainWindow;
+        // Launch animation is checked independently of shortcuts held by other apps.
+        session.Start(showConflictDialog: false);
+        Expect(Application.Current.MainWindow is Desk { IsVisible: true } && session.Tutorial == null,
+            "cold launch opens the workbench without an automatic tutorial");
+        var desk = (Desk)Application.Current.MainWindow;
         var splash = session.Launch;
         Expect((splash != null) == (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast),
             "startup respects system motion and contrast preferences");
@@ -27,7 +29,7 @@ internal static partial class Checks
             var elapsed = Stopwatch.StartNew();
             var screen = splash.Display;
             await Task.Delay(530);
-            Expect(splash.IsVisible && !splash.IsActive && quick.Entry.IsKeyboardFocused &&
+            Expect(splash.IsVisible && !splash.IsActive && desk.Editor.IsKeyboardFocused &&
                 splash.AllowsTransparency && !splash.ShowInTaskbar && splash.Topmost &&
                 Native.GetWindowRect(splash.Handle(), out var region) &&
                 region.Right - region.Left >= 160 &&
@@ -35,7 +37,7 @@ internal static partial class Checks
                 Math.Abs(region.Top + region.Bottom - screen.Top - screen.Bottom) <= 3,
                 "large transparent brand window centered on the active monitor without taking focus");
             Expect(splash.Light.Seconds is > 0 and < 1.1 && splash.EntryOpacity == 0,
-                "brand gets its own visible interval before quick entry");
+                "brand gets its own visible interval before the workbench");
             var frame = new RenderTargetBitmap((int)LaunchLight.Size, (int)LaunchLight.Size, 96, 96, PixelFormats.Pbgra32);
             frame.Render(splash.Light);
             var bytes = new byte[frame.PixelWidth * frame.PixelHeight * 4];
@@ -47,36 +49,52 @@ internal static partial class Checks
             while (splash.Light.Seconds < 1.25 && session.Launch != null && elapsed.ElapsedMilliseconds < 3500)
                 await Task.Delay(25);
             Expect(splash.Light.Seconds is > 1.1 and < 1.6 && splash.EntryOpacity is > 0 and < 1,
-                "quick entry fades in while the logo fades out");
+                "workbench fades in while the logo fades out");
             while (session.Launch != null && elapsed.ElapsedMilliseconds < 4000) await Task.Delay(30);
             Expect(!splash.IsVisible && elapsed.ElapsedMilliseconds is >= 1550 and < 4000,
                 "one shot completes in full and removes the splash");
             Console.WriteLine($"Startup transition finished in {elapsed.ElapsedMilliseconds} ms");
         }
         using var current = Process.GetCurrentProcess();
-        Expect(!session.WorkbenchLoaded && session.HasTray && Application.Current.MainWindow is Quick { IsVisible: true },
-            "only quick note and tray are needed at startup");
+        Expect(session.HasTray && desk.IsVisible && !Application.Current.Windows.OfType<Quick>().Any() && session.Tutorial == null,
+            "workbench and tray at startup without constructing a hidden quick editor");
         Console.WriteLine($"Keys: {session.Map.Entry}, {session.Map.Recent}, {session.Map.Desk}, {session.Map.Scan}");
-        Console.WriteLine($"Quick working set {current.WorkingSet64} bytes, private {current.PrivateMemorySize64} bytes");
-        Expect(session.Launch == null && quick.Opacity == 1 && quick.Entry.IsKeyboardFocused,
-            "quick note is fully visible with typing focus intact");
+        Console.WriteLine($"Workbench working set {current.WorkingSet64} bytes, private {current.PrivateMemorySize64} bytes");
+        Expect(session.Launch == null && desk.Opacity == 1 && desk.Editor.IsKeyboardFocused,
+            "workbench opens with typing focus");
+        desk.Editor.Text = "Workspace draft";
+        void QuickShortcut() => session.DispatchShortcut(session.Map.Global().Single(item => item.Hotkey == session.Map.Entry).Id);
+        var firstQuick = Stopwatch.StartNew();
+        QuickShortcut();
+        var quick = Application.Current.Windows.OfType<Quick>().Single();
+        Console.WriteLine($"First quick shortcut returned in {firstQuick.Elapsed.TotalMilliseconds:F1} ms");
+        await Task.Delay(150);
+        Expect(!desk.IsVisible && quick.Entry.IsKeyboardFocused && !quick.Recent.IsVisible && session.Launch == null,
+            "quick shortcut shows just the input box");
         quick.Entry.Text = "Quick launch";
-        quick.HandleKey(System.Windows.Input.Key.S, System.Windows.Input.ModifierKeys.Control);
-        Expect(!quick.IsVisible && quick.Count == 1, "save hides startup panel");
+        quick.HandleKey(Key.S, ModifierKeys.Control);
+        Expect(!quick.IsVisible && !desk.IsVisible && quick.Count == 1, "saving quick note leaves both windows hidden");
         session.ShowRecent();
         await Task.Delay(150);
-        Expect(!session.WorkbenchLoaded && quick.Recent.IsVisible, "history does not load workbench");
+        Expect(!desk.IsVisible && quick.Recent.IsVisible, "history stays separate from workbench");
         quick.Hide();
-        await Task.Delay(1500);
+        await Task.Delay(150);
         current.Refresh();
         Console.WriteLine($"Hidden working set {current.WorkingSet64} bytes, private {current.PrivateMemorySize64} bytes");
-        session.ShowDesk();
-        await Task.Delay(250);
-        Expect(session.WorkbenchLoaded && !quick.IsVisible, "open workbench on demand");
-        session.ShowEntry();
-        Expect(session.Launch == null, "no startup animation on shortcut recall");
-        await Task.Delay(200);
-        Expect(quick.IsVisible && quick.Count == 1 && quick.Entry.IsKeyboardFocused,
+        session.TrayClick(System.Windows.Forms.MouseButtons.Right);
+        Expect(!desk.IsVisible && !quick.IsVisible, "right click does not restore a window");
+        session.TrayClick(System.Windows.Forms.MouseButtons.Left);
+        session.TrayClick(System.Windows.Forms.MouseButtons.Left);
+        await Task.Delay(160);
+        Expect(desk.IsVisible && desk.Editor.IsKeyboardFocused && !quick.IsVisible && desk.Editor.Text == "Workspace draft" &&
+            session.Launch == null, "tray left click reveals the same workbench without toggling it off");
+        session.OpenTutorial();
+        await Task.Delay(160);
+        session.Tutorial!.HandleKey(Key.Escape);
+        Expect(desk.IsVisible && !quick.IsVisible, "manual tutorial returns to the workbench");
+        QuickShortcut();
+        await Task.Delay(150);
+        Expect(!desk.IsVisible && quick.Count == 1 && quick.Entry.IsKeyboardFocused,
             "return to quick note with history intact and ready to type");
         quick.Entry.Text = "Keep this draft";
         session.OpenTutorial();
@@ -87,29 +105,77 @@ internal static partial class Checks
         await Task.Delay(200);
         Expect(quick.Entry.IsKeyboardFocused && quick.Count == 1 && quick.Entry.Text == "Keep this draft",
             "dismissing the tour returns focus without altering drafts or history");
-        session.Dispose();
+        using var other = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--test-relaunch")
+            { UseShellExecute = false })!;
+        await other.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        for (int i = 0; !desk.IsVisible && i < 50; ++i) await Task.Delay(20);
+        Expect(other.ExitCode == 0 && desk.IsVisible && !quick.IsVisible && desk.Editor.Text == "Workspace draft" &&
+            quick.Entry.Text == "Keep this draft" && session.Launch == null,
+            "relaunch returns to workbench and leaves the quick draft intact");
+        // Additional HWNDs, tools and layout data must not warm up the startup measurements.
+        RestoredWindowChecks();
+    }
+
+    private static void RestoredWindowChecks()
+    {
+        // Apply the saved shape on a fresh HWND. Showing a rectangular desk
+        // first would already have set a finite viewport height.
+        foreach (var style in new[]
+        {
+            Appearance.Default with { Outline = Ticket, Aspect = 2.40625 },
+            Appearance.Default with { Outline = Ticket, Aspect = 1.95, English = true, Dark = true },
+            Appearance.Default with { Outline = ClayLayout.DefaultOutline(), Aspect = 1.75, Clay = true, Ivory = true }
+        })
+        {
+            var shortcuts = style.Clay ? KeyMap.Default.WithPins([Feature.Edit, Feature.Scan]).WithRemoval(true) : null;
+            var desk = new Desk(new AppearanceProfile(style, shortcuts)) { ShowActivated = false, Topmost = false, Opacity = 0 };
+            desk.UpdateShortcutHints();
+            desk.Show();
+            try
+            {
+                desk.UpdateLayout();
+                Expect(desk.Shell.Clip == null && desk.Edges.IsVisible && desk.Viewport.MaxHeight > 100 &&
+                    double.IsFinite(desk.DraftBox.Height) && desk.Editor.ActualHeight >= 32 &&
+                    desk.Editor.ActualHeight < desk.Viewport.MaxHeight &&
+                    (!style.Clay || (!desk.Mic.IsVisible && desk.DefaultBar.IsVisible && desk.ClaySurface.Children.Count == 0)),
+                    "legacy outlines open in a usable rectangular editor, clay=" + style.Clay + ", English=" + style.English);
+                desk.Editor.Text = "draft";
+                desk.ShowWords("sample");
+                desk.HandleKey(Key.Escape, ModifierKeys.None);
+                Expect(desk.Editor.Text == "draft" && !desk.Drawer.IsVisible &&
+                    double.IsFinite(desk.Editor.MinHeight) && desk.Editor.MinHeight >= 32,
+                    "restored layout survives opening and closing tools");
+            }
+            finally { desk.CleanUp(); desk.Close(); }
+        }
+        var flat = Appearance.Default with { Outline = [new(0, 0), new(.5, .5), new(1, 1)] };
+        var fallback = new Desk(new AppearanceProfile(flat)) { ShowActivated = false, Topmost = false, Opacity = 0 };
+        fallback.Show();
+        try
+        {
+            fallback.UpdateLayout();
+            Expect(fallback.Shell.Clip == null && fallback.Editor.IsVisible && fallback.Editor.ActualHeight > 0 &&
+                double.IsFinite(fallback.Viewport.MaxHeight),
+                "unusable saved outline starts in a rectangular editor");
+        }
+        finally { fallback.CleanUp(); fallback.Close(); }
     }
 
     private static async Task LaunchInterruptionChecks()
     {
-        // Exercise the non-per-pixel HWND route even on a desktop without Acrylic.
-        var target = new Quick(_ => { }) { AllowsTransparency = false };
-        var field = target.Entry;
+        var target = new Desk();
         var splash = new LaunchSplash(target);
         try
         {
-            splash.Present(target.ShowEntry);
+            splash.Present();
             await Task.Delay(160);
-            Expect(GetWindowRgnBox(target.Handle(), out _) == 1 && target.Opacity == 0 && field.IsKeyboardFocused,
-                "native backdrop stays masked until the editor fades in");
-            var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field)!, 0, Key.A)
-                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-            field.RaiseEvent(key);
-            Expect(!key.Handled && !splash.IsVisible && target.IsVisible && splash.EntryOpacity == 1 &&
-                GetWindowRgnBox(target.Handle(), out var bounds) > 1 && bounds.Right > 300,
-                "first key passes through and restores the rounded native window");
+            var field = target.Editor;
+            Expect(target.Opacity == 0 && field.IsKeyboardFocused, "workbench editor is ready during the intro");
+            TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, field, "Z"));
+            Expect(!splash.IsVisible && target.IsVisible && target.Opacity == 1 && field.Text == "Z" &&
+                field.IsKeyboardFocused, "typing through the intro keeps the first character and editing focus");
         }
-        finally { target.Shutdown(); }
+        finally { target.CleanUp(); target.Close(); }
     }
 
     private static async Task MoreChecks(Desk panel)
@@ -118,6 +184,19 @@ internal static partial class Checks
         var glass = new Snip(bounds) { Opacity = 0, ShowActivated = false };
         glass.Show();
         await Task.Delay(60);
+        void SnapshotOverlay(string name)
+        {
+            if (snapshots == null) return;
+            glass.UpdateLayout();
+            var view = (FrameworkElement)glass.Content;
+            var image = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            image.Render(view);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using var output = File.Create(Path.Combine(snapshots, name + ".png"));
+            png.Save(output);
+        }
+        SnapshotOverlay("snip-modes");
         var ok = Native.GetWindowRect(glass.Handle(), out var actual);
         Expect(ok && actual.Left == bounds.Left && actual.Top == bounds.Top &&
             actual.Right == bounds.Right && actual.Bottom == bounds.Bottom, "selection overlay covers requested pixel bounds");
@@ -126,45 +205,77 @@ internal static partial class Checks
             glass.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(glass)!,0,key)
                 { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         }
-        foreach (var (key,mode) in new[] { (Key.W,CaptureMode.Window), (Key.F,CaptureMode.Monitor),
-            (Key.D,CaptureMode.Delay), (Key.S,CaptureMode.Scroll), (Key.R,CaptureMode.Record), (Key.A,CaptureMode.Region) })
+        foreach (var (key,mode) in new[] { (Key.S,CaptureMode.Scroll), (Key.R,CaptureMode.Record), (Key.A,CaptureMode.Region) })
         {
             SelectMode(key);
             Expect(glass.SelectedMode == mode,"selection shortcut " + key + " chooses " + mode);
         }
+        foreach (var key in new[] { Key.W, Key.F, Key.D, Key.E, Key.T, Key.Q }) SelectMode(key);
+        Expect(glass.SelectedMode == CaptureMode.Region && glass.PendingAction == null,
+            "retired capture tools cannot be armed");
+        SelectMode(Key.O);
+        Expect(glass.PendingAction == Feature.Scan && glass.IsVisible, "OCR can be armed before drawing");
+        SelectMode(Key.O);
+        Expect(glass.PendingAction == null, "second press clears the armed action");
+        var region = new System.Drawing.Rectangle(48, 80, 195, 75);
+        glass.SelectArea(region);
+        SnapshotOverlay("snip-actions");
+        Expect(glass.HasSelection && glass.IsVisible && glass.Choice == null, "selection waits without acquiring pixels");
+        SelectMode(Key.Back);
+        Expect(!glass.HasSelection && glass.IsVisible, "restart selection without leaving capture");
+        glass.SelectArea(region);
         SelectMode(Key.Escape);
-        Expect(!glass.IsVisible,"escape dismisses the selector before acquiring pixels");
+        Expect(!glass.IsVisible && glass.Choice == null,"escape dismisses the selector before acquiring pixels");
+        foreach (var (key, action) in new[] { (Key.C, Feature.CopyCapture), (Key.Enter, Feature.CopyCapture),
+            (Key.P, Feature.PinCapture), (Key.O, Feature.Scan) })
+        {
+            glass = new Snip(bounds, true) { Opacity = 0, ShowActivated = false };
+            glass.Show();
+            glass.SelectArea(region);
+            SelectMode(key);
+            Expect(glass.Choice == new CaptureArea(region, CaptureMode.Region, action) && !glass.IsVisible,
+                "selection command without reading personal pixels " + key);
+        }
+        glass = new Snip(bounds, map: KeyMap.Default.WithPins([Feature.Scan]).WithRemoval(true))
+            { Opacity = 0, ShowActivated = false };
+        glass.Show();
+        SelectMode(Key.W);
+        glass.SelectArea(region);
+        SelectMode(Key.S);
+        SelectMode(Key.C);
+        Expect(glass.SelectedMode == CaptureMode.Region && glass.IsVisible && glass.Choice == null,
+            "removed capture modes and outputs cannot be invoked");
+        SelectMode(Key.O);
+        Expect(glass.Choice?.Action == Feature.Scan, "retain enabled OCR when other tools are removed");
         var scroll = ScrollCapture.RunAsync(bounds,Appearance.Default);
         ScrollCapture.StopAll();
         Expect(await scroll == null,"cancel scroll session before acquiring pixels");
-        var previous = Application.Current.Windows.Cast<Window>().ToArray();
-        var cancellation = panel.Dispatcher.BeginInvoke(new Action(() =>
-        {
-            var delay = Application.Current.Windows.Cast<Window>().Except(previous).Single();
-            delay.DialogResult = false;
-        }), System.Windows.Threading.DispatcherPriority.Loaded);
-        Expect(!CaptureDelay.Wait(Appearance.Default),"cancel delayed capture before acquiring pixels");
-        await cancellation;
+        await RelaunchChecks(panel);
+    }
 
+    private static async Task WpfReceiverChecks(Desk panel)
+    {
+        panel.ApplyAppearance(Appearance.Default with { Clay = true, Outline = ClayLayout.DefaultOutline(), Aspect = 1.75 });
         using (var receiver = StartFixture("--test-wpf"))
         {
             try
             {
-                var line = await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8));
+                var line = await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
                 Expect(long.TryParse(line, out var handle) && handle != 0, "independent WPF fixture");
                 Native.GetWindowThreadProcessId((nint)handle, out uint pid);
                 Expect(pid == receiver.Id, "verified WPF test process");
-                AllowSetForegroundWindow(receiver.Id);
+                await PrepareFixture(receiver, (nint)handle);
                 receiver.StandardInput.WriteLine("focus");
                 Expect(await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(4)) == "focused" &&
                     Native.GetForegroundWindow() == (nint)handle, "WPF fixture confirms editor focus");
-                Expect(panel.Bind(true, (nint)handle), "bind WPF: " + panel.Status.Text);
                 panel.Reveal();
-                await Task.Delay(80);
-                Expect(panel.Deliver(), "foreground WPF write: " + panel.Status.Text);
+                panel.RunFeature(Feature.Pick);
+                panel.RunFeature(Feature.Deliver);
+                Expect(!panel.Write.IsVisible && !panel.Pick.IsVisible && !panel.BindingRow.IsVisible &&
+                    !panel.Mold.IsVisible, "legacy layouts do not expose old picker controls");
                 receiver.StandardInput.WriteLine("read");
-                Expect(await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(4)) == panel.Editor.Text,
-                    "verified WPF text");
+                Expect(await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(4)) == "",
+                    "retired commands do not write to a WPF field");
             }
             finally
             {
@@ -176,6 +287,11 @@ internal static partial class Checks
             }
         }
 
+    }
+
+    private static async Task RelaunchChecks(Desk panel)
+    {
+        panel.ApplyAppearance(Appearance.Default);
         panel.Reveal();
         panel.Fold();
         using (var other = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--test-relaunch")
@@ -189,19 +305,56 @@ internal static partial class Checks
         }
 
         var testWindow = panel.Handle();
+        panel.Fold();
         var defaults = KeyMap.Default;
-        bool reserved = defaults.Pick.Register(testWindow, 77);
-        using var session = new DesktopSession(AppearanceProfile.Default, panel);
+        bool reserved = defaults.Scan.Register(testWindow, 77);
+        string? copied = null;
+        using var session = new DesktopSession(AppearanceProfile.Default, panel, text => copied = text);
+        bool conflictShown = false;
+        _ = panel.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = Application.Current.Windows.OfType<Confirmation.Dialog>().FirstOrDefault(d => d.IsVisible);
+            if (dialog == null) return;
+            conflictShown = dialog.Owner == panel && dialog.Message.Text.Contains(defaults.Scan.ToString()) &&
+                dialog.Message.Text.Contains("冲突") && dialog.CancelAction.IsDefault &&
+                System.Windows.Automation.AutomationProperties.GetName(dialog.AcceptAction).Contains("快捷键");
+            dialog.CancelAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         session.Start();
+        Expect(conflictShown && session.Launch == null && panel.IsVisible,
+            "startup warns once about occupied keys and offers shortcut settings without changing the map");
         defaults = session.Map;
         Expect(defaults == KeyMap.Default, "occupied keys keep the same default layout");
         Console.WriteLine($"Active map: {defaults.Entry}, {defaults.Recent}, {defaults.Desk}, {defaults.Scan}");
         Expect(session.HasTray, "tray created with app icon");
+        Expect(!Application.Current.Windows.OfType<Quick>().Any(), "shortcut conflicts leave quick editor deferred");
         Expect(!session.TrayMenuLoaded, "tray commands deferred until first context request");
         session.PrepareTrayMenu();
         Expect(session.TrayMenuLoaded, "tray context request materializes commands");
-        Expect(!session.HasKey('V') && panel.Status.Text.Contains("冲突"), "hotkey conflict visible");
-        Console.WriteLine($"Hotkey availability: entry/history={session.QuickKeysRegistered}, workspace={session.HasKey('L')}, capture={session.HasKey('O')}, pick={reserved}");
+        Expect(!session.HasKey('V') && !session.HasKey('O') && panel.Status.Text.Contains("冲突"), "hotkey conflict visible");
+        Expect(panel.HandleKey(Key.S, ModifierKeys.Control) && copied == panel.Editor.Text && panel.IsVisible &&
+            Application.Current.Windows.OfType<Quick>().Single() is { Count: 1, IsVisible: false } saved &&
+            saved.Handle() == 0, "workspace save before first quick launch keeps the note without creating another HWND");
+        session.DispatchShortcut(defaults.Global().Single(item => item.Hotkey == defaults.Entry).Id);
+        await Task.Delay(100);
+        Expect(session.Launch == null && !panel.IsVisible &&
+            Application.Current.Windows.OfType<Quick>().Single(q => q.IsVisible).Entry.IsVisible,
+            "quick shortcut after the startup warning leaves only the input box");
+        session.TrayClick(System.Windows.Forms.MouseButtons.Left);
+        Expect(panel.IsVisible && !Application.Current.Windows.OfType<Quick>().Any(q => q.IsVisible),
+            "tray click replaces the input box with the workbench");
+        panel.Editor.Focus();
+        var currentDraft = panel.Editor.Text;
+        var quickWindow = Application.Current.Windows.OfType<Quick>().Single();
+        quickWindow.Entry.Text = "separate draft";
+        int beforeSave = quickWindow.Count;
+        copied = null;
+        Expect(beforeSave == 1 && panel.HandleKey(Key.S, ModifierKeys.Control) && copied == currentDraft && quickWindow.Count == beforeSave + 1 &&
+            panel.Editor.Text == currentDraft && quickWindow.Entry.Text == "separate draft" &&
+            !panel.HandleKey(Key.V, ModifierKeys.Control), "workspace save prepares paste without changing either draft or intercepting Ctrl+V");
+        Expect(panel.HandleKey(Key.S, ModifierKeys.Control, repeat: true) && quickWindow.Count == beforeSave + 1,
+            "holding Save never creates duplicate entries");
+        Console.WriteLine($"Hotkey availability: entry/history={session.QuickKeysRegistered}, workspace={session.HasKey('L')}, capture={session.HasKey('O')}");
         Expect(session.TryKeys(defaults) != null, "conflicting map not saved");
         if (reserved) Native.UnregisterHotKey(testWindow, 77);
         // Exercise a complete registration even where another program owns Ctrl+1 to Ctrl+3.
@@ -221,7 +374,7 @@ internal static partial class Checks
             }
         }
         if (error != null) Console.WriteLine("SKIP hotkeys already in use: " + error);
-        else Expect(session.QuickKeysRegistered && session.HasKey('V'), "complete map restored");
+        else Expect(session.QuickKeysRegistered && session.HasKey('O') && !session.HasKey('V'), "complete map restored");
         session.Dispose();
         Expect(!session.HasTray, "tray removed");
         if (error == null)
@@ -239,7 +392,7 @@ internal static partial class Checks
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
         var app = new Application();
         var field = new TextBox();
-        var window = new Window { Title = "纸波纹 · WPF 跨进程验证", Width = 270, Height = 85, ShowInTaskbar=false, Content = field };
+        var window = new Window { Title = "左助 · WPF 跨进程验证", Width = 270, Height = 85, ShowInTaskbar=false, Content = field };
         window.ContentRendered += async (_, _) =>
         {
             window.Activate();

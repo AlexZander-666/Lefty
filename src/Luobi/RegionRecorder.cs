@@ -61,13 +61,23 @@ internal sealed partial class RegionRecorder : Window
         Palette.Apply(this, style);
         SetResourceReference(BackgroundProperty, "Paper");
         SetResourceReference(ForegroundProperty, "Ink");
-        Title = T("纸波纹 · 区域录屏", "Zephyr · Record region");
+        Title = T("左助 · 区域录屏", "Lefty · Record region");
         Width = 370;
         SizeToContent = SizeToContent.Height;
         FontSize = 14;
         Topmost = true;
         ResizeMode = ResizeMode.NoResize;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        bool positioned = false;
+        void Adjust()
+        {
+            if (!IsLoaded || !IsVisible) return;
+            PlaceControls(positioned);
+            positioned = true;
+        }
+        Loaded += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Adjust));
+        SizeChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Adjust));
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Adjust));
         Content = new StackPanel
         {
             Margin = new Thickness(18),
@@ -111,6 +121,17 @@ internal sealed partial class RegionRecorder : Window
         };
     }
 
+    private void PlaceControls(bool keepPosition)
+    {
+        if (!IsLoaded || !IsVisible || !Native.GetWindowRect(this.Handle(), out var r)) return;
+        var frame = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+        var screen = keepPosition ? System.Windows.Forms.Screen.FromHandle(this.Handle()) :
+            System.Windows.Forms.Screen.FromRectangle(area);
+        var placed = ScrollCapture.PlaceControls(area, screen.WorkingArea, frame, keepPosition);
+        if (placed.Location != frame.Location)
+            Native.SetWindowPos(this.Handle(), 0, placed.Left, placed.Top, 0, 0, 0x15);
+    }
+
     private void Explain()
     {
         bool video = format.SelectedIndex == 0;
@@ -146,13 +167,13 @@ internal sealed partial class RegionRecorder : Window
             var ffmpeg = await FindAsync(session.Token);
             session.Token.ThrowIfCancellationRequested();
             if (ffmpeg == null)
-                throw new InvalidOperationException(T("请安装支持 gdigrab 的 FFmpeg 并将其加入 PATH，重启纸波纹后重试。",
-                    "Install FFmpeg with gdigrab, add it to PATH and restart Zephyr."));
+                throw new InvalidOperationException(T("请安装支持 gdigrab 的 FFmpeg 并将其加入 PATH，重启左助后重试。",
+                    "Install FFmpeg with gdigrab, add it to PATH and restart Lefty."));
             var ext = ((string)format.SelectedItem).ToLowerInvariant();
             var save = new SaveFileDialog
             {
                 AddToRecent = false, DefaultExt = "." + ext, Filter = $"{format.SelectedItem}|*.{ext}",
-                FileName = $"Zephyr-{DateTime.Now:yyyyMMdd-HHmmss}.{ext}", OverwritePrompt = false
+                FileName = $"Lefty-{DateTime.Now:yyyyMMdd-HHmmss}.{ext}", OverwritePrompt = false
             };
             if (save.ShowDialog(this) != true || session.IsCancellationRequested) return;
             string path = save.FileName;

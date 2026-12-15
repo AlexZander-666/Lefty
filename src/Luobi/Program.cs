@@ -10,6 +10,7 @@ internal static class Program
 {
     private const string InstanceName = @"Local\Luobi.1.";
     internal static bool Testing { get; private set; }
+    internal static string? MinerUToken { get; private set; }
 
     [STAThread]
     private static int Main(string[] args)
@@ -18,6 +19,10 @@ internal static class Program
         if (args is ["--test-wpf"]) { Checks.WpfFixture(); return 0; }
         bool probe = args is ["--test-relaunch"];
         Testing = probe || Array.IndexOf(args, "--self-test") >= 0;
+        // Keep an optional token out of the environment inherited by helper
+        // programs. The user's Windows settings and parent process are unchanged.
+        if (!Testing && Features.MinerUAvailable) MinerUToken = Environment.GetEnvironmentVariable("MINERU_API_KEY");
+        Environment.SetEnvironmentVariable("MINERU_API_KEY", null, EnvironmentVariableTarget.Process);
         if (Testing)
         {
             Native.AttachConsole(uint.MaxValue);
@@ -34,24 +39,19 @@ internal static class Program
         // A compact text window needs no dedicated GPU surfaces or animation loop.
         System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        if (!Testing)
+        if (!Testing || Array.IndexOf(args, "--startup-only") >= 0)
         {
-            using var session = new DesktopSession(AppearanceStore.Load(AppearanceStore.FilePath));
+            using var session = new DesktopSession(Testing ? AppearanceProfile.Default : AppearanceStore.Load(AppearanceStore.FilePath));
             var resume = ThreadPool.RegisterWaitForSingleObject(wake, (_,_) =>
-                app.Dispatcher.BeginInvoke(new Action(session.ShowEntry)), null, -1, false);
-            app.Startup += (_, _) => session.Start();
-            try { return app.Run(); }
-            finally { resume.Unregister(null); }
-        }
-        if (Array.IndexOf(args, "--startup-only") >= 0)
-        {
-            using var launch = new DesktopSession(AppearanceProfile.Default);
-            app.Startup += async (_, _) =>
+                app.Dispatcher.BeginInvoke(new Action(session.ShowDesk)), null, -1, false);
+            if (!Testing) app.Startup += (_, _) => session.Start();
+            else app.Startup += async (_, _) =>
             {
-                try { await Checks.Startup(launch); app.Shutdown(0); }
+                try { await Checks.Startup(session); app.Shutdown(0); }
                 catch (Exception ex) { Console.WriteLine("FAIL " + ex); app.Shutdown(1); }
             };
-            return app.Run();
+            try { return app.Run(); }
+            finally { resume.Unregister(null); }
         }
         var panel = new Desk();
         app.MainWindow = panel;

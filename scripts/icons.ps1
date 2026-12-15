@@ -16,7 +16,7 @@ $planes = foreach ($path in $svg.svg.path) {
     }
     [pscustomobject]@{ Brush = $fold; Geometry = [Windows.Media.Geometry]::Parse($path.d) }
 }
-function ConvertTo-ZBWPng([int]$Size, [bool]$Tile) {
+function ConvertTo-LeftyPng([int]$Size, [bool]$Tile) {
     $visual = [Windows.Media.DrawingVisual]::new()
     $context = $visual.RenderOpen()
     $ink = [Windows.Media.Brushes]::Black
@@ -42,10 +42,10 @@ function ConvertTo-ZBWPng([int]$Size, [bool]$Tile) {
     $buffer = [IO.MemoryStream]::new()
     try { $encoder.Save($buffer); return ,$buffer.ToArray() } finally { $buffer.Dispose() }
 }
-[IO.File]::WriteAllBytes((Join-Path $assets 'Mark.png'), (ConvertTo-ZBWPng 256 $false))
-[IO.File]::WriteAllBytes((Join-Path $assets 'ZBW.png'), (ConvertTo-ZBWPng 1024 $true))
+[IO.File]::WriteAllBytes((Join-Path $assets 'Mark.png'), (ConvertTo-LeftyPng 256 $false))
+[IO.File]::WriteAllBytes((Join-Path $assets 'Lefty.png'), (ConvertTo-LeftyPng 1024 $true))
 $sizes = 16,24,32,48,64,128,256
-$frames = foreach ($size in $sizes) { ,(ConvertTo-ZBWPng $size $true) }
+$frames = foreach ($size in $sizes) { ,(ConvertTo-LeftyPng $size $true) }
 $stream = [IO.MemoryStream]::new()
 $writer = [IO.BinaryWriter]::new($stream)
 try {

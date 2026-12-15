@@ -44,7 +44,6 @@ internal partial class DictationBar : UserControl
     private DictationAnchor anchor;
     private CancellationTokenSource? processing;
     private bool english;
-    internal Chord? Shortcut { get; private set; }
     internal event Action? SettingsRequested;
     internal bool Active => Visibility == Visibility.Visible;
 
@@ -71,7 +70,7 @@ internal partial class DictationBar : UserControl
     internal void Configure(bool isEnglish, Chord? key)
     {
         english = isEnglish;
-        Shortcut = key;
+        AutomationProperties.SetAcceleratorKey(mic, key?.ToString() ?? "");
         UpdateHint();
     }
 
@@ -79,7 +78,7 @@ internal partial class DictationBar : UserControl
     {
         bool recording = Wave.Visibility == Visibility.Visible;
         string label = recording ? L("结束并转写", "Stop and transcribe") : L("语音听写", "Dictate");
-        mic.ToolTip = label + (Shortcut is { } key ? "  " + key : "");
+        mic.ToolTip = label;
         AutomationProperties.SetName(mic, label);
         if (recording) mic.SetResourceReference(BackgroundProperty, "Accent");
         else mic.ClearValue(BackgroundProperty);

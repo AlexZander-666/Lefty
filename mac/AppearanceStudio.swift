@@ -1,12 +1,5 @@
 import AppKit
 
-private extension NSColor {
-    var studioHex: String {
-        [redComponent, greenComponent, blueComponent]
-            .map { String(format: "%02X", Int((min(1, max(0, $0)) * 255).rounded())) }.joined()
-    }
-}
-
 // A macOS 26 offscreen capture can omit the sheet backing and the text in
 // glass controls. Draw the same opaque surfaces for live and cached views.
 final class StudioPaper: NSView {
@@ -26,7 +19,7 @@ private func drawStudioLabel(_ text: String, in rect: CGRect, ink: NSColor) {
 
 final class StudioButton: NSButton {
     var style = Appearance.standard { didSet { needsDisplay = true } }
-    var primary = false
+    var primary = false { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
         let color = primary && isEnabled ? style.ink : style.layer
@@ -61,16 +54,12 @@ final class AppearanceStudio: NSWindowController {
     private var style: Appearance
     private let apply: (Appearance) -> Void
     private var history: [DraftLook] = []
-    private let canvas = ShapeBoard(frame: NSRect(x: 22, y: 206, width: 510, height: 218))
+    private let canvas = ShapeBoard(frame: NSRect(x: 22, y: 168, width: 510, height: 256))
     private let language = StudioSegments(frame: .zero)
     private let presets = StudioSegments(frame: .zero)
     private let theme = StudioSegments(frame: .zero)
-    private let color = NSColorWell()
-    private let code = NSTextField(string: "")
-    private let guide = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
     private let heading = NSTextField(labelWithString: "")
-    private let accentLabel = NSTextField(labelWithString: "")
     private let undoButton = StudioButton(frame: .zero)
     private let sketch = StudioButton(frame: .zero)
     private let submit = StudioButton(frame: .zero)
@@ -78,12 +67,13 @@ final class AppearanceStudio: NSWindowController {
     private let cancel = StudioButton(frame: .zero)
     private var importing = false
 
-    init(style: Appearance, apply: @escaping (Appearance) -> Void) {
+    init(style: Appearance, shortcuts: Shortcuts = Shortcuts(), apply: @escaping (Appearance) -> Void) {
         self.style = style
         self.apply = apply
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 554, height: 490),
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
+        canvas.shortcuts = shortcuts
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.center()
@@ -108,19 +98,13 @@ final class AppearanceStudio: NSWindowController {
         canvas.registerForDraggedTypes([.fileURL])
         canvas.onStroke = { [weak self] points in self?.accept(points) }
         canvas.onImport = { [weak self] url in self?.read(url) }
-        place(presets, 20, 163, 228, #selector(changePreset))
-        place(undoButton, 258, 163, 78, #selector(revert))
-        place(sketch, 378, 163, 158, #selector(chooseFile))
-        for field in [guide, message] {
-            field.font = .systemFont(ofSize: 12)
-            field.lineBreakMode = .byWordWrapping
-            field.maximumNumberOfLines = 2
-        }
-        place(guide, 24, 125, 508)
-        place(theme, 20, 84, 228, #selector(changeTheme))
-        place(accentLabel, 282, 78, 64)
-        place(color, 350, 84, 46, #selector(pickColor))
-        place(code, 404, 84, 126, #selector(editColor))
+        place(presets, 20, 125, 228, #selector(changePreset))
+        place(undoButton, 258, 125, 78, #selector(revert))
+        place(sketch, 378, 125, 158, #selector(chooseFile))
+        message.font = .systemFont(ofSize: 12)
+        message.lineBreakMode = .byWordWrapping
+        message.maximumNumberOfLines = 2
+        place(theme, 20, 84, 516, #selector(changeTheme))
         place(message, 24, 49, 506)
         place(defaults, 16, 14, 158, #selector(resetLook))
         place(cancel, 344, 14, 90, #selector(dismiss))
@@ -133,7 +117,7 @@ final class AppearanceStudio: NSWindowController {
 
     private func localize() {
         let l = style.l
-        window?.title = l("纸波纹", "Zephyr")
+        window?.title = l("左助", "Lefty")
         heading.stringValue = l("外观", "Appearance")
         func labels(_ control: NSSegmentedControl, _ text: [String], _ name: String) {
             for (i, value) in text.enumerated() { control.setLabel(value, forSegment: i) }
@@ -144,12 +128,7 @@ final class AppearanceStudio: NSWindowController {
         labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))
         undoButton.title = l("撤销", "Undo")
         sketch.title = l("导入素描…", "Import Sketch…")
-        guide.stringValue = l("在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。",
-                              "Draw one continuous outline above or drop in a sketch. Release to close the shape.")
-        accentLabel.stringValue = l("强调色", "Accent")
-        code.toolTip = l("输入六位颜色值，留空跟随主题。", "Enter six hex digits. Leave blank to follow the theme.")
-        code.setAccessibilityLabel(l("强调色 HEX", "Accent hex code"))
-        color.setAccessibilityLabel(l("选择强调色", "Choose an accent color"))
+        canvas.toolTip = l("画出轮廓，拖动圆点捏形。", "Draw a shape and drag the dots to reshape it.")
         defaults.title = l("恢复默认", "Restore Defaults")
         cancel.title = l("取消", "Cancel")
         submit.title = l("应用", "Apply")
@@ -163,19 +142,14 @@ final class AppearanceStudio: NSWindowController {
         window?.contentView?.needsDisplay = true
         for group in [language, theme, presets] { group.style = style }
         for button in [defaults, cancel, undoButton, sketch, submit] { button.style = style }
-        for label in [heading, accentLabel, code] { label.textColor = style.ink }
-        for label in [message, guide] { label.textColor = style.secondary }
-        code.backgroundColor = style.layer
+        heading.textColor = style.ink
+        message.textColor = style.secondary
         canvas.style = style
         canvas.enabled = !importing
         language.selectedSegment = style.english ? 1 : 0
         theme.selectedSegment = style.dark ? 1 : style.ivory ? 2 : 0
         presets.selectedSegment = [DraftShape.round, .oval, .bubble].firstIndex(of: style.current.shape) ?? -1
-        color.color = style.accent
-        code.stringValue = "#" + style.accent.studioHex
-        code.isEnabled = !importing
-        color.isEnabled = code.isEnabled
-        sketch.isEnabled = code.isEnabled
+        sketch.isEnabled = !importing
         undoButton.isEnabled = !history.isEmpty && !importing
         language.isEnabled = !importing
         defaults.isEnabled = !importing
@@ -211,24 +185,6 @@ final class AppearanceStudio: NSWindowController {
         if shapes.indices.contains(presets.selectedSegment) { change { $0.shape = shapes[presets.selectedSegment] } }
     }
 
-    @objc private func pickColor() {
-        guard let rgb = color.color.usingColorSpace(.sRGB) else { return }
-        change { $0.hex = rgb.studioHex }
-    }
-
-    @objc private func editColor() {
-        let input = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if input.isEmpty { change { $0.hex = "202020" }; return }
-        let hex = (input.hasPrefix("#") ? String(input.dropFirst()) : input).uppercased()
-        guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }) else {
-            message.stringValue = style.l("请输入六位颜色值，例如 #45807A。", "Enter six hex digits, e.g. #45807A.")
-            return
-        }
-        // Applying an unchanged adaptive color must not freeze it as a custom one.
-        if hex == style.accent.studioHex { refresh(); return }
-        change { $0.hex = hex }
-    }
-
     @objc private func resetLook() { change { $0 = DraftLook() } }
     @objc private func revert() {
         guard !importing, let look = history.popLast() else { return }
@@ -258,7 +214,6 @@ final class AppearanceStudio: NSWindowController {
 
     private func read(_ url: URL) {
         guard !importing else { return }
-        color.deactivate()
         importing = true
         refresh()
         Task { [weak self] in
@@ -274,13 +229,11 @@ final class AppearanceStudio: NSWindowController {
         }
     }
 
-    @objc private func dismiss() { color.deactivate(); close() }
+    @objc private func dismiss() { close() }
 
     @objc func commit() {
         guard !importing else { return }
         window?.makeFirstResponder(nil)
-        editColor()
-        guard message.stringValue.isEmpty else { return }
         let size = window?.screen?.visibleFrame.size ?? CGSize(width: 1280, height: 720)
         guard style.canFit(on: size) else {
             message.stringValue = OutlineError.cramped.message(style)
@@ -293,6 +246,11 @@ final class AppearanceStudio: NSWindowController {
 
 private final class ShapeBoard: NSView {
     var style = Appearance.standard { didSet { needsDisplay = true } }
+    var shortcuts = Shortcuts()
+    private var handles: OutlineHandles?
+    private var pulling: (Int, CGPoint)?
+    private let spring = SpringFeedback()
+    private var bounce: CGFloat = 0
     var enabled = true {
         didSet {
             if !enabled { stroke.removeAll() }
@@ -315,13 +273,18 @@ private final class ShapeBoard: NSView {
             let line = NSBezierPath()
             line.move(to: start)
             for p in stroke.dropFirst() { line.line(to: p) }
+            if pulling != nil {
+                line.close()
+                style.paper.setFill()
+                line.fill()
+            }
             style.ink.setStroke()
             line.lineWidth = 2.5
             line.stroke()
             return
         }
         let shape = style.current.shape
-        let w = min(bounds.width - 32, (bounds.height - 32) * shape.aspect)
+        let w = min(bounds.width - 32, (bounds.height - 32) * shape.aspect) * (1 + 0.055 * bounce)
         let h = w / shape.aspect
         let outline = CGRect(x: bounds.midX - w / 2, y: bounds.midY - h / 2, width: w, height: h)
         let path = shape.path(in: outline)
@@ -329,6 +292,14 @@ private final class ShapeBoard: NSView {
         path.fill()
         style.edge.setStroke()
         path.stroke()
+        handles = OutlineHandles(shape: shape, rect: outline)
+        if let handles {
+            style.accent.setFill()
+            for i in handles.indices {
+                let p = handles.points[i]
+                NSBezierPath(ovalIn: CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7)).fill()
+            }
+        }
         guard let rect = shape.interior()?.scaled(to: outline) else { return }
         let scale = min(rect.width / 492, rect.height / 228)
         func label(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ ink: NSColor) {
@@ -337,24 +308,45 @@ private final class ShapeBoard: NSView {
                 .font: NSFont.systemFont(ofSize: size * scale), .foregroundColor: ink
             ])
         }
-        label(style.l("纸波纹", "Zephyr"), 21, 187, 16, style.ink)
         label("•••     —", 414, 187, 16, style.secondary)
+        LuobiMark.template(18, label: style.l("左助", "Lefty"))?.draw(in:
+            CGRect(x: rect.minX + 21 * scale, y: rect.minY + 187 * scale, width: 18 * scale, height: 18 * scale))
+        for (i, action) in [LeftyCommand.appearance, .pin].filter({ shortcuts.enabled($0) }).enumerated() {
+            let icon = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.name(style))
+            icon?.draw(in: CGRect(x: rect.minX + CGFloat(54 + 34 * i) * scale,
+                                  y: rect.minY + 187 * scale, width: 17 * scale, height: 17 * scale))
+        }
         label(style.l("写下此刻的想法…", "Write down a thought…"), 21, 138, 18, style.secondary)
-        let button = CGRect(x: rect.minX + 400 * scale, y: rect.minY + 14 * scale, width: 72 * scale, height: 32 * scale)
-        style.accent.setFill()
-        NSBezierPath(roundedRect: button, xRadius: 16 * scale, yRadius: 16 * scale).fill()
-        label(style.l("复制", "Copy"), style.english ? 419 : 422, 20, 14, style.onAccent)
+        let tools = shortcuts.toolbar
+        for (i, action) in tools.prefix(10).enumerated() {
+            let icon = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.name(style))
+            icon?.draw(in: CGRect(x: rect.minX + CGFloat(21 + 37 * i) * scale,
+                                  y: rect.minY + 20 * scale, width: 17 * scale, height: 17 * scale))
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
         guard enabled else { return }
-        stroke = [convert(event.locationInWindow, from: nil)]
+        let p = convert(event.locationInWindow, from: nil)
+        if let handles, let index = handles.handle(at: p) {
+            pulling = (index, p)
+            stroke = handles.points
+        } else {
+            pulling = nil
+            stroke = [p]
+        }
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard enabled, let last = stroke.last, stroke.count < 8192 else { return }
+        guard enabled, let last = stroke.last else { return }
         var p = convert(event.locationInWindow, from: nil)
+        if let (index, start) = pulling, let handles {
+            stroke = handles.pulling(index, by: CGPoint(x: p.x - start.x, y: p.y - start.y), within: bounds)
+            needsDisplay = true
+            return
+        }
+        guard stroke.count < 8192 else { return }
         p.x = min(bounds.maxX, max(bounds.minX, p.x))
         p.y = min(bounds.maxY, max(bounds.minY, p.y))
         if hypot(p.x - last.x, p.y - last.y) >= 1.5 { stroke.append(p); needsDisplay = true }
@@ -365,8 +357,13 @@ private final class ShapeBoard: NSView {
         mouseDragged(with: event)
         let points = stroke
         stroke.removeAll()
+        pulling = nil
         needsDisplay = true
         onStroke?(points)
+        spring.play { [weak self] value in
+            self?.bounce = value
+            self?.needsDisplay = true
+        }
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

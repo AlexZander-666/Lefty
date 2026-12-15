@@ -1,0 +1,59 @@
+<UserControl x:Class="Luobi.TranslationPreview" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Visibility="Collapsed" Focusable="False" Foreground="{DynamicResource Ink}" FontSize="12">
+ <UserControl.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Padding" Value="6,2"/>
+   <Setter Property="MinHeight" Value="26"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Face" Background="{TemplateBinding Background}" BorderThickness="1"
+              CornerRadius="6" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Face" Property="Background" Value="{DynamicResource Hover}"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".65"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".45"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+ <Border x:Name="Card" Background="{DynamicResource Layer}" CornerRadius="10" Padding="7,5,6,6">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="26"/><RowDefinition x:Name="ResultRow" Height="47"/></Grid.RowDefinitions>
+   <DockPanel>
+    <Button x:Name="Dismiss" DockPanel.Dock="Right" Width="26" Padding="0" Click="DismissClick">
+     <Path Style="{x:Null}" Data="M2,2 L12,12 M12,2 L2,12" Width="14" Height="14"
+           Stroke="{DynamicResource Secondary}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+    </Button>
+    <Button x:Name="Copy" DockPanel.Dock="Right" Click="CopyClick" Margin="0,0,3,0"/>
+    <Grid>
+     <TextBlock x:Name="Direction" Margin="5,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+     <StackPanel x:Name="Targets" Orientation="Horizontal">
+      <Button x:Name="ToChinese" Click="TargetClick"/>
+      <Button x:Name="ToEnglish" Click="TargetClick" Margin="3,0,0,0"/>
+     </StackPanel>
+    </Grid>
+   </DockPanel>
+   <TextBlock x:Name="Status" Grid.Row="1" Margin="5,3,4,0" Foreground="{DynamicResource Secondary}"
+              VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+   <TextBox x:Name="Output" Grid.Row="1" Margin="2,3,0,0" Padding="0" Style="{x:Null}" IsReadOnly="True"
+            IsUndoEnabled="False" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}"
+            ContextMenu="{x:Null}" FontSize="14" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+            TextWrapping="Wrap" AcceptsReturn="True" InputMethod.IsInputMethodEnabled="False"/>
+  </Grid>
+ </Border>
+</UserControl>

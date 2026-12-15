@@ -20,7 +20,7 @@ internal sealed class RegionRecorderAudio : IDisposable
     private WasapiCapture? first, second;
     private BufferedWaveProvider? primary, secondary;
     private volatile bool failed;
-    internal string Name { get; } = "Zephyr-" + Guid.NewGuid().ToString("N");
+    internal string Name { get; } = "Lefty-" + Guid.NewGuid().ToString("N");
 
     internal RegionRecorderAudio()
     {

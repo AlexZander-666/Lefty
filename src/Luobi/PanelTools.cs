@@ -22,18 +22,19 @@ public partial class Desk
     private int toolVersion;
     private int from, to;
 
-    private void CloseDrawer()
+    private void CloseDrawer(bool reopening = false)
     {
         captureOcr?.Cancel();
         captureOcr = null;
         CancelImageJob();
-        bool resize = !quitting && Drawer.Visibility == Visibility.Visible && appearance.Outline.Length != 0;
+        bool resize = !reopening && !quitting && Drawer.IsVisible;
         if (Drawer.IsVisible) ClearStatus();
         ++toolVersion;
-        Drawer.Visibility = Extra.Visibility = Query.Visibility = Tools.Visibility = Visibility.Collapsed;
+        Drawer.Visibility = Query.Visibility = Tools.Visibility = Visibility.Collapsed;
         ResultScroll.Visibility = Visibility.Visible;
         Viewport.ScrollToTop();
         recognized = "";
+        CopyFull.IsEnabled = false;
         search = null;
         PicturePreview.Source = null;
         capture = null;
@@ -46,7 +47,8 @@ public partial class Desk
         }
         Results.Children.Clear();
         ResultScroll.ScrollToTop();
-        if (resize) ApplyAppearance(appearance);
+        // Fit before the first collapsed frame, while retaining a manual size.
+        if (resize) SizeWorkspace(ShapeLayout.WorkArea(this));
     }
 
     private void ShowDrawer(string title, bool stopFollowing = true)
@@ -54,7 +56,7 @@ public partial class Desk
         Voice.Cancel();
         CancelTyping();
         if (stopFollowing) StopFollowing();
-        CloseDrawer();
+        CloseDrawer(reopening: true);
         DrawerTitle.Text = this.T(title);
         Drawer.Visibility = Visibility.Visible;
         if (appearance.Outline.Length > 0)
@@ -69,16 +71,53 @@ public partial class Desk
         }
     }
 
+    private static readonly Feature[] MoreTools =
+    [
+        Feature.Desk, Feature.Save, Feature.VoiceSettings, Feature.FileSearch, Feature.Tutorial,
+        Feature.Uninstall, Feature.Updates, Feature.ResetAppearance, Feature.CopyNote, Feature.ClearRecent
+    ];
+
     private void MoreClick(object sender, RoutedEventArgs e)
     {
-        if (Extra.IsVisible) { CloseDrawer(); Editor.Focus(); return; }
-        ShowDrawer("更多", false);
-        Extra.Visibility = Visibility.Visible;
-        ResultScroll.Visibility = Visibility.Collapsed;
-        Customize.Focus();
+        if (More.ContextMenu is { IsOpen: true } current)
+        {
+            current.IsOpen = false;
+            return;
+        }
+        var menu = new ContextMenu
+        {
+            PlacementTarget = More, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            Template = (ControlTemplate)Resources["MorePopup"], FontFamily = FontFamily, FontSize = FontSize,
+            Background = (Brush)Resources["Paper"], Foreground = (Brush)Resources["Ink"],
+            BorderBrush = (Brush)Resources["Edge"], MaxHeight = ShapeLayout.WorkArea(this).Height - 16, MinWidth = 148, VerticalOffset = 3
+        };
+        foreach (var feature in new[] { Feature.Favorites, Feature.Shortcuts }.Concat(MoreTools.Where(Shortcuts.Enabled)))
+        {
+            var item = new MenuItem
+            {
+                Tag = feature, Header = Label(feature), Template = (ControlTemplate)Resources["MoreAction"],
+                Foreground = menu.Foreground, Background = (Brush)Resources["Hover"],
+                Icon = new System.Windows.Shapes.Path
+                {
+                    Style = null, Data = FeatureIcons.For(feature), Stroke = menu.Foreground,
+                    StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round,
+                    Width = 24, Height = 24, LayoutTransform = new ScaleTransform(.75, .75)
+                }
+            };
+            item.Click += (_, _) =>
+            {
+                menu.IsOpen = false;
+                if (feature is Feature.Favorites or Feature.Shortcuts) CommandRequested?.Invoke(feature);
+                else ActivateFavorite(feature);
+            };
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, _) => { if (More.ContextMenu == menu) More.ContextMenu = null; };
+        More.ContextMenu = menu;
+        menu.IsOpen = true;
     }
 
-    private void Note(string template) => AddNote(HintKeys(this.T(template)));
+    private void Note(string template) => AddNote(HintKeys(this.T(template)).TrimStart());
 
     private void AddNote(string text) => Results.Children.Add(new TextBlock
     {
@@ -101,25 +140,62 @@ public partial class Desk
 
     internal void ShowHelp()
     {
-        ShowDrawer("纸波纹   /   使用指南");
-        AddNote(appearance.English
-            ? $"{Shortcuts.Entry} Quick entry. {Shortcuts.Save} saves and hides. Ctrl+E opens the workspace. {Shortcuts.Recent} shows up to {Quick.HistoryLimit} notes. Scroll to select, Enter copies. Quit clears all notes."
-            : $"{Shortcuts.Entry} 快写，{Shortcuts.Save} 保存并隐藏，Ctrl+E 打开工作台。{Shortcuts.Recent} 查看最近 {Quick.HistoryLimit} 条记录，滚轮选择，回车复制。退出清除记录。");
-        Note("{desk}   唤起、续写或收起。拖动标题栏可挪开小窗。");
-        Note("Ctrl+B   外观与形状。可在托盘菜单恢复默认外观，不影响草稿。");
-        AddNote((Shortcuts.Voice is { } key ? key + "   " : "") + (appearance.English
-            ? "Select the microphone to dictate for up to one minute. Select again to transcribe offline. Esc or leaving the window cancels."
-            : "点麦克风开始听写，最长一分钟，再点一次在本机转写。按 Esc 或切换窗口取消。"));
-        Note("双光标   打开后在一个参考窗口浏览，鼠标松开时尝试把键盘交还草稿。进入其他编辑框时自动暂停。");
-        Note("{pick}   在目标输入框按此键选定落点。核对后在草稿框按 Ctrl+D 确认写入。");
-        Note("拖出文字   按住此按钮拖进支持文字拖放的网页或文档。");
-        Note("模拟键盘输入   选择允许自动输入的普通文本框后按 {simulate} 确认。仅输入单行文字，切换焦点或按 {desk} 停止。");
-        Note("{scan}   框选取词，输入缩写筛选，点选插入。");
-        Note("框选前按 W 选窗口、F 选屏幕、D 延时、S 截长图、R 录屏。更多工具可打开图片或画板。");
-        Note("框选后可置顶贴图、复制原图或识别全文。拖动贴图移动，滚轮缩放，Esc 关闭。");
-        Note("双击贴图可缩略或还原。Ctrl+C 复制原图，Ctrl+Shift+C 复制成功后关闭。");
-        Note("Ctrl+E   改词或给停顿补标点。Ctrl+Z 撤销。Esc 返回或收起。");
-        Note("搜索会把选中文字或整份草稿交给必应。复制会替换系统剪贴板。退出请右击托盘图标。");
+        ShowDrawer("左助   /   使用指南");
+        bool Enabled(params Feature[] tools) => tools.All(Shortcuts.Enabled);
+        string KeyHint(Feature feature) => Shortcuts.KeysFor(feature) is [var chord, ..] ? $" ({chord})" : "";
+        if (Shortcuts.Removed)
+            Note("已移除未选功能。打开「更多」→「常用功能」或托盘中的「常用功能」，重新勾选并应用即可恢复。已卸载的组件请先在「功能下载」中重新安装。");
+        Feature[] quick = [Feature.Entry, Feature.Save, Feature.Recent, Feature.CopyNote];
+        if (Enabled(quick))
+            AddNote(appearance.English
+                ? $"Quick entry{KeyHint(Feature.Entry)}   Save{KeyHint(Feature.Save)} copies the note for Ctrl+V. Recent{KeyHint(Feature.Recent)} keeps up to {Quick.HistoryLimit} notes. Scroll to select, Enter copies. Quit clears all notes."
+                : $"快写{KeyHint(Feature.Entry)}   保存{KeyHint(Feature.Save)}后按 Ctrl+V 粘贴。最近记录{KeyHint(Feature.Recent)}保留最近 {Quick.HistoryLimit} 条，滚轮选择，回车复制。退出清除记录。");
+        else if (Enabled(Feature.Entry) || Enabled(Feature.Recent))
+        {
+            var active = quick.Where(Shortcuts.Enabled).Where(f => Features.Context(f) switch
+            {
+                KeyScope.Quick => Enabled(Feature.Entry),
+                KeyScope.History => Enabled(Feature.Recent),
+                _ => true
+            });
+            AddNote(string.Join("   ·   ", active.Select(f => Features.Name(f, appearance.English) + KeyHint(f))));
+        }
+        Note("在「常用功能」中添加、移除或排列工具。「快捷键」允许为同一操作设置多组按键，也可以清空。");
+        if (Enabled(Feature.Desk)) Note("{desk}   显示或收起工作台。左击托盘图标可回到工作台。拖动标题栏可移动窗口。");
+        if (Enabled(Feature.Appearance)) Note(Enabled(Feature.ResetAppearance)
+            ? "{appearance}   语言与主题。可在托盘菜单恢复默认外观，不影响草稿。"
+            : "{appearance}   更改界面语言或主题。");
+        if (Enabled(Feature.Translate)) AddNote(appearance.English
+            ? "Translate   Pause after typing to preview a local translation. Choose the target language for mixed text."
+            : "中英互译   停笔后在本机翻译。中英混合时可选译为中文或英文，原稿保持不变。");
+        if (Enabled(Feature.Voice))
+            AddNote((Shortcuts.Voice is { } key ? key + "   " : "") + (appearance.English
+                ? "Select the microphone to dictate for up to one minute. Select again to transcribe offline. Esc or leaving the window cancels."
+                : "点麦克风开始听写，最长一分钟，再点一次在本机转写。按 Esc 或切换窗口取消。"));
+        if (Enabled(Feature.Follow)) Note("双光标   打开后在一个参考窗口浏览，鼠标松开时尝试把键盘交还草稿。进入其他编辑框时自动暂停。");
+        if (Enabled(Feature.Pick, Feature.Deliver))
+            AddNote(appearance.English
+                ? $"Pick target{KeyHint(Feature.Pick)}   Verify the selected field, then confirm with Insert{KeyHint(Feature.Deliver)} in the draft."
+                : $"选择落点{KeyHint(Feature.Pick)}   核对目标输入框后，在草稿框确认写入{KeyHint(Feature.Deliver)}。");
+        if (Enabled(Feature.Drag)) Note("拖出文字   按住此按钮拖进支持文字拖放的网页或文档。");
+        if (Enabled(Feature.StartTyping, Feature.Simulate))
+            Note(Shortcuts.Simulate.Valid
+                ? "模拟手动输入   选择允许自动输入的普通文本框后按 {simulate} 确认。仅输入单行文字，切换焦点可停止。"
+                : "模拟手动输入   请先在「快捷键」中设置「确认模拟输入」。");
+        if (Enabled(Feature.Scan))
+        {
+            Note("{scan}   按 O 取词，输入缩写筛选，点选插入。");
+            if (Enabled(Feature.Scroll, Feature.Record))
+                AddNote(appearance.English
+                    ? "Click a window or drag an area. Before selecting, press S to scroll or R to record. B hides or shows Lefty."
+                    : "单击选择窗口，拖动框选区域。选取前按 S 截长图、R 录屏。按 B 隐藏或显示左助。");
+        }
+        if (Enabled(Feature.PinCapture)) AddNote(appearance.English
+            ? "Press P to pin a selection. Scroll to zoom and press Esc to close."
+            : "选取后按 P 贴图，滚轮缩放，Esc 关闭。");
+        if (Enabled(Feature.Search)) Note("搜索会把选中文字或整份草稿交给必应。");
+        if (Enabled(Feature.Copy)) Note("复制会替换系统剪贴板。");
+        Note("退出请右击托盘图标。");
         if (Conflicts.Length > 0) AddNote((appearance.English ? "Unavailable shortcuts: " : "以下快捷键被占用：") + Conflicts);
     }
 
@@ -152,11 +228,11 @@ public partial class Desk
     private void EditClick(object sender, RoutedEventArgs e) => ShowTools();
     internal void ShowTools()
     {
-        ShowDrawer("回改   /   点预览确认修改");
+        ShowDrawer("回改");
         Tools.Visibility = Visibility.Visible;
         Old.Text = Editor.SelectedText;
         New.Focus();
-        Inform("停顿约 0.8 秒可留下分句位置。");
+        ClearStatus();
     }
 
     private void OpClick(object sender, RoutedEventArgs e) => Propose((string)((Button)sender).Tag);
@@ -202,87 +278,158 @@ public partial class Desk
             if (version != revision) { CloseDrawer(); Inform("草稿已变，请重新预览。", true); return; }
             CloseDrawer();
             Replace(edit.Start, edit.Length, edit.Replacement, true);
-            Inform("已回改。Ctrl+Z 可撤销。");
+            ClearStatus();
         });
     }
 
-    private void ScanClick(object sender, RoutedEventArgs e) => BeginScan();
-    private async void BeginScan(CaptureMode initial = CaptureMode.Region)
+    private void ScanClick(object sender, RoutedEventArgs e) => BeginScan(
+        Shortcuts.Enabled(Feature.Scan) ? CaptureMode.Region :
+        Shortcuts.Enabled(Feature.Scroll) ? CaptureMode.Scroll : CaptureMode.Record);
+    private bool CanRecognizeCapture => Shortcuts.Enabled(Feature.Scan) || Shortcuts.Enabled(Feature.Ocr) ||
+        Shortcuts.Enabled(Feature.CopyFull);
+    private bool CanUseCaptureImage => Shortcuts.Enabled(Feature.CopyCapture) || Shortcuts.Enabled(Feature.PinCapture);
+    private bool selectingScreen;
+    internal async void BeginScan(CaptureMode initial = CaptureMode.Region, Quick? quick = null,
+        Func<System.Drawing.Rectangle, BitmapSource>? read = null)
     {
-        if (busy || quitting || studio != null) return;
+        if (busy || quitting || studio != null || !Shortcuts.Enabled(Features.Capture(initial))) return;
+        bool returnToDesk = IsVisible;
+        Window? original = returnToDesk ? this : quick;
+        CapturePin? newPin = null;
+        var focus = original == null ? null : System.Windows.Input.FocusManager.GetFocusedElement(original);
         CancelTyping();
         StopFollowing();
         Voice.Cancel();
+        quick?.Voice.Cancel();
         busy = true;
-        EndPick();
-        CloseDrawer();
-        Hide();
+        selectingScreen = true;
+        if (waiting) EndPick();
         bool resumed = false;
         try
         {
-            await Task.Delay(145);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             if (quitting) return;
-            var area = Snip.Choose(appearance.English,initial);
-            if (area is not { } selected) { Inform("已取消取词。"); return; }
-            if (selected.Mode == CaptureMode.Delay && !CaptureDelay.Wait(appearance)) return;
-            await Task.Delay(120);
-            if (quitting) return;
+            var area = Snip.Choose(appearance.English, initial, Shortcuts, original);
+            if (quitting || area is not { } selected) return;
             if (selected.Mode == CaptureMode.Record)
             {
+                if (!FeaturePackages.Installed(Feature.Record))
+                {
+                    returnToDesk = true;
+                    Inform(appearance.English ? "Install the recording component in Favorites → Downloads." :
+                        "请在「常用功能 → 功能下载」中安装录屏组件。", true);
+                    return;
+                }
                 RegionRecorder.Start(this,selected.Area,appearance);
                 return;
             }
-            var image = selected.Mode == CaptureMode.Scroll
-                ? await ScrollCapture.RunAsync(selected.Area,appearance,(Style)Resources[typeof(Button)])
-                : Snip.Read(selected.Area);
+            bool scrolling = selected.Mode == CaptureMode.Scroll;
+            if (scrolling && !CanUseCaptureImage && !CanRecognizeCapture)
+            {
+                returnToDesk = true;
+                Inform(appearance.English ? "Enable Copy capture or Pin capture in More → Favorites before a scrolling capture." :
+                    "请先在「更多 → 常用功能」中恢复复制截图或置顶截图，再截长图。", true);
+                return;
+            }
+            var image = scrolling
+                ? await ScrollCapture.RunAsync(selected.Area, appearance, (Style)Resources[typeof(Button)], read)
+                : (read ?? Snip.Read)(selected.Area);
             if (image == null || quitting) return;
+            if (selected.Action == Feature.CopyCapture)
+            {
+                try { Clipboard.SetImage(image); return; }
+                catch (Exception)
+                {
+                    quick?.Hide();
+                    resumed = true;
+                    busy = false;
+                    RefreshTarget();
+                    Show();
+                    ShowWords("", image, "剪贴板正忙，请稍后重试。");
+                    Activate();
+                    return;
+                }
+            }
+            if (selected.Action == Feature.PinCapture)
+            {
+                newPin = PinImage(image);
+                if (newPin == null) returnToDesk = true;
+                return;
+            }
+            quick?.Hide();
             Show();
             resumed = true;
+            selectingScreen = false;
             Activate();
             Editor.Focus();
             busy = false;
             RefreshTarget();
-            await ReadCapture(image);
+            await ReadCapture(image, copyText: selected.Action == Feature.CopyFull ? Clipboard.SetText : null,
+                scrolling: scrolling);
         }
         catch (Exception ex)
         {
+            returnToDesk = true;
             Inform(ex is InvalidOperationException ? ex.Message : "无法读取该区域，请重新框选。", true);
         }
         finally
         {
+            selectingScreen = false;
             if (!resumed) { busy = false; RefreshTarget(); }
-            if (!quitting && !IsVisible && !resumed)
+            if (!quitting && !resumed && (returnToDesk || quick != null))
             {
-                Reveal();
+                Window restore = returnToDesk ? this : quick!;
+                if (returnToDesk) quick?.Hide();
+                if (!restore.IsVisible) restore.Show();
+                if (newPin != null) newPin.Activate();
+                else
+                {
+                    restore.Activate();
+                    if (restore == original && focus is UIElement { IsVisible: true } field) field.Focus();
+                    else Editor.Focus();
+                }
+                if (returnToDesk) { FitEditor(); KeepOnScreen(); }
             }
         }
     }
 
     internal Task ReadPng(byte[] png) => ReadCapture(CapturePin.Decode(png));
 
-    internal async Task ReadCapture(BitmapSource image, Func<BitmapSource, bool, CancellationToken, Task<string>>? recognize = null)
+    internal async Task ReadCapture(BitmapSource image, Func<BitmapSource, bool, CancellationToken, Task<string>>? recognize = null,
+        Action<string>? copyText = null, bool scrolling = false)
     {
         // Make the pixels useful immediately. An OCR completion may update
         // this drawer, but never reopen a dismissed one or activate a window.
-        ShowWords("", image, "正在本机识别…");
+        bool recognizeText = CanRecognizeCapture;
+        ShowWords("", image, recognizeText ? "正在本机识别…" : appearance.English ? "Capture ready." : "截图已就绪。");
+        if (scrolling)
+            DrawerTitle.Text = (appearance.English ? "Scrolling capture" : "滚动截图") +
+                $"  ·  {image.PixelWidth} × {image.PixelHeight}";
+        if (!recognizeText) return;
         using var job = captureOcr = new CancellationTokenSource();
         int version = toolVersion;
         int initialRevision = revision, start = Editor.SelectionStart, length = Editor.SelectionLength;
-        string result = "", failure = "没有识别到文字，仍可置顶或复制截图。";
+        string result = "", failure = "没有识别到文字。";
         try { result = await (recognize ?? Snip.RecognizeAsync)(image, appearance.English, job.Token); }
         catch (OperationCanceledException) when (job.IsCancellationRequested) { return; }
         catch (InvalidOperationException ex) { failure = ex.Message; }
         catch (Exception) { failure = "未能处理图片，请检查尺寸、文件或剪贴板。"; }
         finally { if (captureOcr == job) captureOcr = null; }
         if (version != toolVersion || quitting) return;
-        if (!IsVisible || initialRevision != revision || start != Editor.SelectionStart || length != Editor.SelectionLength)
+        if ((!IsVisible && !selectingScreen) || initialRevision != revision || start != Editor.SelectionStart || length != Editor.SelectionLength)
         {
             CloseDrawer();
             Inform("焦点或草稿已变，本次取词已取消。");
             return;
         }
         Results.Children.Clear();
-        ShowRecognition(result, failure, IsActive && CaptureActions.IsKeyboardFocused);
+        if (scrolling && string.IsNullOrWhiteSpace(result))
+            failure = CanUseCaptureImage
+                ? (appearance.English ? "No text recognized. The full image is still available." : "未识别到文字，完整长图已保留。")
+                : (appearance.English ? "No text recognized. Enable Copy capture or Pin capture in More → Favorites." :
+                    "未识别到文字。请在「更多 → 常用功能」中恢复复制截图或置顶截图。");
+        ShowRecognition(result, failure, !selectingScreen && IsActive && CaptureActions.IsKeyboardFocused, scrolling);
+        if (copyText != null && Shortcuts.Enabled(Feature.CopyFull) && IsActive) CopyRecognized(copyText);
     }
 
     internal void ShowWords(string text, BitmapSource? image = null, string? failure = null)
@@ -296,24 +443,25 @@ public partial class Desk
         ShowRecognition(text, failure, true);
     }
 
-    private void ShowRecognition(string text, string? failure, bool focus)
+    private void ShowRecognition(string text, string? failure, bool focus, bool scrolling = false)
     {
         bool hasText = !string.IsNullOrWhiteSpace(text);
         recognized = text;
         search = hasText ? new ScreenReader.Search(text) : null;
-        CopyFull.IsEnabled = hasText;
+        CopyFull.IsEnabled = hasText && capture != null;
         if (!hasText)
         {
             if (focus) CaptureActions.Focus();
-            Note(failure ?? "没有识别到文字，仍可置顶或复制截图。");
+            Note(failure ?? "没有识别到文字。");
             ClearStatus();
             return;
         }
-        DrawerTitle.Text = this.T("屏幕取词   /   输入原文、英文或拼音首字母");
+        if (!scrolling) DrawerTitle.Text = this.T("屏幕取词");
+        Query.ToolTip = Resources["Text.Filter"];
         Query.Visibility = Visibility.Visible;
         if (focus) Query.Focus();
         ShowOptions();
-        Inform("点选插入，回车取首项，Esc 取消。");
+        ClearStatus();
     }
 
     private void PinCaptureClick(object sender, RoutedEventArgs e)
@@ -348,14 +496,14 @@ public partial class Desk
     internal void CopyCapture(Action<BitmapSource> write)
     {
         if (capture == null || !CaptureActions.IsVisible) return;
-        try { write(capture); Inform("已复制截图"); }
+        try { write(capture); ClearStatus(); }
         catch (Exception) { Inform("剪贴板正忙，请稍后重试。", true); }
     }
 
     internal void CopyRecognized(Action<string> write)
     {
         if (string.IsNullOrWhiteSpace(recognized) || !CaptureActions.IsVisible) return;
-        try { write(recognized); Inform("已复制识别全文。"); }
+        try { write(recognized); ClearStatus(); }
         catch (Exception) { Inform("剪贴板正忙，请稍后重试。", true); }
     }
 
@@ -375,7 +523,7 @@ public partial class Desk
             if (revision != stamp) { CloseDrawer(); Inform("草稿已变，请重新取词。", true); return; }
             Editor.Select(from, to);
             Insert(choice);
-            Inform("已插入，请核对识别结果。");
+            ClearStatus();
         }
         var candidates = search?.Suggest(Query.Text) ?? Array.Empty<string>();
         if (string.IsNullOrEmpty(Query.Text) && recognized.Contains('\n'))

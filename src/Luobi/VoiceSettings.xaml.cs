@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -9,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using Microsoft.Win32;
 
@@ -32,8 +34,9 @@ internal partial class VoiceSettings : Window
         InitializeComponent();
         Palette.Apply(this, style);
         Heading.Text = Title = L("离线语音输入", "Offline dictation");
-        Guide.Text = L("录音只在本机内存中处理。可从 GitHub 和 Hugging Face 下载，或离线导入。",
-            "Audio stays in memory on this device. Download from GitHub and Hugging Face or import files offline.");
+        Heading.ToolTip = L("录音只在本机内存中处理。", "Audio stays in memory on this device.");
+        AutomationProperties.SetHelpText(this, (string)Heading.ToolTip);
+        Download.ToolTip = L("从 GitHub 和 Hugging Face 下载。", "Download from GitHub and Hugging Face.");
         LanguageLabel.Text = L("听写语言", "Language");
         Auto.Content = L("自动", "Auto");
         Chinese.Content = L("中文", "Chinese");
@@ -42,8 +45,9 @@ internal partial class VoiceSettings : Window
         DualLabel.Text = L("双模型 · 自动和中文用 Qwen，英文用 Nano Q8",
             "Dual · Qwen for Auto and Chinese, Nano Q8 for English");
         Browse.Content = L("更换目录", "Change folder");
-        FolderHint.Text = L("切换目录不会移动文件。下载、导入和删除会立即生效。",
-            "Changing folders leaves files in place. File actions take effect immediately.");
+        Browse.ToolTip = L("切换目录不会移动文件。", "Changing folders leaves files in place.");
+        AutomationProperties.SetHelpText(Browse, (string)Browse.ToolTip);
+        FolderHint.Text = L("下载、导入和删除立即生效。", "Downloads, imports and removals take effect immediately.");
         Pause.Content = L("暂停", "Pause");
         Discard.Content = L("取消下载", "Cancel download");
         AddRow(VoiceStore.Engine, true);
@@ -66,10 +70,8 @@ internal partial class VoiceSettings : Window
 
     private string Label(VoiceFile file) => file.Id switch
     {
-        "qwen" => L("Qwen3-ASR 0.6B Q4 · 推荐", "Qwen3-ASR 0.6B Q4 · Recommended"),
-        "nano5" => "Transcribe 2 Nano Q5",
-        "nano8" => "Transcribe 2 Nano Q8",
-        "full" => "Transcribe 2 2B Q4",
+        "qwen" => L("Qwen3-ASR 0.6B Q4 · 中文推荐", "Qwen3-ASR 0.6B Q4 · Recommended for Chinese"),
+        "nano8" => L("Transcribe 2 Nano Q8 · 英文推荐", "Transcribe 2 Nano Q8 · Recommended for English"),
         _ => L("CrispASR · 共享引擎", "CrispASR · Shared engine")
     };
 
@@ -81,7 +83,7 @@ internal partial class VoiceSettings : Window
             var button = new Button
             {
                 Content = name, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(8, 5, 8, 5)
+                Padding = new Thickness(6, 5, 6, 5)
             };
             AutomationProperties.SetName(button, name + " " + Label(file));
             DockPanel.SetDock(button, Dock.Right);
@@ -100,6 +102,23 @@ internal partial class VoiceSettings : Window
         if (engine) panel.Children.Add(info);
         else
         {
+            var url = new Uri(file.Url + "?download=true");
+            var link = new Hyperlink(new Run(L("浏览器下载", "Download in browser")))
+            {
+                NavigateUri = url, ToolTip = L("下载后点「导入」校验文件。", "After downloading, use Import to verify the file.")
+            };
+            link.SetResourceReference(Hyperlink.ForegroundProperty, "Accent");
+            AutomationProperties.SetName(link, L("浏览器下载 ", "Download in browser ") + Label(file));
+            link.Click += (_, e) =>
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+                {
+                    Message.Text = L("无法打开浏览器，请使用「下载所选」。", "Could not open browser. Use Download instead.");
+                }
+            };
+            info.Children.Add(new TextBlock(link) { Style = (Style)Resources["Caption"] });
             choice = new RadioButton { Content = info, GroupName = "Model", Margin = new Thickness(0, 0, 2, 0) };
             AutomationProperties.SetName(choice, Label(file));
             panel.Children.Add(choice);
@@ -148,9 +167,8 @@ internal partial class VoiceSettings : Window
         string remaining = SizeLabel(Math.Max(0, missing.Sum(f => f.Size) - partialBytes));
         Download.IsEnabled = missing.Length > 0;
         Download.Content = partialBytes > 0 ? L("继续下载", "Resume") : L("下载所选", "Download");
-        Message.Text = message ?? (missing.Length == 0 ? L("已就绪。应用后即可听写。", "Ready. Apply to use dictation.") :
-            L($"还需下载 {remaining}，包含所需的引擎和模型。",
-              $"{remaining} left to download for the selected setup."));
+        Message.Text = message ?? (missing.Length == 0 ? L("已就绪", "Ready") :
+            L($"待下载 {remaining}", $"{remaining} to download"));
     }
 
     private void SetFolder(string path)
@@ -162,11 +180,9 @@ internal partial class VoiceSettings : Window
 
     private void BrowseClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = L("选择 Zephyr Voice 的存放位置", "Choose where to store Zephyr Voice") };
+        var dialog = new OpenFolderDialog { Title = L("选择 Lefty Voice 的存放位置", "Choose where to store Lefty Voice") };
         if (dialog.ShowDialog(this) != true) return;
-        string path = dialog.FolderName;
-        SetFolder(Path.GetFileName(path).Equals("Zephyr Voice", StringComparison.OrdinalIgnoreCase)
-            ? path : Path.Combine(path, "Zephyr Voice"));
+        SetFolder(VoiceStore.ResolveDirectory(dialog.FolderName));
     }
 
     private void ResetClick(object sender, RoutedEventArgs e) => SetFolder(VoiceStore.DefaultDirectory);

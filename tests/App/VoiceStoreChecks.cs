@@ -11,16 +11,28 @@ internal static partial class Checks
 {
     private static async Task VoiceStoreChecks()
     {
-        var root = Directory.CreateTempSubdirectory("ZBW-voice-test-");
+        var root = Directory.CreateTempSubdirectory("Lefty-voice-test-");
         try
         {
-            var directory = Path.Combine(root.FullName, "Zephyr Voice");
-            var options = new VoiceOptions(directory, "nano5", "auto", false);
+            var directory = Path.Combine(root.FullName, "Lefty Voice");
+            var legacy = Path.Combine(root.FullName, "Zephyr Voice");
+            Expect(VoiceStore.ResolveDirectory(root.FullName) == directory &&
+                VoiceStore.ResolveDirectory(directory) == directory, "new voice folders use Lefty once");
+            Directory.CreateDirectory(legacy);
+            Expect(VoiceStore.ResolveDirectory(root.FullName) == legacy &&
+                VoiceStore.ResolveDirectory(legacy) == legacy, "reuse existing voice packs after rename");
+            Directory.CreateDirectory(directory);
+            Expect(VoiceStore.ResolveDirectory(root.FullName) == directory &&
+                VoiceStore.ResolveDirectory(legacy) == legacy, "prefer Lefty unless legacy folder selected explicitly");
+            Directory.Delete(directory);
+            var options = new VoiceOptions(directory, "nano8", "auto", false);
+            foreach (string retired in new[] { "nano5", "full" })
+                Expect(VoiceStore.Migrate(options with { Model = retired }) == options, "retain legacy voice settings");
             Expect(!VoiceStore.Ready(options) && !Directory.Exists(directory), "no implicit voice download");
-            Expect(VoiceStore.Models.Select(m => m.Id).SequenceEqual(new[] { "qwen", "nano5", "nano8", "full" }) &&
+            Expect(VoiceStore.Models.Select(m => m.Id).SequenceEqual(new[] { "qwen", "nano8" }) &&
                 VoiceStore.Models.Append(VoiceStore.Engine).All(m => m.Url.StartsWith("https://", StringComparison.Ordinal)
                     && Convert.FromHexString(m.Sha256).Length == 32 && m.Size > 0), "pinned voice catalog");
-            Expect(VoiceStore.Selected(options).Id == "nano5" &&
+            Expect(VoiceStore.Selected(options).Id == "nano8" &&
                 VoiceStore.Selected(options with { Dual = true }).Id == "qwen" &&
                 VoiceStore.Selected(options with { Language = "zh", Dual = true }).Id == "qwen" &&
                 VoiceStore.Selected(options with { Language = "en", Dual = true }).Id == "nano8", "explicit language routing");

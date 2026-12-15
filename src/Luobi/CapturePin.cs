@@ -14,6 +14,7 @@ namespace Luobi;
 internal partial class CapturePin : Window
 {
     private double scale;
+    private readonly double minimumScale;
     private bool thumbnail;
     private Point? dragStart;
     private readonly DispatcherTimer feedback = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -39,7 +40,11 @@ internal partial class CapturePin : Window
         Viewport.MaxWidth = Math.Max(310, area.Width * .80);
         Viewport.MaxHeight = Math.Max(80, area.Height * .75);
         scale = Math.Min(1, Math.Min(Viewport.MaxWidth / image.PixelWidth, Viewport.MaxHeight / image.PixelHeight));
+        minimumScale = Math.Min(.05, scale);
         ScaleBy(1);
+        // WPF raises SizeChanged before SizeToContent has committed the
+        // new HWND dimensions. Clamp against the final physical rectangle.
+        SizeChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(KeepOnScreen));
         PreviewKeyDown += (_, e) => e.Handled = HandleKey(e.Key, Keyboard.Modifiers);
         MouseMove += DragPin;
         MouseLeftButtonUp += (_, _) => { if (IsMouseCaptured) ReleaseMouseCapture(); };
@@ -48,12 +53,22 @@ internal partial class CapturePin : Window
         Closed += (_, _) => { feedback.Stop(); Picture.Source = null; };
     }
 
+    // SizeToContent expands down and right from the thumbnail's position.
+    // Keep the close and zoom buttons on the monitor where the pin started.
+    private void KeepOnScreen()
+    {
+        if (!IsVisible || !Native.GetWindowRect(this.Handle(), out var r)) return;
+        var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(r.Left, r.Top)).WorkingArea;
+        int x = Math.Clamp(r.Left, work.Left, Math.Max(work.Left, work.Right - (r.Right - r.Left)));
+        int y = Math.Clamp(r.Top, work.Top, Math.Max(work.Top, work.Bottom - (r.Bottom - r.Top)));
+        if (x != r.Left || y != r.Top) Native.SetWindowPos(this.Handle(), 0, x, y, 0, 0, 0x15);
+    }
+
     internal void Configure(Appearance style)
     {
         Palette.Apply(this, style);
         Title = this.T("置顶贴图");
         CopyImage.Content = this.T("复制截图");
-        CopyImage.ToolTip = this.T("Ctrl+C 复制，Ctrl+Shift+C 复制并关闭");
         Grip.ToolTip = Picture.ToolTip = this.T("拖动移动，滚轮缩放，双击图片切换缩略图");
         AutomationProperties.SetName(Picture, Title);
         AutomationProperties.SetName(Dismiss, this.T("关闭贴图"));
@@ -70,7 +85,7 @@ internal partial class CapturePin : Window
     internal void ScaleBy(double factor)
     {
         thumbnail = false;
-        scale = Math.Clamp(scale * factor, .05, 4);
+        scale = Math.Clamp(scale * factor, minimumScale, 4);
         UpdateScale();
     }
 
@@ -88,11 +103,11 @@ internal partial class CapturePin : Window
         Picture.Height = Math.Max(1, image.PixelHeight * display);
         Frame.MinWidth = thumbnail ? 210 : 322;
         Smaller.Visibility = Larger.Visibility = thumbnail ? Visibility.Collapsed : Visibility.Visible;
-        Original.Content = thumbnail ? this.T("还原") : Math.Round(scale * 100) + "%";
+        Original.Content = thumbnail ? this.T("还原") : (scale * 100).ToString(scale < .05 ? "0.#" : "0") + "%";
         string hint = this.T(thumbnail ? "还原贴图" : "原始大小");
         Original.ToolTip = hint;
         AutomationProperties.SetName(Original, hint);
-        Smaller.IsEnabled = scale > .05;
+        Smaller.IsEnabled = scale > minimumScale;
         Larger.IsEnabled = scale < 4;
     }
 
@@ -136,6 +151,7 @@ internal partial class CapturePin : Window
             Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         ReleaseMouseCapture();
         DragMove();
+        KeepOnScreen();
     }
 
     private void Zoom(object sender, MouseWheelEventArgs e)

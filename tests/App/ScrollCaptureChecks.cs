@@ -1,14 +1,17 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Rectangle = System.Drawing.Rectangle;
 
 namespace Luobi;
 
 internal static class ScrollCaptureChecks
 {
-    internal static void Run()
+    internal static async Task Run()
     {
         static void Require(bool ok, string name)
         {
@@ -113,5 +116,161 @@ internal static class ScrollCaptureChecks
         Reject(() => ScrollCapture.JoinOverlap(Strip(17, 81, 0, 6), Strip(17, 81, 2, 6)), "ambiguous pattern");
         Reject(() => ScrollCapture.Join(Strip(5000, 1, 0), Strip(1, 5000, 0), true), "pixel budget");
         Reject(() => ScrollCapture.Join(Strip(1, 20000, 0), Strip(1, 20000, 0), true), "edge budget");
+
+        // A viewport with persistent toolbars and a narrow scrollbar. The two
+        // bars intentionally look alike, so matching only their rows is unsafe.
+        static BitmapSource View(int start, int top, int bottom, bool scrollbar = false,
+            bool cards = false, int changed = -1, string variant = "")
+        {
+            const int w = 160, h = 120;
+            var bytes = new byte[w * h * 3];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int row = start + y;
+                if (cards && row is >= 80 and < 120) row = 80 + row % 20;
+                if (y < top) row = 5000 + y;
+                if (y >= h - bottom) row = 5000 + y + bottom - h;
+                if (scrollbar && x >= w - 6) row = 3000 + y + start * 3;
+                if (variant == "reverse" && x < w - 8) row %= h;
+                if (variant == "edge text" && start > 0 && y is >= 8 and < 18 && x is >= 150 and <= 152) row += 600;
+                if (x >= w - 6 && variant is "hover" or "middle")
+                {
+                    bool thumb = variant == "middle" ? (start == 0 ? y < 20 : y is >= 44 and < 64) :
+                        (start == 0 ? y < 80 : y >= 40);
+                    row = !thumb ? 8000 : start == 0 ? 7000 : 7100;
+                }
+                int offset = (y * w + x) * 3;
+                bytes[offset] = (byte)row;
+                bytes[offset + 1] = (byte)(row >> 8);
+                bytes[offset + 2] = (byte)(y == changed && x == 66 ? 1 : 0);
+            }
+            var frame = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr24, null, bytes, w * 3);
+            frame.Freeze();
+            return frame;
+        }
+        foreach (var (top, bottom, rail) in new[] { (16,16,false), (10,9,false), (0,0,true), (10,9,true) })
+        {
+            var pages = new ScrollCapture.Sequence(View(0, top, bottom, rail));
+            Require(pages.Append(View(60, top, bottom, rail)) && pages.Height == 180,
+                "do not match the footer to the header");
+            Require(!pages.Append(View(60, top, bottom, rail)), "skip identical view with fixed controls");
+            Reject(() => pages.Append(View(280, top, bottom, rail)), "disconnected middle with matching bars");
+            Require(pages.Height == 180 && pages.Append(View(118, top, bottom, rail)) &&
+                pages.Append(View(120, top, bottom, rail)), "retry then small final movement");
+            var final = pages.Build();
+            Require(final.PixelHeight == 240, "fixed bars appear only once");
+            var all = new byte[240 * 160 * 3];
+            final.CopyPixels(all, 160 * 3, 0);
+            for (int y = 0; y < 240; y++)
+            for (int x = 0; x < (rail ? 154 : 160); x++)
+            {
+                int actual = (y * 160 + x) * 3;
+                int expected = y < top ? 5000 + y : y >= 240 - bottom ? 5000 + y + bottom - 240 : y;
+                Require(all[actual] + (all[actual+1] << 8) == expected && all[actual+2] == 0,
+                    "every body pixel survives fixed bars and retry");
+            }
+        }
+        Reject(() => new ScrollCapture.Sequence(Strip(17,120,0,80)).Append(Strip(17,120,110,80)),
+            "repetition masks an insufficient overlap");
+        Reject(() => new ScrollCapture.Sequence(Strip(17,120,0,120)).Append(Strip(17,120,90,120)),
+            "stronger reverse scroll match");
+        Reject(() => new ScrollCapture.Sequence(View(0,0,0,true,true)).Append(View(80,0,0,true,true,27)),
+            "one changed row cannot turn repeated cards into a short seam");
+        Reject(() => new ScrollCapture.Sequence(View(0,0,0)).Append(View(80,0,0,changed:27)),
+            "a changed body pixel cannot be silently discarded");
+        foreach (string mode in new[] { "hover", "middle" })
+        {
+            var page = new ScrollCapture.Sequence(View(0,16,16,variant:mode));
+            Require(page.Append(View(60,16,16,variant:mode)) && page.Height == 180,
+                "moving scrollbar cannot turn a fixed footer into a duplicate header");
+        }
+        Reject(() => new ScrollCapture.Sequence(View(120,0,0,variant:"reverse")).Append(View(40,0,0,variant:"reverse")),
+            "never ignore the line numbers proving a reverse scroll");
+        Reject(() => new ScrollCapture.Sequence(View(0,0,0,variant:"edge text")).Append(View(60,0,0,variant:"edge text")),
+            "text near the edge is not a scrollbar");
+
+        foreach (bool english in new[] { false, true })
+        {
+            var overlay = new Snip(new Rectangle(40,40,480,320), english) { ShowActivated = false, Opacity = 0 };
+            try
+            {
+                overlay.Show();
+                var area = new Rectangle(50,65,190,120);
+                overlay.SelectArea(area);
+                var canvas = ((Grid)overlay.Content).Children.OfType<Canvas>().Single();
+                var tools = (WrapPanel)canvas.Children.OfType<Border>().Single().Child;
+                var scroll = tools.Children.OfType<Button>().Single(b => b.Tag is Feature.Scroll);
+                if (english) scroll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else overlay.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(overlay)!, 0, System.Windows.Input.Key.S)
+                    { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+                Require(overlay.Choice == new CaptureArea(area, CaptureMode.Scroll, Feature.Scroll) && !overlay.IsVisible,
+                    "start scrolling from an existing selection without redrawing it");
+            }
+            finally { if (overlay.IsVisible) overlay.Close(); }
+        }
+
+        var work = new Rectangle(-1280, -120, 1280, 800);
+        var bar = new Rectangle(-460, 560, 338, 160);
+        foreach (var selection in new[] { new Rectangle(-1280, -120, 937, 800),
+            new Rectangle(-942, -120, 942, 800), new Rectangle(-1280, -120, 1280, 640) })
+        {
+            var placed = ScrollCapture.PlaceControls(selection, work, bar, false);
+            Require(work.Contains(placed) && !selection.IntersectsWith(placed),
+                "use available space even when the preferred gap does not fit");
+        }
+        var moved = ScrollCapture.PlaceControls(work, work, bar, true);
+        Require(moved.Left == bar.Left && moved.Bottom == work.Bottom, "keep dragged controls reachable after resize");
+
+        var region = new Rectangle(40, 40, 17, 81);
+        int reads = 0;
+        double opacityDuringRead = -1;
+        var beforeWindows = Application.Current.Windows.Cast<Window>().ToArray();
+        Window Controller() => Application.Current.Windows.Cast<Window>().Except(beforeWindows).Single();
+        static Button[] Buttons(Window window)
+        {
+            var content = (StackPanel)((Border)window.Content).Child;
+            return ((Panel)content.Children[^1]).Children.Cast<Button>().ToArray();
+        }
+        BitmapSource Read(Rectangle selected)
+        {
+            ++reads;
+            if (selected != region) throw new InvalidOperationException();
+            opacityDuringRead = Controller().Opacity;
+            return reads switch { 1 => first, 2 => throw new InvalidOperationException(), _ => next };
+        }
+        var result = ScrollCapture.RunAsync(region, Appearance.Default with { English = true }, read: Read);
+        try
+        {
+            var window = Controller();
+            await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var buttons = Buttons(window);
+            var add = buttons[0];
+            var finish = buttons[1];
+            bool hidden = false;
+            window.IsVisibleChanged += (_, _) => hidden |= !window.IsVisible;
+            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i = 1; i <= 3; i++)
+            {
+                if (i == 2) Native.SetWindowPos(window.Handle(), 0, region.Left, region.Top, 0, 0, 0x15);
+                Click(add);
+                for (int n = 0; !add.IsEnabled && n < 150; n++) await Task.Delay(20);
+                Require(reads == i && finish.IsEnabled && add.IsEnabled && !hidden && window.Opacity == 1,
+                    "capture and retry without hiding or reopening the window");
+                if (i <= 2) Require(opacityDuringRead == (i == 1 ? 1 : 0), "only hide pixels over the selection");
+            }
+            Click(finish);
+            Require((await result.WaitAsync(TimeSpan.FromSeconds(3)))?.PixelHeight == 127,
+                "finish after a failed read retains earlier views");
+
+            var cancelled = ScrollCapture.RunAsync(region, Appearance.Default, read: Read);
+            var other = Controller();
+            Click(Buttons(other)[0]);
+            ScrollCapture.StopAll();
+            await Task.Delay(180);
+            Require(await cancelled == null && reads == 3 && !other.IsVisible, "cancel pending read without resurrection");
+        }
+        finally { ScrollCapture.StopAll(); }
     }
 }

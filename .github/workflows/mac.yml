@@ -1,4 +1,4 @@
-name: ZBW macOS
+name: Lefty macOS
 on:
   workflow_dispatch:
 
@@ -17,8 +17,8 @@ jobs:
         run: bash scripts/package-mac.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ZBW-mac
-          path: dist/ZBW-v1.3-macos-universal.*
+          name: Lefty-mac
+          path: dist/Lefty-v1.3-macos-universal.*
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

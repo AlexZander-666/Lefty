@@ -23,7 +23,6 @@ internal static partial class Checks
         var fields = new[] { draft, hex, query };
         var commands = new[] { ApplicationCommands.Undo, ApplicationCommands.Redo,
             ApplicationCommands.Cut, ApplicationCommands.Copy, ApplicationCommands.Paste, ApplicationCommands.SelectAll };
-        var shortcuts = new[] { "Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A" };
         try
         {
             draft.Select(1, 3);
@@ -39,7 +38,7 @@ internal static partial class Checks
                 {
                     var items = field.ContextMenu!.Items.OfType<MenuItem>().ToArray();
                     Expect(items.Select(item => item.Command).SequenceEqual(commands) &&
-                        items.Select(item => item.InputGestureText).SequenceEqual(shortcuts) &&
+                        items.All(item => string.IsNullOrWhiteSpace(item.InputGestureText)) &&
                         items.All(item => item.CommandTarget == field), "routed editing commands target their own field");
                 }
                 Expect(quick.ContextMenu == null && custom.ContextMenu == original &&

@@ -35,7 +35,7 @@ internal static partial class Checks
             "a raster edit includes all preceding vector redactions");
         previewEditor.Close();
         history.Mark(mask);
-        var folder = System.IO.Directory.CreateTempSubdirectory("ZBW-export-");
+        var folder = System.IO.Directory.CreateTempSubdirectory("Lefty-export-");
         try
         {
             string path = System.IO.Path.Combine(folder.FullName,"合成.png");
@@ -123,13 +123,38 @@ internal static partial class Checks
         Expect(panel.PicturePreview.Source == null && !panel.IsVisible && panel.Editor.Text == draft,
             "dismissed QR does not reopen the drawer, retain preview or change the draft");
         panel.Reveal();
+        foreach (bool english in new[] { false, true })
+        {
+            var compact = new CaptureEditor(panel, longImage, Appearance.Default with { English = english });
+            compact.Width = compact.MinWidth;
+            compact.Height = compact.MinHeight;
+            compact.Show();
+            try
+            {
+                compact.UpdateLayout();
+                double fit = compact.ImageBounds.Height;
+                Expect(fit >= 90 && compact.Zoom.IsVisible && compact.Zoom.TranslatePoint(new Point(), compact).Y +
+                    compact.Zoom.ActualHeight <= compact.ActualHeight, "compact editor reserves space for long captures and zoom");
+                void Toggle()
+                {
+                    compact.Zoom.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    compact.UpdateLayout();
+                }
+                Toggle();
+                Expect(Math.Abs(compact.ImageBounds.Height - longImage.PixelHeight) < 1, "view the entire long capture at original scale");
+                Toggle();
+                Expect(Math.Abs(compact.ImageBounds.Height - fit) < 1, "long capture returns to fit without resizing the editor");
+                if (snapshots != null) SaveCaptureEditor(compact, english ? "en-long" : "zh-long");
+            }
+            finally { compact.Close(); }
+        }
         var background = PictureTools.Blank(860,480);
         foreach (bool english in new[] { false,true })
         foreach (var theme in new[] { Appearance.Default, Appearance.Default with { Dark = true }, Appearance.Default with { Ivory = true } })
         {
             var style = theme with { English = english };
             var window = new CaptureEditor(panel, background, style);
-            window.Commit(new CaptureMark(MarkKind.Text,Colors.Black,12,new[] { new Point(100,120) },"Zephyr"));
+            window.Commit(new CaptureMark(MarkKind.Text,Colors.Black,12,new[] { new Point(100,120) },"Lefty"));
             window.Commit(new CaptureMark(MarkKind.Highlight,Colors.Gold,4,new[] { new Point(90,127), new Point(240,169) },""));
             window.Commit(new CaptureMark(MarkKind.Arrow,Colors.IndianRed,5,new[] { new Point(435,226), new Point(260,160) },""));
             window.Commit(new CaptureMark(MarkKind.Number,Colors.IndianRed,7,new[] { new Point(465,238) },"1"));

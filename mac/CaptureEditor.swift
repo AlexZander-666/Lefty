@@ -409,11 +409,8 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         redoButton.isEnabled = canvas.canRedo
         let hint: String
         switch canvas.tool {
-        case .sample: hint = style.l("点原图取色，可用于下个标注。", "Click to sample the original image.")
-        case .crop: hint = style.l("拖动选择输出范围。", "Drag to choose the output area.")
-        case .text, .number: hint = style.l("点按图片放置标注。", "Click the image to add a label.")
         case .mosaic, .blur: hint = style.l("敏感信息请用实心遮挡。", "Use Redact for sensitive content.")
-        default: hint = style.l("拖动标注，⌘Z 撤销。", "Drag to draw. ⌘Z to undo.")
+        default: hint = ""
         }
         note.stringValue = message ?? hint
         note.toolTip = note.stringValue
@@ -444,20 +441,22 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         let board = NSPasteboard.general
         board.clearContents()
         refresh(board.writeObjects([NSImage(cgImage: image, size: .zero)])
-            ? style.l("已复制。", "Copied.") : style.l("无法复制。", "Copy failed."))
+            ? nil : style.l("无法复制。", "Copy failed."))
     }
     @objc private func saveImage() {
         guard let image = render() else { return }
+        do { try Self.savePNG(image); refresh(nil) }
+        catch { refresh(style.l("存储失败。", "Save failed.")) }
+    }
+
+    static func savePNG(_ image: CGImage) throws {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Zephyr.png"
+        panel.nameFieldStringValue = "Lefty.png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let rep = NSBitmapImageRep(cgImage: image)
-            guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-            try data.write(to: url, options: .atomic)
-            refresh(style.l("已存储。", "Saved."))
-        } catch { refresh(style.l("存储失败。", "Save failed.")) }
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url, options: .atomic)
     }
 
     static func checkStroke() -> Bool {

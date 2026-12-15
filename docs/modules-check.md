@@ -1,4 +1,4 @@
-# 落笔 A、B 模块独立复核
+# 左助 · Lefty A、B 模块独立复核
 
 **A、B 已通过独立复核，可交回集成。** 两个开发者并行实现各自模块，复核者另写用例、复现问题、检查改动并重跑测试。复核共享工作区并可查看源码。只用合成图和测试字符串，不读取用户屏幕、输入记录或剪贴板。桌面热键、选区交互、送达和打包由主项目另验。
 
@@ -11,7 +11,7 @@
 - `RecognizeAsync` 无可识别文字时返回空字符串。失败时保留草稿，显示错误并允许重新取词。拼音库 ToolGood.Words.Pinyin 3.1.0.4 的 MIT 许可随项目输出到 `licenses/ToolGood.Words.Pinyin.txt`。
 - `Observe(text, caret, Environment.TickCount64)` 使用单调毫秒时间，末尾续写间隔至少 800 毫秒时记录停顿。预览区间以最后一次观察文本的 UTF-16 位置为准。确认前若草稿已变则重算，或取消旧预览。撤销后用当前草稿重新调用 `Observe`。
 
-## 从 FunTools 根目录复测
+## 从仓库根目录复测
 
 ```powershell
 $dotnet = "$env:USERPROFILE\.dotnet\dotnet.exe"

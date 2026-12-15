@@ -79,13 +79,29 @@ struct VoiceFile: Decodable {
 }
 
 struct VoiceSelection {
-    static let models = ["qwen", "nano5", "nano8", "full", "dual"]
+    static let models = ["qwen", "nano8", "dual"]
     static let languages = ["auto", "zh", "en"]
     static let defaultFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Luobi/Voice", isDirectory: true)
+    private static let folderName = "Lefty Voice"
+
+    private static func isCustomFolder(_ url: URL) -> Bool {
+        url.isFileURL && (url.lastPathComponent == folderName || url.lastPathComponent == "Zephyr Voice")
+    }
+
+    static func customFolder(in url: URL) -> URL {
+        isCustomFolder(url) ? url : url.appendingPathComponent(folderName, isDirectory: true)
+    }
+
     var model: String
     var language: String
     var folder = VoiceSelection.defaultFolder
+
+    init(model: String, language: String) {
+        let current = model == "nano5" || model == "full" ? "nano8" : model
+        self.model = Self.models.contains(current) ? current : "qwen"
+        self.language = Self.languages.contains(language) ? language : "auto"
+    }
 
     var resolved: String { model == "dual" ? (language == "en" ? "nano8" : "qwen") : model }
     var modelsToInstall: [VoiceFile] {
@@ -97,9 +113,8 @@ struct VoiceSelection {
         let prefs = UserDefaults.standard
         let selected = prefs.string(forKey: "Luobi.voice.model") ?? ""
         let language = prefs.string(forKey: "Luobi.voice.language") ?? ""
-        var settings = Self(model: models.contains(selected) ? selected : "qwen",
-                            language: languages.contains(language) ? language : "auto")
-        if let folder = prefs.url(forKey: "Luobi.voice.folder"), folder.isFileURL, folder.lastPathComponent == "Zephyr Voice" {
+        var settings = Self(model: selected, language: language)
+        if let folder = prefs.url(forKey: "Luobi.voice.folder"), isCustomFolder(folder) {
             settings.folder = folder
         }
         return settings
@@ -111,6 +126,25 @@ struct VoiceSelection {
         prefs.set(language, forKey: "Luobi.voice.language")
         prefs.set(folder == Self.defaultFolder ? nil : folder, forKey: "Luobi.voice.folder")
     }
+}
+
+final class VoiceDownloadLink: NSButton {
+    let url: URL
+
+    init(file: VoiceFile, model: String, style: Appearance) {
+        url = file.url.appending(queryItems: [URLQueryItem(name: "download", value: "true")])
+        super.init(frame: .zero)
+        isBordered = false
+        alignment = .left
+        let actionLabel = style.l("浏览器下载", "Browser download")
+        attributedTitle = NSAttributedString(string: "\(model)   ·   \(actionLabel) ↗", attributes: [
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: style.ink,
+            .underlineStyle: NSUnderlineStyle.single.rawValue
+        ])
+        toolTip = url.absoluteString
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 @MainActor
@@ -159,7 +193,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     init(style: Appearance, selection: VoiceSelection, fixture: Bool = false) {
         self.style = style
         self.selection = selection
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 552, height: 470),
+        let bounds = NSRect(x: 0, y: 0, width: 552, height: 504)
+        let panel = NSPanel(contentRect: bounds,
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.title = style.l("离线听写", "Offline Dictation")
@@ -170,7 +205,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.backgroundColor = style.paper
         panel.center()
-        let view = StudioPaper(frame: NSRect(x: 0, y: 0, width: 552, height: 470))
+        let view = StudioPaper(frame: bounds)
         panel.contentView = view
         func add(_ item: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
             item.frame = NSRect(x: x, y: y, width: w, height: h)
@@ -189,22 +224,31 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         }
         let heading = NSTextField(labelWithString: panel.title)
         heading.font = .systemFont(ofSize: 21, weight: .semibold)
-        add(heading, 24, 420, 490, 30)
+        add(heading, 24, 454, 490, 30)
         let detail = NSTextField(wrappingLabelWithString: style.l(
-            "仅下载时连接 GitHub 与 Hugging Face。录音只在本机内存中处理。选好模型和语言后，回到编辑器点麦克风开始听写。双模型模式只在指定英语时切换到 Nano。",
-            "Downloads use GitHub and Hugging Face. Audio stays in memory on this Mac. Choose a model and language, then click the mic in an editor. Dual uses Nano only for English mode."))
-        add(detail, 24, 360, 504, 58)
-        models.addItems(withTitles: [style.l("Qwen3-ASR 0.6B Q4 · 推荐", "Qwen3-ASR 0.6B Q4 · Recommended"),
-                                     "Transcribe 2 Nano Q5", "Transcribe 2 Nano Q8",
-                                     "Transcribe 2 2B Q4", style.l("双模型 · Qwen + Nano Q8", "Dual · Qwen + Nano Q8")])
+            "语音包来自 GitHub 和 Hugging Face。录音只在本机内存中处理。",
+            "Downloads use GitHub and Hugging Face. Audio stays in memory on this Mac."))
+        add(detail, 24, 416, 504, 36)
+        models.toolTip = style.l("双模型仅在指定英语时使用 Nano。", "Dual uses Nano only for English mode.")
+        let titles = ["Qwen3-ASR 0.6B Q4 · " + style.l("中文推荐", "Recommended for Chinese"),
+                      "Transcribe 2 Nano Q8 · " + style.l("英文推荐", "Recommended for English")]
+        for (index, title) in titles.enumerated() {
+            guard let file = VoiceFile.catalog.first(where: { $0.id == VoiceSelection.models[index] }) else { continue }
+            let link = VoiceDownloadLink(file: file, model: title, style: style)
+            link.target = self
+            link.action = #selector(openModel(_:))
+            add(link, 24, 389 - CGFloat(index) * 27, 504, 24)
+            locked.append(link)
+        }
+        models.addItems(withTitles: titles + [style.l("双模型 · Qwen + Nano Q8", "Dual · Qwen + Nano Q8")])
         languages.addItems(withTitles: [style.l("自动识别", "Automatic"), style.l("中文", "Chinese"), style.l("英语", "English")])
         models.selectItem(at: VoiceSelection.models.firstIndex(of: selection.model) ?? 0)
         languages.selectItem(at: VoiceSelection.languages.firstIndex(of: selection.language) ?? 0)
         models.setAccessibilityLabel(style.l("语音模型", "Speech model"))
         languages.setAccessibilityLabel(style.l("识别语言", "Speech language"))
         for pop in [models, languages] { pop.target = self; pop.action = #selector(selectPack) }
-        add(models, 20, 326, 327, 30)
-        add(languages, 353, 326, 178, 30)
+        add(models, 20, 326, 366, 30)
+        add(languages, 392, 326, 139, 30)
         add(summary, 24, 277, 504, 43)
         download = button(style.l("下载并校验", "Download & Verify"), 18, 240, 173, #selector(install), primary: true)
         let imported = button(style.l("导入文件…", "Import File…"), 191, 240, 138, #selector(importFile))
@@ -222,15 +266,21 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         add(installed, 20, 51, 394, 32)
         remove = button(style.l("删除…", "Delete…"), 416, 51, 117, #selector(deleteFile))
         _ = button(style.l("完成", "Done"), 416, 10, 117, #selector(dismiss))
-        let note = NSTextField(labelWithString: style.l("设置自动保存。更改目录不会移动已有文件。", "Saved automatically. Changing folders keeps old files in place."))
-        note.font = .systemFont(ofSize: 12)
-        add(note, 24, 15, 390, 21)
-        locked = [choose, reset, models, languages, installed, imported]
-        for field in [heading, detail, status, summary, note, path] { field.textColor = style.ink }
+        choose.toolTip = style.l("更改目录不会移动已有文件。", "Changing folders keeps existing files in place.")
+        locked += [choose, reset, models, languages, installed, imported]
+        for field in [heading, detail, status, summary, path] { field.textColor = style.ink }
         refresh(fixture: fixture)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func openModel(_ sender: VoiceDownloadLink) {
+        if NSWorkspace.shared.open(sender.url) {
+            refresh(style.l("下载完成后点「导入文件…」校验模型。", "After downloading, choose Import File… to verify the model."))
+        } else {
+            refresh(style.l("无法打开浏览器，请使用「下载并校验」。", "Could not open a browser. Use Download & Verify."))
+        }
+    }
 
     private func refresh(_ feedback: String = "", fixture: Bool = false) {
         let folder = selection.folder
@@ -261,7 +311,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             status.stringValue = style.l("此架构尚无可用的本地引擎。", "No verified local engine for this Mac architecture.")
             locked.forEach { $0.isEnabled = false }
         } else if !feedback.isEmpty { status.stringValue = feedback }
-        else { status.stringValue = missing.isEmpty ? style.l("已安装，听写时将再次校验。", "Installed. Files will be verified before dictation.") : "" }
+        else { status.stringValue = "" }
     }
 
     @objc private func selectPack() {
@@ -277,8 +327,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         picker.canChooseDirectories = true
         picker.canChooseFiles = false
         if picker.runModal() == .OK, let url = picker.url {
-            selection.folder = url.lastPathComponent == "Zephyr Voice"
-                ? url : url.appendingPathComponent("Zephyr Voice", isDirectory: true)
+            selection.folder = VoiceSelection.customFolder(in: url)
             selectPack()
         }
     }
@@ -321,7 +370,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     private func fetch(_ files: [VoiceFile]) {
         guard let first = files.first else {
             progress.doubleValue = 1
-            refresh(style.l("校验通过。", "Verification complete."))
+            refresh()
             return
         }
         let generation = request

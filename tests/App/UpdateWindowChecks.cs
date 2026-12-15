@@ -11,7 +11,7 @@ internal static partial class Checks
 {
     private static async Task UpdateWindowChecks()
     {
-        var sample = new ReleaseAsset("2.0", "ZBW-v2.0-win-x64.zip", 12345678, 10, new string('a', 64));
+        var sample = new ReleaseAsset("2.0", "Lefty-v2.0-win-x64.zip", 12345678, 10, new string('a', 64));
         foreach (bool english in new[] { false, true })
         foreach (string theme in new[] { "light", "ivory", "dark" })
         {

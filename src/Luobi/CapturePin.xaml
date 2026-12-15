@@ -9,7 +9,7 @@
   <DockPanel>
    <DockPanel DockPanel.Dock="Top" Margin="1,0,0,4" Background="Transparent" MouseLeftButtonDown="BeginDrag">
     <Button x:Name="Dismiss" DockPanel.Dock="Right" Click="DismissClick" Content="×" FontSize="18"
-            Padding="9,2" ToolTip="Esc"/>
+            Padding="9,2"/>
     <Button x:Name="CopyImage" DockPanel.Dock="Right" Click="CopyClick" Padding="10,4"
             Background="{DynamicResource Layer}" Margin="4,0"/>
     <Button x:Name="Smaller" Content="−" FontSize="16" Padding="8,2" Click="SmallerClick"/>

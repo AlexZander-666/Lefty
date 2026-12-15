@@ -9,7 +9,7 @@ namespace Luobi.Delivery;
 
 // Inactive GUI threads can report both hwndActive and hwndFocus as zero. Remember
 // intervening field changes, without subscribing to keyboard input or other apps.
-internal sealed class FocusWatch : IDisposable
+public sealed class FocusWatch : IDisposable
 {
     private delegate void WinEvent(nint hook, uint type, nint hwnd, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] private static extern nint SetWinEventHook(
@@ -20,6 +20,8 @@ internal sealed class FocusWatch : IDisposable
     private static readonly Dictionary<nint, WeakReference<FocusWatch>> Watches = new();
     private static readonly WinEvent Callback = OnEvent;
     private readonly nint field;
+    private readonly nint window;
+    private readonly uint thread;
     private nint handle;
     private bool changed;
 
@@ -36,9 +38,27 @@ internal sealed class FocusWatch : IDisposable
         return ready.Task.GetAwaiter().GetResult();
     }
 
-    internal FocusWatch(uint pid, uint tid, nint field)
+    // Capture on confirmation, before the UIA worker is queued. In a shared HWND
+    // even a focus notification for the same HWND can mean a different field.
+    public static FocusWatch? Capture(nint window)
+    {
+        if (window == 0 || Native.GetForegroundWindow() != window) return null;
+        uint tid = Native.GetWindowThreadProcessId(window, out uint pid);
+        if (tid == 0 || pid == 0 || pid == Environment.ProcessId) return null;
+        nint field = Native.Focus(tid);
+        if (field == 0 || Native.GetWindowThreadProcessId(field, out uint owner) != tid || owner != pid ||
+            Native.GetAncestor(field, 2) != window) return null;
+        return new FocusWatch(pid, tid, field, window);
+    }
+
+    public bool StillFocused => window != 0 && !Changed && Native.GetForegroundWindow() == window &&
+        Native.Focus(thread) == field && Native.GetAncestor(field, 2) == window;
+
+    internal FocusWatch(uint pid, uint tid, nint field, nint window = 0)
     {
         this.field = field;
+        this.window = window;
+        thread = tid;
         if (pid == 0 || tid == 0) throw new InvalidOperationException();
         Pump.Value.Invoke(() =>
         {
@@ -52,7 +72,7 @@ internal sealed class FocusWatch : IDisposable
     private static void OnEvent(nint hook, uint type, nint hwnd, int obj, int child, uint thread, uint time)
     {
         if (Watches.TryGetValue(hook, out var reference) && reference.TryGetTarget(out var watch)
-            && hwnd != watch.field) watch.changed = true;
+            && (watch.window != 0 || hwnd != watch.field)) watch.changed = true;
     }
 
     internal bool Changed => Pump.Value.Invoke(() => changed || handle == 0, DispatcherPriority.Background);

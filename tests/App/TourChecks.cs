@@ -16,61 +16,137 @@ internal static partial class Checks
     private static async Task TourChecks()
     {
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var folder = Directory.CreateTempSubdirectory("Zephyr-tour-");
-        var marker = Path.Combine(folder.FullName, "tour-seen");
-        try
+        static byte[] Frame(TourScene scene, double progress)
         {
-            using var session = new DesktopSession(AppearanceProfile.Default);
-            session.StartWelcome(marker);
-            var first = session.Tutorial!;
-            Expect((session.Launch != null) == (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast),
-                "first-run tour uses the same launch sequence");
-            Expect(first.IsVisible && !session.WorkbenchLoaded && !File.Exists(marker), "first launch offers a tour without loading the desk");
-            if (session.Launch != null)
-            {
-                await Task.Delay(180);
-                Expect(first.DeferDemo && first.Scene.Progress == 0 && first.Opacity == 0,
-                    "the tutorial does not play behind the startup logo");
-                for (int i = 0; i < 125 && session.Launch != null; i++) await Task.Delay(25);
-                Expect(session.Launch == null && !first.DeferDemo && first.Scene.HasAnimatedProperties &&
-                    first.Opacity == 1 && first.Next.IsKeyboardFocused, "tour starts in focus after the logo");
-            }
+            scene.Progress = progress;
+            scene.UpdateLayout();
+            int width = (int)scene.ActualWidth, height = (int)scene.ActualHeight;
+            var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            image.Render(scene);
+            var pixels = new byte[width * height * 4];
+            image.CopyPixels(pixels, width * 4, 0);
+            return pixels;
+        }
+        using (var session = new DesktopSession(AppearanceProfile.Default))
+        {
+            session.ShowEntry();
+            var quick = Application.Current.Windows.OfType<Quick>().Single(q => q.IsVisible);
+            quick.Entry.Text = "未保存的快写";
             session.OpenTutorial();
-            Expect(first == session.Tutorial && session.Launch == null && first.Opacity == 1,
-                "opening the tutorial again retains one visible tour");
+            var first = session.Tutorial!;
+            await first.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
+            Expect(first.IsVisible && !quick.IsVisible && session.Launch == null,
+                "manual tutorial opens without the launch animation");
+            session.OpenTutorial();
+            Expect(first == session.Tutorial && first.Opacity == 1, "reopening retains one visible tour");
             Click(first.Switch);
-            Expect(first.Title == "Zephyr · Getting Started" && first.Description.Text.Contains("tray"),
+            Expect(first.Title == "Lefty · Getting Started" && first.Description.Text.Contains("tray"),
                 "language switch uses the tray fallback for unregistered keys");
+            Expect(first.Description.Text.Contains("Translate") && first.Description.Text.Contains("More") &&
+                first.Position.Text == "1 / 11", "start with the workspace header and More menu");
+            Click(first.Next);
             Click(first.Next);
             Click(first.Switch);
-            Expect(first.Step == 1 && first.Description.Text.Contains("50") && first.Title == "纸波纹 · 新手教程",
+            Expect(first.Step == 2 && first.Description.Text.Contains("50") && first.Title == "左助 · 新手教程",
                 "switching tour language keeps current step");
             Click(first.Skip);
-            Expect(session.Tutorial == null && new FileInfo(marker).Length == 0, "skip saves an empty marker");
-            session.StartWelcome(marker);
-            Expect(session.Tutorial == null && !session.WorkbenchLoaded, "returning users go directly to quick entry");
-            if (session.Launch != null)
-            {
-                var editor = Application.Current.Windows.OfType<Quick>().Single(q => q.IsVisible).Entry;
-                Expect(editor.IsKeyboardFocused, "synthetic composition targets only the focused test editor");
-                var input = new TextComposition(InputManager.Current, editor, "Z");
-                TextCompositionManager.StartComposition(input);
-                Expect(session.Launch == null && editor.Text == "Z" && editor.IsKeyboardFocused,
-                    "typing through the intro keeps the first character and editing focus");
-                editor.Clear();
-                session.StartWelcome(marker);
-            }
+            Expect(session.Tutorial == null && quick.Entry.IsVisible && quick.Entry.Text == "未保存的快写",
+                "skip restores the previous quick draft");
             session.ShowRecent();
-            Expect(session.Launch == null && !session.WorkbenchLoaded, "history interrupts launch without a delayed return");
             session.OpenTutorial();
             Expect(session.Tutorial!.Step == 0 && session.Tutorial.HandleKey(Key.Escape) &&
-                session.Tutorial == null, "reopen from the beginning and dismiss with Escape");
+                session.Tutorial == null && quick.Recent.IsVisible, "Escape restores recent entries");
             session.OpenTutorial();
-            session.ShowRecent();
-            Expect(session.Tutorial == null && !session.WorkbenchLoaded, "recent shortcut interrupts the demo without opening the desk");
-            Expect(!Tour.MarkSeen(Path.Combine(marker, "blocked")), "unwritable preferences do not prevent dismissal");
+            session.DispatchShortcut(session.Map.Global().Single(item => item.Hotkey == session.Map.Entry).Id);
+            Expect(session.Tutorial == null && quick.Entry.IsVisible && !quick.Recent.IsVisible,
+                "entry shortcut interrupts tutorial without restoring history");
         }
-        finally { File.Delete(marker); folder.Delete(); }
+
+        foreach (bool english in new[] { false, true })
+        {
+            var style = Appearance.Default with { English = english };
+            var compact = KeyMap.Default.WithPins([Feature.Voice]).WithRemoval(true);
+            var help = new Tour(style, compact, _ => true, motion: true);
+            try
+            {
+                for (int i = 0; i < (int)TourPage.VoiceModels; i++) help.HandleKey(Key.Right);
+                Expect(!help.Replay.IsEnabled && help.Description.Text.Contains(Features.Name(Feature.VoiceSettings,english)),
+                    "removed voice settings route to recovery");
+                help.HandleKey(Key.Right);
+                Expect(help.Replay.IsEnabled && help.Description.Text.Contains("Ctrl+W"), "retained microphone can still dictate");
+                help.HandleKey(Key.Right);
+                Expect(!help.Description.Text.Contains("Ctrl+4") && help.Description.Text.Contains(english ? "Favorites" : "常用功能") &&
+                    !help.Replay.IsEnabled && !help.Scene.HasAnimatedProperties, "removed capture shows how to restore it");
+                help.HandleKey(Key.Right);
+                Expect(!help.Replay.IsEnabled && help.Description.Text.Contains(Features.Name(Feature.Record,english)),
+                    "removed recording routes to recovery");
+                help.HandleKey(Key.Right);
+                Expect(help.Description.Text.Contains(english ? "Translate" : "中英互译") && !help.Replay.IsEnabled,
+                    "translation tutorial routes to recovery when removed");
+                help.HandleKey(Key.Right);
+                Expect(!help.Description.Text.Contains("Ctrl+F") && help.Description.Text.Contains(english ? "Favorites" : "常用功能"),
+                    "removed typing does not suggest its inactive confirmation key");
+                help.HandleKey(Key.Right);
+                Expect(!help.Replay.IsEnabled && help.Description.Text.Contains(Features.Name(Feature.Uninstall,english)),
+                    "removed uninstall routes to recovery");
+            }
+            finally { help.Close(); }
+
+            var captureOnly = new Tour(style, KeyMap.Default.WithPins([Feature.Scan]).WithRemoval(true), _ => true, motion: false);
+            try
+            {
+                for (int i = 0; i < (int)TourPage.Capture; ++i) captureOnly.HandleKey(Key.Right);
+                string guide = captureOnly.Description.Text;
+                Expect(captureOnly.Replay.IsEnabled && guide.Contains("Ctrl+4") && guide.Contains(english ? "O for OCR" : "O 取词") &&
+                    !guide.Contains(english ? "P to pin" : "P 贴图") && !guide.Contains(english ? "S first" : "按 S") &&
+                    !guide.Contains("X "), "capture guide hides removed output and scrolling commands");
+            }
+            finally { captureOnly.Close(); }
+
+            var custom = KeyMap.Default
+                .WithKeys(Feature.Voice, [new(Key.F8, ModifierKeys.Alt)])
+                .WithKeys(Feature.Edit, [new(Key.F2, ModifierKeys.Alt), new(Key.F3, ModifierKeys.Alt)])
+                .WithKeys(Feature.Deliver, [new(Key.F5, ModifierKeys.Alt)])
+                .WithKeys(Feature.Translate, [new(Key.F7, ModifierKeys.Alt)])
+                .WithKeys(Feature.Appearance, [new(Key.F6, ModifierKeys.Alt)]);
+            var cleared = custom;
+            foreach (var feature in new[] { Feature.Entry, Feature.Save, Feature.Pick, Feature.Simulate,
+                Feature.Voice, Feature.Edit, Feature.Deliver, Feature.Translate, Feature.Appearance })
+                cleared = cleared.WithKeys(feature, []);
+
+            foreach (var keys in new[] { custom, cleared })
+            {
+                bool unbound = keys == cleared;
+                var tour = new Tour(style, keys, _ => true, motion: false);
+                try
+                {
+                    for (int step = 0; step < Tour.Count; ++step)
+                    {
+                        tour.HandleKey(step == 0 ? Key.Left : Key.Right);
+                        string text = tour.Description.Text;
+                        Expect(!text.Contains("Ctrl+E") && !text.Contains("Ctrl+R") && !text.Contains("Ctrl+D") &&
+                            !text.Contains("None") && !text.Contains("Alt+F3"), "tour omits stale or secondary bindings");
+                        if (tour.Page == TourPage.Dictation) Expect(text.Contains("Alt+F8") != unbound &&
+                            !text.Contains("Ctrl+W") && !text.Contains("Alt+F2") && !text.Contains("回改") && !text.Contains("Revise"),
+                            "dictation uses the configured microphone shortcut");
+                        if (tour.Page == TourPage.Translation) Expect(text.Contains("Alt+F7") != unbound && !text.Contains("Alt+F5") &&
+                            !text.Contains("Ctrl+Q") && text.Contains(english ? "If Translate is off" : "若中英互译已关闭"),
+                            "tour explains how to enable translation only when off and ignores old delivery keys");
+                        if (tour.Page == TourPage.Appearance) Expect(text.Contains("Alt+F6") != unbound &&
+                            text.Contains(english ? "language and theme" : "语言和主题") &&
+                            !text.Contains(english ? "accent" : "强调色"), "tour follows language and theme settings");
+                        if (!unbound) continue;
+                        if (tour.Page == TourPage.QuickNote) Expect(!text.Contains("Ctrl+S") && text.Contains(english ? "tray" : "托盘"),
+                            "cleared quick entry uses the tray");
+                        if (tour.Page == TourPage.Translation) Expect(text.Contains(english ? "Translate" : "中英互译"),
+                            "cleared translation key uses the button");
+                        if (tour.Page == TourPage.Typing) Expect(text.Contains(english ? "Shortcuts" : "快捷键") && !text.Contains("Ctrl+F"),
+                            "cleared confirmation key requires configuration");
+                    }
+                }
+                finally { tour.Close(); }
+            }
+        }
 
         foreach (bool english in new[] { false, true })
         foreach (string theme in new[] { "light", "dark", "ivory" })
@@ -89,8 +165,8 @@ internal static partial class Checks
             try
             {
                 await loaded.Task.WaitAsync(TimeSpan.FromSeconds(4));
-                Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+2") &&
-                    tour.Description.Text.Contains("Ctrl+Shift+B"), "tour uses active and customized keys");
+                Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+3") &&
+                    tour.Description.Text.Contains(Features.Name(Feature.Translate,english)), "tour opens on workspace controls");
                 Expect(tour.Scene.HasAnimatedProperties == (theme == "light"), "tour respects reduced motion");
                 if (theme == "dark" && !english)
                 {
@@ -101,24 +177,58 @@ internal static partial class Checks
                     Expect(t > 0 && tour.Scene.Progress > t && tour.Step == 0, "explicit replay advances the animation without changing steps");
                 }
                 tour.HandleKey(Key.Right);
+                Expect(tour.Description.Text.Contains("Ctrl+2") && tour.Description.Text.Contains("Ctrl+Shift+B"),
+                    "tour uses active and customized keys");
                 Click(tour.Back);
                 Expect(tour.Step == 0, "keyboard navigation goes back");
                 for (int i = 0; i < Tour.Count; i++)
                 {
                     var name = $"tour-{(english ? "en" : "zh")}-{theme}-{i+1}";
                     tour.UpdateLayout();
-                    Expect(tour.Step == i && tour.Description.DesiredSize.Height <= tour.CopyArea.ActualHeight &&
+                    var natural = new TextBlock { Text = tour.Description.Text, FontFamily = tour.Description.FontFamily,
+                        FontSize = tour.Description.FontSize, LineHeight = tour.Description.LineHeight,
+                        LineStackingStrategy = tour.Description.LineStackingStrategy, TextWrapping = TextWrapping.Wrap };
+                    natural.Measure(new Size(tour.CopyArea.ActualWidth, double.PositiveInfinity));
+                    Expect(tour.Step == i && tour.Position.Text == $"{i+1} / {Tour.Count}" &&
+                        natural.DesiredSize.Height <= tour.CopyArea.ActualHeight &&
                         tour.Next.IsVisible && tour.Skip.IsVisible, "tour navigation and layout " + name);
                     if (english) EnglishSurface(tour, name);
-                    if (i == 2) Expect(tour.Description.Text.Contains(english ? "transcribe offline" : "离线语音包") &&
-                        tour.Description.Text.Contains("Ctrl+E") && tour.Description.Text.Contains("Ctrl+Z") &&
+                    string text = tour.Description.Text;
+                    if (tour.Page == TourPage.VoiceModels) Expect(text.Contains(Features.Name(Feature.VoiceSettings,english)) &&
+                        text.Contains("Qwen3-ASR") && text.Contains("Nano Q8") && text.Contains(english ? "Download" : "下载所选") &&
+                        text.Contains(english ? "Apply" : "应用"), "tour covers model selection, download and apply");
+                    if (tour.Page == TourPage.Dictation) Expect(text.Contains(english ? "transcribe offline" : "离线转写") &&
+                        !tour.Description.Text.Contains("Ctrl+E") && tour.Description.Text.Contains("Ctrl+Z") &&
                         !tour.Description.Text.Contains("Ctrl+Q"), "tour describes offline dictation and editable results");
-                    if (i == 3) Expect(!tour.Description.Text.Contains("Ctrl+4") &&
-                        tour.Description.Text.Contains(english ? "tray" : "托盘"), "unavailable capture shortcut uses menu");
-                    if (i == 4) Expect(tour.Description.Text.Contains("Ctrl+5") && tour.Description.Text.Contains("Ctrl+D"),
-                        "tour shows the separate pick and insert steps");
-                    if (i == 5) Expect(tour.Description.Text.Contains("Ctrl+G"), "tour shows temporary confirmation key");
-                    if (i == 6) Expect(tour.Description.Text.Contains("Ctrl+B"), "tour uses the local appearance shortcut");
+                    if (tour.Page == TourPage.Capture) Expect(!text.Contains("Ctrl+4") && text.Contains("F1") &&
+                        text.Contains("X") && text.Contains(english ? "tray" : "托盘"), "capture toolbar and tray fallback");
+                    if (tour.Page == TourPage.Recording) Expect(text.Contains("FFmpeg") && text.Contains("R") &&
+                        text.Contains(english ? "Stop and save" : "停止并保存"), "recording mode and save control");
+                    if (tour.Page == TourPage.Translation) Expect(tour.Description.Text.Contains(english ? "Translate" : "中英互译") &&
+                        !tour.Description.Text.Contains("Ctrl+Q") && !tour.Description.Text.Contains("Ctrl+D"),
+                        "tour introduces translation without obsolete target shortcuts");
+                    if (tour.Page == TourPage.Typing) Expect(tour.Description.Text.Contains("Ctrl+F") &&
+                        tour.Description.Text.Contains(english ? "Simulate typing" : "模拟手动输入"),
+                        "tour identifies the typing button and its separate confirmation key");
+                    if (tour.Page == TourPage.Uninstall) Expect(text.Contains(Features.Name(Feature.Uninstall,english)) &&
+                        text.Contains(english ? "uncheck" : "取消勾选") && text.Contains(english ? "permanently" : "永久删除") &&
+                        text.Contains(english ? "registry" : "注册表"), "uninstall warns about optional permanent cleanup");
+                    if (tour.Page == TourPage.Appearance) Expect(text.Contains("Ctrl+R"), "tour uses the local appearance shortcut");
+                    if (tour.Page is TourPage.Workspace or TourPage.VoiceModels or TourPage.Capture or TourPage.Recording or TourPage.Uninstall)
+                    {
+                        var start = Frame(tour.Scene, 0);
+                        var middle = Frame(tour.Scene, .5);
+                        var end = Frame(tour.Scene, 1);
+                        Expect(!start.SequenceEqual(middle) && !middle.SequenceEqual(end) && !start.SequenceEqual(end),
+                            "distinct animation and reduced-motion frames " + name);
+                        if (tour.Page == TourPage.Capture)
+                        {
+                            int width = (int)tour.Scene.ActualWidth;
+                            int row = (int)(tour.Scene.ActualHeight * .75) * width;
+                            Expect(end[(row + 4)*4 + 3] == 0 && end[(row + width/2)*4 + 3] > 0 &&
+                                end[(row + width-5)*4 + 3] == 0, "capture toolbar fits with margins " + name);
+                        }
+                    }
                     if (snapshots != null)
                     {
                         var view = (FrameworkElement)tour.Content;

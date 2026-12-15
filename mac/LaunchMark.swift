@@ -19,7 +19,7 @@ final class LaunchMark: NSPanel {
 
     static func make(on display: CGRect, reduceMotion: Bool) -> LaunchMark? {
         guard !reduceMotion, LuobiMark.installed,
-              let mask = LuobiMark.template(182, label: "Zephyr")?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+              let mask = LuobiMark.template(182, label: "Lefty")?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return nil }
         let frame = placement(on: display)
         let logo = LaunchMark(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -165,7 +165,7 @@ final class LaunchMark: NSPanel {
         beam.add(group, forKey: "silver")
         CATransaction.commit()
 
-        // Animate the whole glass window, including its shadow. Sampling only
+        // Animate the whole workspace, including its shadow. Sampling only
         // during the final half-second lets a key cancel without a queued fade.
         let start = CACurrentMediaTime()
         reveal = Task { [weak editor] in

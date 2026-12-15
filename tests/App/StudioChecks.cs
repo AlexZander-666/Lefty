@@ -13,7 +13,13 @@ internal static partial class Checks
     private static async Task StudioChecks()
     {
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var initial = Appearance.Default;
+        // An old profile can contain a sliver that cannot hold an editor.
+        // Changing themes must not try to fit it or overwrite the saved layout.
+        var initial = Appearance.Default with
+        {
+            Outline = [new(0, 0), new(1, .99), new(1, 1), new(0, .01)], Aspect = 3,
+            Clay = true, Places = new() { [Feature.Edit] = new(.2, .85, .85) }, Accent = "#2E619A"
+        };
         var studio = new Studio(initial) { ShowActivated = false, Opacity = 0 };
         var view = (FrameworkElement)studio.Content;
         double normalWidth = studio.Width, normalHeight = studio.Height;
@@ -23,7 +29,8 @@ internal static partial class Checks
             studio.Height = height;
             await studio.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             view.UpdateLayout();
-            Expect(studio.Preview.Data.Bounds.Width > 40 && studio.Apply.ActualWidth > 40,
+            Expect(studio.Preview.ActualWidth > 40 && studio.Preview.ActualHeight > 40 &&
+                !studio.Preview.IsHitTestVisible && studio.Apply.ActualWidth > 40,
                 "studio layout " + file);
             if (snapshots == null) return;
             var image = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
@@ -38,76 +45,39 @@ internal static partial class Checks
             studio.Show();
             await studio.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             await Render("editor", normalWidth, normalHeight);
-            double chineseWidth = studio.Import.ActualWidth;
+            Expect(studio.Result == initial && studio.Apply.IsEnabled && !studio.AllowDrop &&
+                studio.Title == "左助 · 语言与主题" && studio.TypingPreview.IsVisible, "legacy shape opens with a static preview");
+            Expect(studio.FindName("Hex") == null && studio.FindName("ColorsRow") == null &&
+                studio.FindName("AccentSample") == null, "only themes and languages are editable");
+            foreach (var name in new[] { "Board", "Guide", "Round", "Oval", "Bubble", "Undo", "Import", "ClaySwitch", "ClayLayer" })
+                Expect(studio.FindName(name) == null, "no shape editing control " + name);
             Click(studio.English);
             Click(studio.IvoryMode);
             await studio.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             await Render("editor-en", normalWidth, normalHeight);
             EnglishSurface(studio, "editor-en");
-            Expect(studio.Import.ActualWidth > chineseWidth + 10, "English import label expands with content");
-            Expect(studio.Result.English && studio.Result.Ivory && studio.Apply.Content is "Apply" &&
-                studio.Title == "Zephyr · Appearance", "studio switches language and ivory in place");
+            Expect(studio.Result == (initial with { English = true, Ivory = true }) && studio.Apply.Content is "Apply" &&
+                studio.Title == "Lefty · Language and theme" && studio.Apply.IsEnabled, "language and ivory leave old profiles intact");
             Click(studio.Chinese);
             Click(studio.LightMode);
             Click(studio.DarkMode);
-            studio.Hex.Text = "#2e619a";
-            Click(studio.Oval);
-            Expect(studio.Result.Dark && studio.Result.Accent == "#2E619A" && studio.Result.Outline.Length > 8,
-                "live theme, accent and silhouette");
             await Render("editor-dark", normalWidth, normalHeight);
-            Click(studio.Undo);
-            Expect(studio.Result.Outline.Length == 0 && studio.Result.Dark, "undo shape preserves theme");
-            studio.Hex.Text = "#GGGGGG";
-            Expect(!studio.Apply.IsEnabled && studio.Result.Accent == "#2E619A", "invalid accent blocks apply");
+            Expect(studio.Result == (initial with { Dark = true }) &&
+                ((SolidColorBrush)studio.Preview.Background).Color == Color.FromRgb(18, 18, 18),
+                "live dark theme preserves the legacy profile");
             Click(studio.Reset);
-            Expect(studio.Apply.IsEnabled && studio.Result == Appearance.Default, "reset restores usable default");
-            studio.FinishStroke([new(8,8), new(208,8), new(208,108), new(8,108)]);
-            var drawn = studio.Result;
-            Expect(drawn.Outline.Length == 4 && drawn.Aspect == 2, "freehand auto-closes, preserves proportions");
-            studio.FinishStroke([new(8,8), new(9,9)]);
-            Expect(studio.Result == drawn && studio.Message.Text.Length > 0, "tiny stroke leaves last shape intact");
-            await Render("editor-small", 390, 390);
-            Click(studio.Bubble);
-            await Render("editor-bubble", normalWidth, normalHeight);
-            var bubble = studio.Result;
-            var body = ShapeLayout.Fit(bubble, new Size(1280,720));
-            Expect(body.Content.Width >= 450 && body.Content.Bottom < body.Height * .9, "bubble excludes tail from editor");
-            string file = Path.Combine(Path.GetTempPath(), $"luobi-studio-{Guid.NewGuid():N}.png");
-            try
-            {
-                File.WriteAllText(file, "not a sketch");
-                await studio.ImportAsync(file);
-                Expect(studio.Result == bubble && studio.Message.Text.Length > 0 && studio.Apply.IsEnabled,
-                    "failed image import restores editor and preserves last shape");
-                using (var bitmap = new System.Drawing.Bitmap(200,120))
-                {
-                    using var ink = System.Drawing.Graphics.FromImage(bitmap);
-                    ink.FillEllipse(System.Drawing.Brushes.Black, 10, 10, 180, 100);
-                    bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
-                }
-                await studio.ImportAsync(file);
-                Expect(studio.Result != bubble && studio.Result.Aspect is > 1.7 and < 1.9 &&
-                    studio.Result.Outline.Length > 12 && studio.Message.Text == "", "offline PNG import updates preview");
-                Click(studio.Undo);
-                Expect(studio.Result == bubble, "one-step undo after image import");
-            }
-            finally { File.Delete(file); }
-            studio.Hex.Text = "#aabbcc";
-            studio.FinishStroke([new(0,0), new(160,0), new(170,90), new(0,80)]);
-            var custom = studio.Result;
+            var reset = initial with { Accent = Appearance.Default.Accent };
+            Expect(studio.Apply.IsEnabled && studio.Result == reset, "reset restores the default palette and preserves old layout data");
             Click(studio.English);
             Click(studio.DarkMode);
-            Expect(studio.Result == (custom with { English = true, Dark = true }) && studio.AllowDrop &&
-                studio.Board.IsHitTestVisible && studio.Hex.IsEnabled && studio.Import.IsEnabled && studio.Undo.IsEnabled &&
-                studio.FindName("Free") == null && studio.FindName("Pro") == null,
-                "shape, accent and all editing tools remain available across language and theme changes");
-            Click(studio.Oval);
-            Expect(studio.Result.Aspect == 1.95 && studio.Result.Accent == "#AABBCC", "preset preserves custom accent");
-            Click(studio.Undo);
-            Expect(studio.Result.Outline == custom.Outline && studio.Result.Aspect == custom.Aspect,
-                "undo preset restores the hand-drawn design");
-            Expect(initial.Outline.Length == 0 && !initial.Dark && initial.Accent == "#202020",
-                "preview never mutates initial settings");
+            await Render("editor-small", 390, 390);
+            EnglishSurface(studio, "editor-small");
+            Expect(studio.Result == (reset with { English = true, Dark = true }) &&
+                studio.English.IsVisible && studio.DarkMode.IsVisible && studio.Apply.IsEnabled && studio.FindName("Pro") == null,
+                "theme and language controls remain available in a narrow window");
+            Click(studio.Reset);
+            Expect(studio.Result == (reset with { English = true }) && studio.Apply.IsEnabled,
+                "reset keeps the selected language and the legacy profile");
         }
         finally { studio.Close(); }
     }

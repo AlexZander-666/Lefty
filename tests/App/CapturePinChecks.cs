@@ -11,7 +11,7 @@ namespace Luobi;
 
 internal static partial class Checks
 {
-    private static void CapturePinChecks(Desk panel)
+    private static async System.Threading.Tasks.Task CapturePinChecks(Desk panel)
     {
         // A 7-pixel RGB row has padding. Mutating the original checks ownership too.
         using (var source = new System.Drawing.Bitmap(7, 6, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
@@ -34,6 +34,20 @@ internal static partial class Checks
         CapturePin? pin = null;
         try
         {
+            // A legal scrolling capture can need less than 5% zoom to fit.
+            var tall = new WriteableBitmap(240, 20000, 96, 96, PixelFormats.Bgr24, null);
+            tall.Freeze();
+            pin = new CapturePin(tall, Appearance.Default, (Style)panel.Resources[typeof(Button)], new Size(1280, 720));
+            double fitted = pin.Picture.Height;
+            Expect(fitted <= pin.Viewport.MaxHeight && fitted > 500 && !pin.Smaller.IsEnabled,
+                "a long pin initially fits the available height even below five percent");
+            pin.ScaleBy(2);
+            Expect(pin.Picture.Height > fitted && pin.Smaller.IsEnabled, "a long pin can zoom in");
+            pin.ScaleBy(.1);
+            Expect(Math.Abs(pin.Picture.Height - fitted) < .01 && pin.Picture.Source == tall,
+                "zooming out returns to the complete long image without resampling");
+            pin.Close();
+            pin = null;
             const string text = "First line\r\nSecond line";
             string? copied = null;
             BitmapSource? picture = null;
@@ -46,7 +60,8 @@ internal static partial class Checks
             panel.CopyCapture(_ => throw new InvalidOperationException());
             Expect(panel.Status.Text.Contains("剪贴板") && panel.CaptureActions.IsVisible, "clipboard failure keeps capture tools available");
             panel.ShowWords("", image);
-            Expect(!panel.CopyFull.IsEnabled && panel.PinCapture.IsEnabled && !panel.Query.IsVisible,
+            Expect(!panel.CopyFull.IsEnabled && panel.PinCapture.IsVisible && panel.PicturePreview.IsVisible &&
+                panel.CopyPicture.IsVisible && !panel.Query.IsVisible,
                 "the image remains available without OCR text");
             Save(panel, "capture-empty");
             pin = panel.PinCurrent();
@@ -70,9 +85,18 @@ internal static partial class Checks
                 pin.CopyImage.IsVisible && pin.Dismiss.IsVisible && pin.Picture.Source == image,
                 "thumbnail fits the compact toolbar and retains full resolution");
             if (snapshots != null) SavePin(pin, "pin-thumbnail");
+            var handle = pin.Handle();
+            var work = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+            Expect(Native.GetWindowRect(handle, out var thumb) &&
+                Native.SetWindowPos(handle, 0, work.Right - (thumb.Right - thumb.Left), thumb.Top, 0, 0, 0x15),
+                "move the test thumbnail to the right edge");
             pin.ToggleThumbnail();
+            pin.UpdateLayout();
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Expect(pin.Picture.Width == expandedWidth && pin.Smaller.IsVisible,
                 "expanding the thumbnail restores the exact previous zoom");
+            Expect(Native.GetWindowRect(handle, out var expanded) && expanded.Right <= work.Right + 1,
+                $"expanding a pin keeps the toolbar on screen, right {expanded.Right}, work area {work.Right}");
             foreach (var style in new[] { Appearance.Default, Appearance.Default with { English = true, Dark = true },
                 Appearance.Default with { English = true, Ivory = true } })
             {

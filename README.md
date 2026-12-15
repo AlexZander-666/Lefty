@@ -1,116 +1,174 @@
-# 纸波纹 · Zephyr 1.3
+# 左助 · Lefty 1.3 开发版
 
-**按 `Ctrl+1` 写下想法，`Ctrl+S` 暂存，`Ctrl+2` 找回。** 想修改、取词或把文字写到别处，按 `Ctrl+3` 打开工作台。本地写作无需账号。
+[官网](https://alexzander-666.github.io/Lefty/) · [下载 v1.1](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1) · [v1.1 使用说明](https://github.com/AlexZander-666/Lefty/tree/v1.1#readme) · [关于 Alex](https://alexzander-666.github.io/Lefty/#alex)
+
+本文介绍 v1.3 开发版。公开版 v1.1 仍使用旧名纸波纹（Zephyr），启动文件为 `ZBW.exe` 或 `ZBW.app`。在 v1.1 中，`Ctrl+S` 只暂存，按 `Ctrl+2` 选中记录并回车才会复制。
+
+左助是 Windows 和 macOS 上的中英文快写助手，支持离线听写和屏幕取词。本地写作无需账号。本文的快捷键和功能说明以 Windows 为准，macOS 见 [Mac 指南](mac/README.md)。
+
+**打开左助就能在工作台写作。** 想临时记一笔，按 `Ctrl+1` 切到快写，`Ctrl+S` 保存并复制，`Ctrl+V` 粘贴，`Ctrl+2` 找回。按 `Ctrl+3` 回到工作台继续原来的草稿。
 
 [English quick start](#english-quick-start) · [macOS 预览版](mac/README.md) · [验证记录](docs/verification.md)
 
 ## 选择安装包
 
+下表列出当前源码的构建产物。下载旧版时，请按压缩包内的说明启动。
+
 | 系统 | 压缩包 | 使用条件 |
 | --- | --- | --- |
-| Windows 11 x64 | `ZBW-v1.3-win-x64.zip` | 自带运行时，适合首次使用 |
-| Windows 11 x64 | `ZBW-v1.3-win-x64-lite.zip` | 轻量版，需安装微软 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
-| macOS 13+ | `ZBW-v1.3-macos-universal.zip`（构建目标） | Apple 芯片和 Intel Mac，操作与限制见 [Mac 指南](mac/README.md) |
+| Windows 11 x64 | `Lefty-v1.3-win-x64.zip` | 自带运行时，适合首次使用 |
+| Windows 11 x64 | `Lefty-v1.3-win-x64-lite.zip` | 轻量版，需安装微软 [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) |
+| macOS 13+ | `Lefty-v1.3-macos-universal.zip`（构建目标） | 支持 Apple 芯片和 Intel Mac。解压后打开 `Lefty.app`，操作与限制见 [Mac 指南](mac/README.md) |
 
-两个 Windows 包功能相同，文件名均使用 `ZBW`。完整解压并保留同目录文件。**标准版双击 `ZBW.exe`，轻量版双击 `Start-ZBW.cmd`。** 启动脚本也可识别 `%USERPROFILE%\.dotnet` 下的 .NET 8 桌面运行时，只对本次启动生效。已在系统中安装对应运行时的用户也可直接打开轻量版的 `ZBW.exe`。
+两个 Windows 包功能相同。完整解压并保留同目录文件。**标准版双击 `Lefty.exe`，轻量版双击 `Start-Lefty.cmd`。** 启动脚本也可识别 `%USERPROFILE%\.dotnet` 下的 .NET 8 桌面运行时，只对本次启动生效。已在系统中安装对应运行时的用户也可直接打开轻量版的 `Lefty.exe`。
 
 ## 检查更新
 
-右击 Windows 托盘图标，或在工作台「更多」中选择「检查更新…」。发现更新的 GitHub 正式版时，点「下载 ZIP」并选择保存目录。程序会匹配当前的标准版或轻量版，核对文件大小和 SHA-256，不覆盖同名文件。点「打开文件夹」即可找到更新包。**先另存重要草稿，再退出并解压到新目录。** 不会自动安装。Mac 用户见 [Mac 指南](mac/README.md#检查更新)。
+右击 Windows 托盘图标选择「检查更新…」，或从工作台「更多」选择「检查更新…」。发现更新的 GitHub 正式版时，点「下载 ZIP」并选择保存目录。程序会匹配当前的标准版或轻量版，核对文件大小和 SHA-256，不覆盖同名文件。点「打开文件夹」即可找到更新包。**先另存重要草稿，再退出并解压到新目录。** 不会自动安装。Mac 用户见 [Mac 指南](mac/README.md#检查更新)。
 
-更新功能免费，仅在手动检查或下载时联网。当前[发布页](https://github.com/AlexZander-666/Zephyr/releases/latest)属于私有仓库，需要有访问权限的 GitHub 账号。应用内下载使用已登录的 [GitHub CLI](https://cli.github.com/)（Windows 默认安装位置 `%ProgramFiles%\GitHub CLI\gh.exe`）。没有配置 CLI 时，点「GitHub 发布页」在浏览器登录并手动下载。检查更新不会上传草稿、截图或录音。
+更新功能免费，仅在手动检查或下载时联网。[公开发布页](https://github.com/AlexZander-666/Lefty/releases/latest)支持免登录下载。应用内下载使用已登录的 [GitHub CLI](https://cli.github.com/)（Windows 默认安装位置 `%ProgramFiles%\GitHub CLI\gh.exe`）。没有配置 CLI 时，点「GitHub 发布页」在浏览器中手动下载。检查更新不会上传草稿、截图或录音。
 
 ## 第一次使用
 
-每次完全退出再启动时，银白色折纸 Z 会在鼠标所在屏幕的中央淡入。银光沿上笔、斜笔和下笔划过，标志随即淡出，快写或首次使用教程浮现。全程约 1.6 秒，背景透明，无文字和声音。快写启动时可以直接打字跳过动效，首字会保留。程序已驻留在托盘时，再次打开或用快捷键唤回均不重播。系统关闭动画或启用高对比度时直接显示窗口。
+首次启动和完全退出后再启动，左助都会打开**工作台**。鼠标所在屏幕中央会短暂显示银白色标志，约 1.6 秒后淡出。直接打字可跳过动画。Windows 关闭动画或启用高对比度时直接显示工作台。
 
-首次使用时会显示分步动画教程。已经关闭过教程的用户可从菜单重看。演示使用示例文字，不会读取屏幕、改动草稿或复制内容。点「下一步」继续，用 ← / → 翻页，点「重播动画」重看当前步骤。系统关闭动画时默认展示静态示例。点「跳过」、按 Esc 或完成教程即可开始快写。
+左助运行时，再次打开应用或左击图标（Windows 系统托盘、macOS 菜单栏），都会将工作台带到前台，不重播启动动画。右击图标可打开功能菜单。
 
-右击托盘图标或打开工作台「更多」→「新手教程」可随时重看。教程右上角可以临时切换中英文。切换整个软件的语言请打开「外观与语言」。
+**Windows 右下角找不到左助？** 换目录解压便携包后，Windows 可能把新版图标放进折叠区。点时钟旁的「∧」，将左助图标拖到时钟旁即可常显。也可以再次打开同一目录的 `Lefty.exe` 唤回工作台。
 
-以下是 Windows 的统一默认组合。全局操作用左手数字区，窗口内操作用字母区。快捷键被占用时，系统托盘会标明冲突。可点菜单打开相应功能，或在「快捷键…」改键。纸波纹不会自动切换布局，也不会改系统设置。
+**新手教程只在你主动打开时显示。** 右击托盘图标选择「新手教程」，或在工作台点「更多」→「新手教程」。点「下一步」或用 ← / → 翻页，点「重播动画」重看当前步骤，按 Esc 关闭。教程内切换语言只影响演示。
 
-| 全局操作 | 快写 | 最近记录 | 工作台 | 屏幕取词 | 选定落点 |
-| --- | --- | --- | --- | --- | --- |
-| 默认 | `Ctrl+1` | `Ctrl+2` | `Ctrl+3` | `Ctrl+4` | `Ctrl+5` |
+Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载模型和离线听写，第 6–7 步演示截图、取词和区域录屏，第 10 步演示卸载前如何核对路径、取消勾选要保留的项目。所有画面均为示例，教程不会改动草稿、下载模型、录音录屏或卸载软件。
 
+以下是 Windows 的统一默认组合。全局操作用左手数字区，窗口内操作用字母区。快捷键被占用时，系统托盘会标明冲突。可点菜单打开相应功能，或在「快捷键…」改键。左助不会自动切换布局，也不会改系统设置。
+
+| 全局操作 | 快写 | 最近记录 | 工作台 | 截图与取词 |
+| --- | --- | --- | --- | --- |
+| 默认 | `Ctrl+1` | `Ctrl+2` | `Ctrl+3` | `Ctrl+4` |
 
 ## 快写与最近记录
 
-1. 启动、左击系统托盘图标或按 **Ctrl+1**，在快写框输入文字。回车换行，**Esc** 收起，重新打开可以续写。毛玻璃效果随 Windows 版本和透明度设置而变化。
-2. 按 **Ctrl+S** 将这一条存入本次运行的最近记录，清空并收起快写框。保存不改动剪贴板。每条最多 32,767 个 UTF-16 单元。
+1. 按 **Ctrl+1** 收起工作台或最近记录，只显示快写输入框。回车换行，**Esc** 收起，重新打开可以续写。毛玻璃效果随 Windows 版本和透明度设置而变化。
+2. 按 **Ctrl+S** 将原文存到最近记录并放入系统剪贴板。在目标处按 **Ctrl+V** 粘贴。快写保存后清空并收起，工作台保存后保留原稿。剪贴板忙时保留原稿，稍后再试。每条最多 32,767 个 UTF-16 单元。
 3. 按 **Ctrl+2**，用滚轮或 ↑ ↓ 选择，回车或单击记录即可复制全文并收起。到目标位置自行粘贴。点「清空」后需要再确认一次。
 
 最近记录保留最新 50 条，超出时移除最早的一条。**退出会清除所有快写、最近记录和工作台草稿。** 重要文字请先另存。快写和工作台各有一份草稿，切换时不会互相覆盖。要在工作台继续编辑快写，可从最近记录复制，再到工作台粘贴。
 
+## 中英互译（Windows）
+
+工作台和快写默认开启本机互译。停输约 450 毫秒后开始翻译，遇到中英混排可选择目标语言。复制译文不会覆盖原稿。点工作台首页的「中英互译」图标可关闭或重新开启，取消固定后仍可在首页切换。
+
+标准版与轻量版均包含约 157 MiB 的[离线翻译模型](docs/licenses/Translation.md)。翻译无需联网。停止翻译约 30 秒后会释放模型，下次翻译时重新载入。人名、术语和数字请对照原文核实。
+
 ## 离线听写
 
-1. 在快写或工作台点麦克风，或按 **Ctrl+Shift+A**。缺少语音包时先打开设置，此时不会开始录音。也可右击托盘图标选择「语音输入…」。
+1. 在快写或工作台点麦克风，或按 **Ctrl+W**。缺少语音包时先打开设置，此时不会开始录音。也可右击托盘图标选择「语音输入…」。
 2. 选择语言和模型，点「下载所选」并等待校验完成，再点「应用」。引擎与模型独立安装，支持暂停、继续、取消、逐项导入或删除。更改目录不会搬移旧文件。下载连接 GitHub 和 Hugging Face，离线导入须使用[指定版本](docs/licenses/Voice.md)的原始 ZIP 和 GGUF。
 3. 再点麦克风开始录音，再点一次结束。每段最多 60 秒。按 Esc、切换窗口或收起可取消。未能录音时请检查 Windows 的麦克风权限和输入设备。
-4. 语音转文字只在本机进行。转写插入原草稿，替换选区，**Ctrl+Z** 可一次撤销。转写期间移位或改稿会先显示预览。向其他应用写入仍须单独确认。
+4. 语音转文字只在本机进行。转写插入原草稿，替换选区，**Ctrl+Z** 可一次撤销。转写期间移位或改稿会先显示预览。
 
-默认推荐 Qwen3-ASR 0.6B Q4（669 MB），节省空间可选 Transcribe 2 Nano Q5（339 MB）。两者都支持中英文。双模型模式需要 Qwen 和 Nano Q8（504 MB），选择「英文」时使用 Nano Q8，选择「自动」或「中文」时使用 Qwen。语言选择独立于界面。共用的 Windows CPU 引擎约 10 MB，普通打字无需安装。可选 Transcribe 2 2B Q4 约 1.25 GB。
+中文推荐 Qwen3-ASR 0.6B Q4（669 MB），英文推荐 Transcribe 2 Nano Q8（504 MB）。打开「更多 → 语音输入设置」，也可以点模型下方的「浏览器下载」，再点「导入」校验文件。双模型模式下，英文用 Nano Q8，自动和中文用 Qwen。两个模型共用约 10 MB 的 Windows CPU 引擎。
 
 ## 工作台
 
-按 **Ctrl+3**，也可以在快写框内右击或按 **Ctrl+E**。拖动标题栏移动窗口。草稿框使用系统输入法，左下角麦克风可开始听写。右上角「更多」里可以置顶、开启双光标、拖出文字、搜索或更改外观。
+按 **Ctrl+3** 返回工作台，或左击系统托盘图标。拖动标题栏移动窗口。草稿框使用系统输入法，点麦克风可开始听写。在 Windows 首页工具栏可以直接置顶、开启双光标、拖出文字、搜索或更改外观。
+
+工作台使用默认矩形，随正文和工具栏行数自动调整大小。拖动右下角的斜线、各边或四角可手动调整，双击斜线恢复自动。手动尺寸仅保留在本次运行中。达到可用空间上限后，正文可独立滚动。
+
+标题栏的键盘图标用于启动「模拟手动输入」。「确认模拟输入」仅在选好目标文本框、等待确认时通过快捷键触发。编辑草稿时可使用系统的剪切、复制和粘贴。如需改词，请选中文字后重新输入，按 `Ctrl+Z` 可撤销。
 
 | 操作 | 默认按键 | 用法 |
 | --- | --- | --- |
-| 离线听写 | `Ctrl+Shift+A` | 开始录音，再按转写，Esc 取消 |
-| 屏幕取词 | `Ctrl+4` | 框选屏幕区域，按原文、英文片段或拼音首字母筛选，点选插入或回车取首项 |
-| 回改 | `Ctrl+E` | 例如把「明天下午三点见」中的「三点」改成「四点」，先看预览再确认。也可以补逗号、加括号或撤去末段。用 `Ctrl+Z` 撤销 |
+| 离线听写 | `Ctrl+W` | 开始录音，再按转写，Esc 取消 |
+| 截图与取词 | `Ctrl+4` | 单击选择窗口或拖动框选，按 O 取词。可按原文、英文片段或拼音首字母筛选，点选插入或回车取首项 |
 
-- **截图和贴图**　按 `Ctrl+4` 框选。可复制截图或识别全文，也能把原图置顶，未识别到文字时仍可使用图片。最多同时保留 5 张。拖动移动，滚轮缩放，点百分比恢复原大小，双击图片切换缩略。`Ctrl+C` 复制原图，`Ctrl+Shift+C` 复制成功后关闭，`Esc` 关闭当前贴图。
-- **标注与识别**　点截图旁的「标注」可绘制、打码、取色、裁切、拼接及导出。点「工具」可识别二维码、提取 Markdown 表格、使用可选 PaddleOCR。打开工作台的「更多 → 截图与录屏」可用画板、打开图片和管理贴图。详见[截图工具](docs/capture-tools.md)。
-- **长图与录屏**　按 `Ctrl+4` 后，按 `W` 选窗口、`F` 选显示器、`D` 延时 3 秒、`S` [手动滚动拼接](docs/scroll-capture.md)、`R` [录制视频或动图](docs/recording.md)。按 `H` 隐藏或显示工具栏。录屏需本机完整 FFmpeg，声音默认关闭。
-- **直接写入**　在外部输入框按 `Ctrl+5` 选定落点，或在工作台点「选择落点」后于 15 秒内单击目标。用 `Ctrl+3` 唤起工作台时也可能自动选中当前输入框。核对窗口与控件后点「写入」，或在工作台草稿框按 `Ctrl+D`。只插入文字，不代按回车。每次尝试后重新选定落点。
-- **兼容性**　支持可核实的标准 Unicode Edit 和部分 RichEdit。标准 WPF TextBox 仅在仍为空时接收单行文字。密码框、只读框、目标改变或无法核验时会拒写。微信、网页和 Office 等应用的控件各异，遇到不确定提示，先核对结果，再考虑「复制」或「拖出文字」。
-- **双光标**　浏览一个参考窗口后，纸波纹会尝试把键盘焦点交还草稿。遇到可编辑区域、切换窗口或系统拒绝时会暂停。确认焦点后再打字。
+- **[截图和贴图](docs/capture-tools.md)**　按 `Ctrl+4` 可直接截取当前工作台或快写。按 `B` 隐藏或显示原窗口，`H` 或 `F1` 切换工具栏。右下角工具栏可选复制（`C`）、贴图（`P`）、取词（`O`）或复制识别全文（`X`）。退格重选，Esc 取消。贴图可拖动、滚轮缩放、双击切换缩略，最多保留 5 张。
+- **长图与录屏**　按 `Ctrl+4`，框选前后均可点「长截图」或按 `S`。点「开始」拍首屏，把鼠标移到正文手动下滚，保留约三分之一重叠，停稳后点「接图」。最后一屏接好后点「完成」，在工作台复制或贴出[完整长图](docs/scroll-capture.md)。框选前按 `R` [录屏](docs/recording.md) 或 `O` 直接取词。滚动截图与录屏会自动隐藏原窗口。录屏需本机完整 FFmpeg，声音默认关闭。
+- **把文字带到其他应用**　按 `Ctrl+S` 保存并复制，再到目标位置按 `Ctrl+V`。要逐字输入单行草稿，可在工作台选择「模拟手动输入」，点选允许模拟输入的文本框后按 `Ctrl+F` 确认。
+- **双光标**　浏览一个参考窗口后，左助会尝试把键盘焦点交还草稿。遇到可编辑区域、切换窗口或系统拒绝时会暂停。确认焦点后再打字。
 - **识别**　取词需要对应的 Windows 语言组件。缺少时在系统语言选项中安装光学字符识别功能。小字、相似字和多音字可能识别有误，请核对候选。
+
+## 查找文件（Windows，免费）
+
+在工作台点 **更多 → 查找文件**，输入文件名的一部分。空格分隔的词需要同时出现，例如 `年报 2026 pdf`。按 ↑ ↓ 选择，回车或双击在资源管理器中选中文件。Esc 关闭。不会运行文件或搜索文件内容。
+
+左助并行查询 Windows 索引和本机目录，优先检查桌面、下载、文档等常用位置。最多显示 50 个匹配项。即时遍历有时间和数量限制，未入索引的深层文件可能遗漏。关闭窗口后停止查找，不保存搜索记录。详见 [Lertaro 来源及范围](docs/licenses/Lertaro.md)。
+
+## 卸载软件（Windows，免费）
+
+在工作台点 **更多 → 卸载软件**，选中一个已注册的桌面软件，点「卸载…」核对软件名称、卸载程序和路径。**匹配的专属文件夹和注册表项默认勾选，清理时永久删除，不经过回收站，也不备份。** 可取消勾选需要保留的项目。点「确认卸载」后，按软件自己的卸载程序提示操作。
+
+等待期间可点「停止等待」或关闭窗口。左助将跳过清理，已经启动的卸载程序会继续运行。卸载器成功退出并且原安装记录消失后，左助才复核并清理勾选项。取消、失败、需重启或仍有安装记录时跳过清理。共享位置、归属不明或无权删除的项目会保留。卸载器自身仍可能删除其管理的文件和设置。适用范围和来源见 [BCU 核心代码说明](docs/licenses/BCU.md)。
+
+## 常用功能和功能下载（Windows，免费）
+
+工作台左上角标志右侧依次是「语言与主题」「置顶」「中英互译」。首页只保留一个截图入口，点开后在右下角选择录屏、滚动截图或其他操作。右上角「更多」（…）展开竖向菜单，提供常用功能、快捷键、显示或收起工作台、保存并复制、语音输入设置、查找文件、教程、卸载软件、更新、恢复外观和最近记录操作。
+
+1. 点首页的「常用功能」图标，也可从「更多」或托盘菜单进入。搜索并勾选要固定的功能，用箭头排序，再点「应用」。关联功能会同步勾选。排序仅影响底部工具栏，标题栏和菜单位置固定。
+2. 点「移除不常用」，看到「这样会移除所有‘常用功能’以外的所有功能哦」后再确认。未选的功能和对应快捷键随即停用。保留管理、恢复、基本输入和退出入口。不会清空当前草稿或记录。
+3. 已移除的功能不会自动回到首页。需要时重新勾选并应用，或点「恢复全部功能」。内置代码保留在主程序内。录屏有独立组件，移除时尝试卸载。如果文件正在使用，请重启后在「功能下载」里重试。语音包在这里单独管理，不随批量移除删除。
+4. 「功能下载」从 NuGet 获取指定版本的组件，核验包及 DLL 的 SHA-256。安装需要网络和当前目录的写入权限。录屏还需要自行安装 FFmpeg。更换便携目录时，组件文件以该目录为准，功能选择仍保存在本机偏好中。
+5. 有些命令只在快写、最近记录或截图结果中生效。快写和历史导航图标会进入对应窗口。模拟输入仍须先选择目标并按确认键。
 
 ## 外观、模拟输入与快捷键
 
-所有功能免费开放。右击托盘图标选「外观与语言」，或在工作台按 **Ctrl+B**。选择中文或 English、明亮 / 暗黑 / 米白主题、强调色及外形，再点「应用」。界面语言与输入方式独立。升级时会恢复旧版暂存的自定义强调色和外形，沿用当前语言、主题与自定义快捷键。
+所有功能免费开放。点工作台首页的「语言与主题」图标、按 **Ctrl+R**，或从托盘选择「语言与主题」。选择中文或 English、明亮 / 暗黑 / 米白主题，核对预览后点「应用」。界面语言与输入方式独立。
 
-- **工作台外形**　在预览区按住左键画轮廓，或导入 PNG、JPEG、BMP。请用纯色背景的清晰闭合线条或透明剪影，文件不超过 16 MB、最长边不超过 8,192 像素、总计不超过 2,400 万像素。纸波纹提取最大的外轮廓。凹陷过深、留不下输入区时，请画宽一些。可从托盘「恢复默认外观」。
-- **模拟键盘输入**　在「更多」中开启，30 秒内点选允许自动输入的普通文本框，按 `Ctrl+G` 确认。仅限单行，最多 4,096 个 UTF-16 单元。切换焦点、点「停止」或按 `Ctrl+3` 可中断。已输入的文字会保留，请检查目标。
-- **自定义按键**　右击托盘图标选「快捷键…」。选中一行，按 Ctrl 或 Alt 加字母或数字，可叠加 Shift。全局按键需避开工作台的 `Ctrl+E/B/D`。修改或恢复默认后点「应用」。
-- **快捷键冲突**　`Ctrl+1` 至 `Ctrl+5` 是全局键，可能影响浏览器切换标签等操作。可从托盘打开功能并换键，建议避开工作台内置组合。`Ctrl+S` 仅在快写内保存，`Ctrl+G` 仅在等待模拟输入确认时启用。
+- **窗口外观**　当前 Windows 版只使用默认矩形。外形选择、手绘、导入素描、橡皮泥布局和「捏一捏」暂时停用，旧版轮廓与布局设置仍保留。
+- **模拟手动输入**　点工作台标题栏的键盘图标，30 秒内点选允许自动输入的普通文本框，按 `Ctrl+F` 确认。仅限单行，最多 4,096 个 UTF-16 单元。切换焦点、点「停止」或按 `Ctrl+3` 可中断。已输入的文字会保留，请检查目标。
+- **自定义按键**　右击托盘图标选「快捷键…」。按名称或按键搜索，点组合键修改，点 + 追加，点 × 移除。可全部清空。同一功能可设置多组组合键，使用 Ctrl 或 Alt 加字母、数字、小键盘数字或 F1–F24（F12 除外），可叠加 Shift。保留系统编辑常用键。全局及同一窗口内的绑定不能冲突。修改或恢复默认后点「应用」。
+- **快捷键冲突**　`Ctrl+1` 至 `Ctrl+4` 是全局键，可能影响浏览器切换标签等操作。启动或开始模拟输入时，如果注册失败，弹窗会列出冲突键。点「修改快捷键」即可换键。确认键冲突时不会输入文字，改键后需重新点击键盘图标。`Ctrl+S` 在快写和工作台保存并复制，`Ctrl+F` 仅在等待「确认模拟输入」时启用。
 
 ## 隐私与退出
 
-纸波纹不记录全局按键。快写、草稿、历史、落点正文和取词截图只在内存中处理。Windows 偏好保存在 `%LOCALAPPDATA%\Luobi\appearance.json`，包括语言、主题、颜色、快捷键和轮廓数据。同目录的空文件 `tour-seen` 只表示已关闭过教程。导入素描不会把原图或路径写入偏好文件。
+左助不记录全局按键。快写、草稿、历史和取词截图只在内存中处理。Windows 偏好保存在 `%LOCALAPPDATA%\Luobi\appearance.json`，包括语言、主题、快捷键、常用清单及旧版布局设置。
 
-录音、转写和贴图只在内存中处理，不自动保存或上传。每次转写后退出识别进程。听写偏好存放在 `%LOCALAPPDATA%\Luobi\voice.json`，默认语音目录为同级 `Zephyr Voice`，退出后保留已安装的语音包。主动点击「搜索」会把选中文字或整份草稿交给默认浏览器，在必应搜索。复制会覆盖系统剪贴板，系统或其他应用可能保留剪贴板历史。右击托盘图标选「退出并清除记录」结束运行。
+录音、转写和贴图只在内存中处理，不自动保存或上传。每次转写后退出识别进程。听写偏好存放在 `%LOCALAPPDATA%\Luobi\voice.json`，新安装默认使用同级的 `Lefty Voice` 目录。旧版已配置的 `Zephyr Voice` 目录仍可使用，无需重复下载。主动点击「搜索」会把选中文字或整份草稿交给默认浏览器，在必应搜索。保存和复制都会覆盖系统剪贴板，系统或其他应用可能保留剪贴板历史。右击托盘图标选「退出并清除记录」结束运行。
 
 ## English quick start
 
-**Capture tools** · After **Ctrl+4**, press **W** for a window, **F** for a monitor, **D** for a three-second delay, **S** for a [scrolling capture](docs/scroll-capture.md) or **R** to [record](docs/recording.md) using local FFmpeg. **H** toggles the toolbar. Choose **Annotate** to edit or **Tools** for QR, Markdown tables and optional PaddleOCR. The workspace’s **More → Capture & record** includes a whiteboard, local image editing and pin management. See the [capture guide](docs/capture-tools.md).
+The Windows workspace uses the default rectangle and resizes to fit your draft and toolbar rows. Drag the lower-right grip to resize or double-click to resume automatic sizing. Click **Language and theme** on the toolbar, press **Ctrl+R** or use the tray menu to change the theme or language. Shape tools and Clay layout are temporarily disabled. Existing layout settings are retained.
 
-Choose **Check for updates…** in the Windows tray menu or under **More** in the workbench. For a newer stable release, choose **Download ZIP** and select a folder. Zephyr checks the size and SHA-256 of the matching standard or Lite ZIP. Save your drafts before quitting and extracting it to a new folder. Updates are manual. In-app downloads use a signed-in GitHub CLI in its default location. Alternatively, open **GitHub Releases** in your browser. Both routes require access to the private repository.
+This guide covers the v1.3 development build. For the [v1.1 release](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1), open ZBW.exe or ZBW.app. Ctrl+S saves without copying in v1.1. Use Ctrl+2 and Enter to copy a note.
 
-On a fresh launch, a silver Z fades in at the center of the display under the pointer. A glint follows its three strokes as Quick Note or the first-run tour appears. The 1.6-second intro has no sound. Start typing in Quick Note to skip it. Restoring the app from the tray never replays the intro. Windows reduced-motion and high-contrast settings disable it.
+**Windows toolbar** — Language and theme, Pin and Translate sit beside the logo. Open **More** (…) for workspace, save, voice settings, tutorial, update, appearance reset and history commands. Open **Capture** for the bottom-right capture and recording toolbar.
 
-Extract the entire ZIP on Windows 11 x64. Open **`ZBW.exe`** for the standard edition or **`Start-ZBW.cmd`** for Lite. The standard ZIP includes its runtime. Lite requires Microsoft's [.NET 8 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). Its launcher can also use a runtime under `%USERPROFILE%\.dotnet` without changing system settings. For macOS 13 or later, see the [Mac guide](mac/README.md).
+**Find files on Windows** — Open **More → Find files** and type part of a filename. Separate terms with spaces to require all of them. Use ↑ ↓ and Enter or double-click to show the selected file in Explorer. Lefty checks the Windows index and local folders, prioritizing common locations. It shows up to 50 matches. Deep, unindexed files can be missed. It never searches file contents or launches a result.
 
-The animated tour opens once, including after upgrading from 1.1. Select **English** for the tour, use the arrow keys to navigate and choose **Replay** to repeat a demo. **Skip** or Esc takes you straight to Quick Note. Reopen **Getting Started** from the tray menu or **More** in the workspace.
+**Uninstall software on Windows** — Open **More → Uninstall software**, select an app and review its uninstaller and paths. Matched folders and registry keys are checked by default. Uncheck items to skip extra cleanup. While waiting, choose **Stop waiting** or close the window to skip cleanup and leave the vendor uninstaller running. After a successful uninstall and registration check, Lefty permanently deletes the checked leftovers without a backup or the Recycle Bin. The vendor uninstaller may remove its own data independently.
 
-Zephyr uses the same default shortcuts on every Windows PC. The tray menu marks unavailable shortcuts. You can open each tool from the menu or choose **Shortcuts** to change a binding. Global shortcuts can override app-specific actions such as switching browser tabs.
+**Favorites and Downloads on Windows** — Open **Favorites** to pin and reorder tools, then apply. Unpinning a tool moves it after the pinned icons. Confirm **Remove unused** to disable unselected commands and their shortcuts and uninstall eligible recording components. Removed tools stay off the toolbar until you restore them. Recheck built-in tools to restore them offline. Use **Downloads** for verified NuGet components and voice packs, then return and apply. Select **Shortcuts** to add, replace or remove combinations per action.
 
-1. Open the workspace, press **Ctrl+B** and select **English**, then **Apply**. Use your system keyboard or IME in either interface language.
-2. **Ctrl+1** opens Quick Note. **Ctrl+S** saves the note in memory and hides the window. **Esc** keeps unfinished text. Press **Ctrl+2**, scroll or use the arrow keys, then press Enter or click a note to copy it. Paste it where you need it.
-3. **Ctrl+3** opens a separate workspace. **Ctrl+4** lets you pin a screenshot, copy the image or copy all recognized text. Double-click a pin to shrink or restore it. **Ctrl+Shift+C** copies and closes it on success. **Ctrl+4** also offers text candidates and **Ctrl+E** opens revision tools. To insert a draft, press **Ctrl+5** in the destination field, verify the target, then click **Insert** or press **Ctrl+D** in the draft. If verification fails, check the field before using Copy or Drag text.
-4. Choose **Shortcuts** in the tray menu to change global hotkeys that conflict with other apps. **Ctrl+B** in the workspace opens themes, custom colors and drawn or imported outlines. For **More → Simulate typing**, choose a permitted text field, press **Ctrl+G** within 30 seconds and check the result.
+**Offline translation on Windows** — Quick Note and the workspace start translating about 450 ms after you stop typing. Choose a target language for mixed text. Copying the translation leaves the draft unchanged. Translation is on by default. Click **Translate** on the workspace toolbar to turn it off or on, even when unpinned. Both Windows editions include about 157 MiB of [model files](docs/licenses/Translation.md). After about 30 seconds of inactivity, Lefty releases the model and reloads it on the next translation.
 
-5. **Ctrl+Shift+A** or the microphone opens offline dictation. Download a model and the engine once, then select Apply. Press the shortcut again to start, repeat to transcribe, or press Esc to cancel. Clips are limited to one minute. Only the draft changes. Use Ctrl+Z to undo. Dual mode uses Nano Q8 for English and Qwen for Chinese or Auto.
+**Lefty, your write-hand man.** Take notes in English or Chinese, dictate offline and extract text from your screen on Windows and macOS. No account is needed to write locally.
 
-All features are free. Zephyr keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Preferences, shape data and optional voice packs persist. Copy updates the clipboard. Search sends the selection or draft to Bing.
+Lefty opens the **workspace** on every launch, including your first. The silver logo appears for about 1.6 seconds. Start typing to skip the animation. Windows skips it when motion is disabled or high contrast is on.
+
+While Lefty is running, reopen the app or left-click its icon in the Windows system tray or macOS menu bar to bring the workspace to the front without replaying the animation. Right-click the icon for the menu.
+
+Choose **Getting started** from the tray menu or **More** in the workspace. The 11-step Windows tour introduces the workspace, then covers voice setup and dictation in steps 4–5, capture and recording in steps 6–7, and uninstall review in step 10. Use ← / → to navigate, **Replay** to repeat a step and Esc to close. The examples never download files, record or uninstall anything.
+
+**Windows capture** · Press **Ctrl+4**, then click a window or drag across an area. **B** hides or shows the original workspace or Quick Note. **H** or **F1** toggles the toolbar. Press **S** before or after selecting for a [scrolling capture](docs/scroll-capture.md). Select **Start**, scroll manually over the document, then select **Add view** after each scroll. Before selecting, press **O** to extract text or **R** to [record](docs/recording.md). Scrolling capture and recording hide the original window automatically. After selecting, press **C** or **Enter** to copy, **P** to pin, **O** to extract text, or **X** to copy recognized text. See the [capture guide](docs/capture-tools.md).
+
+Choose **Check for updates…** in the Windows tray menu or in **More**. For a newer stable release, choose **Download ZIP** and select a folder. Lefty checks the size and SHA-256 of the matching standard or Lite ZIP. Save your drafts before quitting and extracting it to a new folder. Updates are manual. In-app downloads use a signed-in GitHub CLI in its default location. Alternatively, open **GitHub Releases** in your browser. Browser downloads require no sign-in.
+
+Extract the entire ZIP on Windows 11 x64. Open **`Lefty.exe`** for the standard edition or **`Start-Lefty.cmd`** for Lite. The standard ZIP includes its runtime. Lite requires Microsoft's [.NET 8 Desktop Runtime for x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0). Its launcher can also use a runtime under `%USERPROFILE%\.dotnet` without changing system settings. For macOS 13 or later, see the [Mac guide](mac/README.md).
+
+Lefty uses the same default shortcuts on every Windows PC. If a shortcut is unavailable at launch or when starting simulated typing, the dialog lists the affected keys. Choose **Edit shortcuts** to change them. A conflict with **Confirm typing** prevents typing. Click the keyboard icon again after changing the shortcut. Global shortcuts can override app-specific actions such as switching browser tabs.
+
+1. Open the workspace, press **Ctrl+R** and select **English**, then **Apply**. Use your system keyboard or IME in either interface language.
+2. **Ctrl+1** shows only the Quick Note input box. Quick Note and the workspace keep separate drafts. **Ctrl+S** saves the text to recent notes and the system clipboard. Paste with **Ctrl+V**. Quick Note hides after saving. The workspace keeps its draft. **Esc** hides it and keeps unfinished text. Press **Ctrl+2**, scroll or use the arrow keys, then press Enter or click a note to copy it. Paste it where you need it.
+3. **Ctrl+3** returns to the workspace. Edit words directly in the draft and press **Ctrl+Z** to undo. Use **Ctrl+S** to save and copy, then **Ctrl+V** to paste in another app.
+4. Choose **Shortcuts** in the tray menu to change global hotkeys that conflict with other apps. Click the **Simulate typing** keyboard icon in the title bar, choose a permitted text field and press **Ctrl+F** within 30 seconds. The **Confirm typing** shortcut works only in the target field while confirmation is pending. Check the result.
+
+5. **Ctrl+W** or the microphone opens offline dictation. Download a model and the engine once, then select Apply. Press the shortcut again to start, repeat to transcribe, or press Esc to cancel. Clips are limited to one minute. Only the draft changes. Use Ctrl+Z to undo. Use the browser links to download and import Qwen for Chinese or Nano Q8 for English. Dual mode uses Nano Q8 for English and Qwen for Chinese or Auto.
+
+All features are free. Lefty keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Preferences, shape data and optional voice packs persist. Copy updates the clipboard. Search sends the selection or draft to Bing.
 
 ## 从源码构建
 
-在 Windows 交互桌面安装 .NET 8 SDK、中文 OCR 组件、Visual Studio 2022 Build Tools 的 MSVC x64 工具和带 C++/WinRT 的 Windows SDK（本机使用 10.0.26100.0）。只有源码构建需要 C++ 工具，解压用户无需安装。首次恢复依赖需要网络。从仓库根目录依次运行以下脚本。测试会临时激活专用窗口，运行期间请避免切换焦点。
+在 Windows 交互桌面安装 .NET 8 SDK、中文 OCR 组件、Visual Studio 2022 Build Tools 的 MSVC x64 工具和带 C++/WinRT 的 Windows SDK（本机使用 10.0.26100.0）。只有源码构建需要 C++ 工具，解压用户无需安装。首次恢复依赖和下载模型需要网络。测试和打包脚本自动检查[翻译模型](docs/licenses/Translation.md)，可离线复用已校验的模型。从仓库根目录依次运行以下脚本。测试会临时激活专用窗口，运行期间请避免切换焦点。
 
 ```powershell
 .\scripts\test.ps1
@@ -118,7 +176,7 @@ All features are free. Zephyr keeps up to 50 recent notes in memory. **Quitting 
 .\scripts\package-lite.ps1
 ```
 
-打包脚本先解压 ZIP，逐文件核对 SHA-256 并运行自测，再备份同名旧产物，将新目录、ZIP 和校验值放入 `dist/`。也可在解压目录执行 `.\ZBW.exe --self-test | Write-Output`。详见[验证记录](docs/verification.md)。
+打包脚本先解压 ZIP，逐文件核对 SHA-256 并运行自测，再备份同名旧产物，将新目录、ZIP 和校验值放入 `dist/`。也可在解压目录执行 `.\Lefty.exe --self-test | Write-Output`。详见[验证记录](docs/verification.md)。
 
 ## 组件与许可
 

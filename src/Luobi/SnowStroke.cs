@@ -1,6 +1,6 @@
 // Adapted from snow-draw-engine-core/src/stroke.rs (bc38fa1).
 // Copyright (C) 2026 mg-chao. Apache-2.0, see docs/licenses/Apache-2.0.txt.
-// Zephyr adaptation: bounded WPF point batches, fixed 1 px spacing and 6 px response.
+// Lefty adaptation: bounded WPF point batches, fixed 1 px spacing and 6 px response.
 using System;
 using System.Collections.Generic;
 using System.Windows;

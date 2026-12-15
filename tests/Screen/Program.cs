@@ -106,14 +106,14 @@ internal static class Program
             g.Clear(Color.White);
             g.DrawString("Project",font,Brushes.Black,20,20);
             g.DrawString("Status",font,Brushes.Black,390,20);
-            g.DrawString("Zephyr",font,Brushes.Black,20,100);
+            g.DrawString("Lefty",font,Brushes.Black,20,100);
             g.DrawString("Ready",font,Brushes.Black,390,100);
         }
         byte[] grid = new byte[table.Width*table.Height];
         for (int y=0; y<table.Height; y++)
             for (int x=0; x<table.Width; x++) grid[y*table.Width+x] = table.GetPixel(x,y).R;
         string markdown = await ScreenReader.TableAsync(grid,table.Width,table.Height,true);
-        Check(markdown.Contains("| Project | Status |") && markdown.Contains("| Zephyr | Ready |"),
+        Check(markdown.Contains("| Project | Status |") && markdown.Contains("| Lefty | Ready |"),
             "aligned columns become a local Markdown table");
         Check(await ScreenReader.TableAsync(grid[..(80*table.Width)],table.Width,80,true) == "",
             "reject a single row");

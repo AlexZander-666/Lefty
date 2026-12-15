@@ -1,36 +1,17 @@
 (() => {
   const $ = selector => document.querySelector(selector);
   const all = selector => document.querySelectorAll(selector);
-  const repo = 'AlexZander-666/Zephyr';
-  const release = 'v1.1';
-  const packages = {
-    win: {
-      pattern: '*-win-x64.zip',
-      advice: [
-        '适用于 Windows 11 x64。完整解压后打开 ZBW.exe，保留同目录文件。标准版自带运行时，程序尚未签名。',
-        'For Windows 11 x64. Extract the entire ZIP, keep the files together and open ZBW.exe. This unsigned standard build includes its runtime.'
-      ]
-    },
-    mac: {
-      pattern: '*-macos-universal.zip',
-      advice: [
-        '适用于 macOS 13 及以上的 Apple 芯片和 Intel Mac。解压后在 Finder 打开 ZBW.app。此预览版未经 Apple 公证，系统可能限制打开。',
-        'For Apple silicon and Intel Macs on macOS 13 or later. Extract the ZIP and open ZBW.app in Finder. macOS may block this preview because it is not notarized.'
-      ]
-    },
-    source: {
-      advice: [
-        'Git 会把默认分支克隆到当前目录下的 Zephyr 文件夹。需先安装 Git。源码需要自行构建，内容可能与发布版不同。',
-        'Install Git first. The command clones the default branch into a Zephyr folder. Build it from source following the repository instructions. It may differ from the release.'
-      ]
-    }
-  };
+  const repo = 'AlexZander-666/Lefty';
+  const description = $('meta[name="description"]');
+  const chineseDescription = description.content;
+  const github = 'https://github.com/' + repo;
+  const patterns = { win: '*-win-x64.zip', mac: '*-macos-universal.zip' };
   const command = $('#command');
   const copy = $('#copy');
-  const version = $('#version');
   const language = $('#language');
   const reader = $('#reader');
   const download = $('#download');
+  const support = $('#support');
   const english = () => document.documentElement.lang === 'en';
   const t = (zh, en) => english() ? en : zh;
   let platform = /Mac/.test(navigator.userAgentData?.platform || navigator.platform) ? 'mac' : 'win';
@@ -67,21 +48,105 @@
   function selectPlatform(os) {
     platform = os;
     resetCopy();
-    const {pattern, advice} = packages[os];
+    const pattern = patterns[os];
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
-    command.textContent = pattern
-      ? 'gh release download ' + release + ' -R ' + repo + ' -p "' + pattern + '"'
-      : 'gh repo clone ' + repo;
-    $('#version span').textContent = pattern ? release : 'main';
-    $('#manual').href = version.href = 'https://github.com/' + repo + (pattern ? '/releases/tag/' + release : '');
-    $('#instructions').textContent = t(...advice);
+    command.textContent = 'gh release download -R ' + repo +
+      (pattern ? ' -p "' + pattern + '"' : ' --archive zip');
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
-  $('#help').onclick = () => download.showModal();
+  let request;
+  $('#version').onclick = async event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
+    const links = all('#download [data-package]');
+    for (const link of links) {
+      link.hidden = true;
+      link.removeAttribute('href');
+    }
+    $('#release-link').hidden = false;
+    $('#lite-note').hidden = true;
+    download.showModal();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
+        cache: 'no-store', signal: controller.signal
+      });
+      if (!response.ok) return;
+      const {tag_name: tag, assets, prerelease, draft} = await response.json();
+      if (controller.signal.aborted || prerelease || draft || !Array.isArray(assets) ||
+          !/^v?\d+(?:\.\d+){1,3}$/.test(tag)) return;
+      const releaseNumber = tag.replace(/^v/, '');
+      let binaries = 0;
+      for (const link of links) {
+        const suffix = link.dataset.package;
+        if (suffix === 'source') {
+          link.href = github + '/archive/refs/tags/' + tag + '.zip';
+        } else {
+          const matches = assets.filter(asset => asset.state === 'uploaded' && asset.size > 0 &&
+            ['Lefty', 'ZBW', 'Luobi'].some(name =>
+              asset.name === name + '-v' + releaseNumber + '-' + suffix + '.zip' ||
+              asset.name === name + '-' + releaseNumber + '-' + suffix + '.zip'));
+          if (matches.length !== 1) continue;
+          link.href = github + '/releases/download/' + tag + '/' + matches[0].name;
+          binaries++;
+          if (suffix === 'win-x64-lite') $('#lite-note').hidden = false;
+        }
+        link.querySelector('small').textContent = tag;
+        link.hidden = false;
+      }
+      $('#release-link').hidden = binaries > 0;
+    } catch {
+      // Keep the latest release link visible if the API is unreachable or rate-limited.
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+  const supportKey = 'lefty.support.v1';
+  const status = $('#support-status');
+  let vote = '', sending = false;
+  for (const star of all('.support-star')) {
+    star.onclick = async () => {
+      if (!support.open) support.showModal();
+      if (sending) return;
+      sending = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      try {
+        if (vote !== 'done') {
+          try { vote = localStorage.getItem(supportKey) || vote; } catch {}
+        }
+        const recorded = vote === 'done';
+        status.textContent = t('正在获取支持数…', 'Checking website support…');
+        if (!vote) vote = crypto.randomUUID();
+        if (!recorded) {
+          try { localStorage.setItem(supportKey, vote); } catch {}
+        }
+        const response = await fetch('https://lefty-support-az666.pure-lucky666.chatgpt.site/support', {
+          method: recorded ? 'GET' : 'POST',
+          body: recorded ? undefined : vote,
+          credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
+        });
+        if (!response.ok) throw new Error();
+        const {count} = await response.json();
+        if (!Number.isSafeInteger(count) || count < 1) throw new Error();
+        vote = 'done';
+        try { localStorage.setItem(supportKey, vote); } catch {}
+        status.textContent = t('已支持 · 网站支持数 ', 'Supported · Website total ') + count.toLocaleString();
+      } catch {
+        status.textContent = t('暂时无法确认支持数，请稍后再试。', 'Could not confirm the count. Try again later.');
+      } finally {
+        clearTimeout(timeout);
+        sending = false;
+      }
+    };
+  }
   reader.onclose = () => {
     if (!reader.open && page() !== 'home') location.replace('#home');
   };
-  for (const popup of [reader, download]) {
+  for (const popup of [reader, download, support]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;
       const box = popup.getBoundingClientRect();
@@ -108,13 +173,13 @@
     }
     for (const section of all('#reader section')) section.hidden = section.id !== current;
     if (home) {
-      document.title = t('纸波纹 · Zephyr','Zephyr · Quick notes');
+      document.title = t('左助 · Lefty', 'Lefty · Quick notes');
       if (reader.open) reader.close();
       return;
     }
     const title = $('#' + current + '-title');
     reader.setAttribute('aria-labelledby', title.id);
-    document.title = title.textContent + ' · Zephyr';
+    document.title = title.textContent + t(' · 左助 · Lefty', ' · Lefty');
     if (download.open) download.close();
     if (!reader.open) reader.showModal();
     if (navigate) {
@@ -127,15 +192,18 @@
   for (const node of all('[data-en]')) node.dataset.zh = node.textContent;
   function translate() {
     for (const node of all('[data-en]')) node.textContent = t(node.dataset.zh, node.dataset.en);
+    description.content = t(chineseDescription, 'Lefty is a bilingual writing assistant for Windows and macOS. Jot down ideas, capture text from your screen and edit drafts on your device.');
+    $('#home h1 a').setAttribute('aria-label', t('左助 · Lefty', 'Lefty'));
     language.lang = t('en', 'zh-CN');
     $('#language span').textContent = t('English', '中文');
     language.setAttribute('aria-label', t('Switch to English', '切换到中文'));
     $('.platforms').setAttribute('aria-label', t('下载选项','Download options'));
     $('nav').setAttribute('aria-label', t('星系导航', 'Galaxy navigation'));
+    for (const star of all('.support-star')) {
+      star.title = t('点我支持左助，网站支持数加一', 'Click me to support Lefty on this site');
+      star.setAttribute('aria-label', star.title);
+    }
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
-    $('#motion').dataset.play = t('播放动画','Play');
-    $('#motion').dataset.pause = t('暂停动画','Pause');
-    document.dispatchEvent(new Event('languagechange'));
     selectPlatform(platform);
     showPage();
   }

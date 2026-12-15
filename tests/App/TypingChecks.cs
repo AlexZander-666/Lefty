@@ -16,25 +16,34 @@ internal static partial class Checks
             SimulatedTyping.Rejection(new string('a', 4097)) != null && SimulatedTyping.Rejection("") != null &&
             SimulatedTyping.Rejection("\ud800") != null, "simulation rejects bad lengths, invalid text and controls");
         using var child = StartFixture("--test-receiver");
-        async Task<string?> Read() => await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        async Task<string?> Read(int seconds = 10) => await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(seconds));
         try
         {
-            Expect(long.TryParse(await Read(), out long handle) && handle != 0, "dedicated typing fixture");
+            Expect(long.TryParse(await Read(30), out long handle) && handle != 0, "dedicated typing fixture");
             nint window = (nint)handle;
             Native.GetWindowThreadProcessId(window, out uint pid);
             Expect(pid == child.Id, "simulation confined to dedicated process");
             async Task<string> Run(CancellationToken token = default)
                 => await Task.Run(() => SimulatedTyping.Run(sample, window, token));
-            async Task SelectField(string kind)
-            {
-                AllowSetForegroundWindow(child.Id);
-                child.StandardInput.WriteLine(kind);
-                Expect(await Read() == kind && Native.GetForegroundWindow() == window, "focused " + kind + " fixture");
-            }
+            Task SelectField(string kind) => FocusReceiver(child, window, kind, "focused " + kind + " fixture");
 
             await SelectField("edit");
+            Expect(SimulatedTyping.Writable(false, false) &&
+                !SimulatedTyping.Writable(System.Windows.Automation.AutomationElement.NotSupported, false) &&
+                !SimulatedTyping.Writable(false, System.Windows.Automation.AutomationElement.NotSupported) &&
+                !SimulatedTyping.Writable(true, false) && !SimulatedTyping.Writable(false, true),
+                "simulation requires explicit non-password and writable properties");
+            using (var guard = Delivery.FocusWatch.Capture(window))
+            {
+                Expect(guard?.StillFocused == true, "confirm the fixture field before queueing typing");
+                await SelectField("button");
+                await SelectField("edit");
+                Expect(guard?.StillFocused == false,
+                    "switching controls in the same window invalidates confirmation even on return");
+            }
             Expect((await Run(new CancellationToken(true))).Contains("停止"), "cancel before first key");
-            Expect((await Run()).Contains("结束"), "simulated typing sends Unicode text events");
+            string outcome = await Run();
+            Expect(outcome == "", $"simulated typing completes silently (foreground: {Native.GetForegroundWindow() == window}, rejected: {outcome.Contains("无法核实")})");
             await Task.Delay(100);
             await SelectField("readonly");
             Expect((await Run()).Contains("无法核实"), "read-only simulation rejected");
@@ -63,11 +72,11 @@ internal static partial class Checks
         await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
         Expect(InputMethod.GetIsInputMethodEnabled(panel.Editor) && panel.Editor.IsKeyboardFocused &&
             panel.Editor.SelectedText == "替换", "system input available in Chinese draft");
-        foreach (var key in new[] { Key.Q, Key.W, Key.R, Key.F })
+        foreach (var key in new[] { Key.Q, Key.B, Key.G, Key.F })
             Expect(!panel.HandleKey(key, ModifierKeys.Control) && !panel.Drawer.IsVisible &&
                 panel.Editor.SelectedText == "替换", "retired input command leaves selection intact " + key);
-        panel.Editor.SelectedText = "你好，Zephyr";
-        Expect(panel.Editor.Text == "甲你好，Zephyr乙", "mixed text replaces selection in native editor");
+        panel.Editor.SelectedText = "你好，Lefty";
+        Expect(panel.Editor.Text == "甲你好，Lefty乙", "mixed text replaces selection in native editor");
         panel.Editor.Undo();
         Expect(panel.Editor.Text == "甲替换乙", "one native undo restores selected text");
         panel.Editor.Clear();

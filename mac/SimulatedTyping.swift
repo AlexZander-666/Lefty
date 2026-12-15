@@ -36,8 +36,8 @@ final class SimulatedTyping: NSObject {
         self.style = style
         if let error = Self.rejection(text, style: style) { status(error); return }
         guard AXIsProcessTrusted() else {
-            status(style.l("请先在系统设置的「隐私与安全性 → 辅助功能」中允许纸波纹。",
-                           "Allow Zephyr in System Settings → Privacy & Security → Accessibility."))
+            status(style.l("请先在系统设置的「隐私与安全性 → 辅助功能」中允许左助。",
+                           "Allow Lefty in System Settings → Privacy & Security → Accessibility."))
             return
         }
         draft = text
@@ -169,7 +169,8 @@ final class SimulatedTyping: NSObject {
                     event.postToPid(pid)
                 }
             }
-            self.finish(self.style.l("模拟输入结束，请核对目标内容。", "Typing finished. Check the target field."))
+            // Posting events does not prove what the destination accepted.
+            self.finish("")
         }
     }
 
@@ -178,11 +179,17 @@ final class SimulatedTyping: NSObject {
         let fixture = SimulatedTyping()
         fixture.style = style
         let panel = fixture.confirmation(at: .zero, count: 4096)
-        defer { panel.close() }
         guard let view = panel.contentView else { return false }
-        return !panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
+        let valid = !panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
             panel.title.contains(style.l("模拟", "Typing")) && fixture.hint.stringValue.contains("4096") &&
             view.subviews.allSatisfy { view.bounds.contains($0.frame) }
+        var results: [String] = []
+        fixture.notify = { results.append($0) }
+        fixture.controls = panel
+        fixture.draft = "sample"
+        fixture.finish("")
+        fixture.cancel()
+        return valid && results == [""] && fixture.controls == nil && fixture.draft.isEmpty && fixture.notify == nil
     }
 }
 

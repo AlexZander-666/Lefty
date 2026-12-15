@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -12,13 +14,17 @@ namespace Luobi;
 internal sealed record Appearance(bool Dark, string Accent, Point[] Outline, double Aspect, bool Ivory = false, bool English = false)
 {
     internal static Appearance Default { get; } = new(false, "#202020", Array.Empty<Point>(), 2.15);
+    public bool Clay { get; init; }
+    internal bool ClayActive => Features.MoldAvailable && Clay;
+    public Dictionary<Feature, ClayPlace>? Places { get; init; }
 
     internal void Validate()
     {
         if ((Dark && Ivory) || Accent is not { Length: 7 } || Accent[0] != '#' ||
             !int.TryParse(Accent.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out _) ||
             !double.IsFinite(Aspect) || Aspect is < 0.05 or > 20 ||
-            Outline == null || Outline.Length is 1 or 2 or > 1024)
+            Outline == null || Outline.Length is 1 or 2 or > 1024 || (Clay && Outline.Length == 0) ||
+            (Places != null && Places.Any(pair => !Enum.IsDefined(pair.Key) || !pair.Value.Valid)))
             throw new InvalidDataException("配色或轮廓无效，请重新选择。");
         foreach (var p in Outline)
             if (!(p.X >= 0 && p.X <= 1 && p.Y >= 0 && p.Y <= 1))
@@ -81,7 +87,7 @@ internal readonly record struct ShapeLayout(double Width, double Height, Rect Co
     {
         style.Validate();
         var safe = Silhouette.Interior(style.Outline, (expanded ? 1.03 : 2.15) / style.Aspect);
-        double width = Math.Floor(Math.Min(492 / safe.Width, Math.Min(available.Width - 32,
+        double width = Math.Floor(Math.Min((style.ClayActive ? 665 : 492) / safe.Width, Math.Min(available.Width - 32,
             (available.Height - 32) * style.Aspect)));
         double height = Math.Floor(width / style.Aspect);
         if (expanded && (width * safe.Width < 370 || height * safe.Height < 245 || width > 980))
@@ -90,12 +96,14 @@ internal readonly record struct ShapeLayout(double Width, double Height, Rect Co
             throw new InvalidDataException("这个轮廓留给草稿的空间太小，请画得更宽一些或减少凹陷。");
         var content = new Rect(Math.Ceiling(width * safe.X), Math.Ceiling(height * safe.Y),
             Math.Floor(width * safe.Width) - 2, Math.Floor(height * safe.Height) - 2);
+        if (style.ClayActive && !expanded) content = ClayLayout.WritingArea(content, style, width, height);
         return new ShapeLayout(width, height, content);
     }
 }
 
 internal sealed record AppearanceProfile(Appearance Current, KeyMap? Shortcuts = null)
 {
+    public bool AutoTranslate { get; init; } = true;
     public static AppearanceProfile Default { get; } = new(Appearance.Default);
 
     public void Validate()
@@ -109,7 +117,7 @@ internal sealed record AppearanceProfile(Appearance Current, KeyMap? Shortcuts =
 internal static class AppearanceStore
 {
     // Only the reader understands v1.1's parked design. Saves use AppearanceProfile.
-    private sealed record StoredProfile(Appearance Current, KeyMap? Shortcuts, bool? ProPreview, Appearance? SavedPro);
+    private sealed record StoredProfile(Appearance Current, KeyMap? Shortcuts, bool? ProPreview, Appearance? SavedPro, bool? AutoTranslate);
 
     internal static string FilePath => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Luobi", "appearance.json");
@@ -119,13 +127,14 @@ internal static class AppearanceStore
         try
         {
             using var input = File.OpenRead(file);
-            if (input.Length > 96 * 1024) return AppearanceProfile.Default;
+            if (input.Length > 256 * 1024) return AppearanceProfile.Default;
             var stored = JsonSerializer.Deserialize<StoredProfile>(input);
             if (stored?.Current == null) return AppearanceProfile.Default;
             var current = stored.Current;
             if (stored.ProPreview == false && stored.SavedPro is { } saved)
                 current = current with { Accent = saved.Accent, Outline = saved.Outline, Aspect = saved.Aspect };
-            var style = new AppearanceProfile(current, stored.Shortcuts?.UpgradeDefaults());
+            var style = new AppearanceProfile(current, stored.Shortcuts?.UpgradeDefaults())
+                { AutoTranslate = stored.AutoTranslate ?? true };
             style.Validate();
             return style;
         }

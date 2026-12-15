@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Luobi;
@@ -21,7 +20,17 @@ public partial class Desk
     private void ExplainDrag(object sender, RoutedEventArgs e)
         => Inform("按住「拖出文字」拖到输入框后松开。");
 
-    internal DataObject DragPayload() => new(DataFormats.UnicodeText, Editor.Text);
+    private string DragContent()
+    {
+        string text = Editor.Text;
+        int start = 0;
+        for (int i = 0; i < text.Length && char.IsWhiteSpace(text[i]); i++)
+            if (text[i] is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029') start = i + 1;
+        return text[start..];
+    }
+
+    internal DataObject DragPayload() => new(DataFormats.UnicodeText, DragContent());
+
     private void DragTextMove(object sender, MouseEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed || !DragText.IsMouseCaptured) return;
@@ -29,28 +38,28 @@ public partial class Desk
         if (Math.Abs(distance.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(distance.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         DragText.ReleaseMouseCapture();
+        var payload = DragPayload();
+        if (string.IsNullOrWhiteSpace((string)payload.GetData(DataFormats.UnicodeText))) return;
         StopFollowing();
         try
         {
-            var effect = DragDrop.DoDragDrop(DragText, DragPayload(), DragDropEffects.Copy);
-            Inform(effect == DragDropEffects.None ? "未接收文字，草稿保留。" : "已拖出，请在目标窗口核对。");
+            var effect = DragDrop.DoDragDrop(DragText, payload, DragDropEffects.Copy);
+            if (effect == DragDropEffects.None) Inform("目标未接收文字。", true);
+            else ClearStatus();
         }
         catch (Exception) { Inform("拖放未完成，请尝试复制。", true); }
     }
 
     internal void FollowClick(object? sender, RoutedEventArgs? e)
     {
-        if (followTimer.IsEnabled) { StopFollowing(); Inform("双光标已关闭。"); return; }
+        if (followTimer.IsEnabled) { StopFollowing(); return; }
         if (waiting) EndPick();
         CloseDrawer();
         Topmost = true;
-        PinTitle.Text = this.T("已置顶");
-        Pin.FontWeight = FontWeights.SemiBold;
         Editor.Focus();
-        FollowTitle.Text = this.T("双光标 · 开");
-        Follow.SetResourceReference(BackgroundProperty, "Paper");
-        Inform("点击参考窗口，键盘将回到草稿。");
+        ClearStatus();
         followTimer.Start();
+        UpdateToggleIcons();
     }
 
     private void StopFollowing(string? reason = null)
@@ -61,9 +70,8 @@ public partial class Desk
         reference = 0;
         lastClick = 0;
         pressed = checking = false;
-        FollowTitle.Text = this.T("双光标");
-        Follow.Background = Brushes.Transparent;
-        Inform(reason ?? "双光标已关闭。");
+        UpdateToggleIcons();
+        if (reason != null) Inform(reason);
     }
 
     // Only watch left-button transitions during this explicit mode. No keyboard
@@ -155,12 +163,12 @@ public partial class Desk
         checking = false;
         if (!requested || Native.GetForegroundWindow() != hwnd)
         {
-            StopFollowing("已暂停。按 {desk} 回到草稿。");
+            StopFollowing("双光标已暂停。");
             return false;
         }
         reference = window;
         Editor.Focus();
-        Inform("键盘在纸波纹。点击「双光标」可关闭。");
+        ClearStatus();
         return true;
     }
 }

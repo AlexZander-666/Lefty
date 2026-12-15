@@ -13,6 +13,22 @@ func appearanceChecks() throws {
     let screen = CGSize(width: 1280, height: 720)
     var style = Appearance.standard
     try check(style.size(for: standard, maxSize: screen) == standard, "default draft dimensions")
+    let compact = WorkspaceSizing(count: 3, drag: true, expanded: false)
+    let crowded = WorkspaceSizing(count: 28, drag: true, expanded: false)
+    let normal = compact.requestedSize(screen: screen, manual: nil, textHeight: 0)
+    let packed = crowded.requestedSize(screen: screen, manual: nil, textHeight: 0)
+    let long = compact.requestedSize(screen: screen, manual: nil, textHeight: 2000)
+    let narrow = crowded.requestedSize(screen: CGSize(width: 390, height: 550), manual: nil, textHeight: 2000)
+    try check(normal == standard && packed.width > standard.width && packed.height > standard.height &&
+              long.height > standard.height && long.height < screen.height &&
+              narrow.width <= 390 && narrow.height <= 550, "automatic sizing accounts for wrapping icons and long drafts")
+    let compactManual = CGSize(width: 425, height: 234)
+    try check(crowded.requestedSize(screen: screen, manual: compactManual, textHeight: 2000) == compactManual &&
+              crowded.toolbar(in: compactManual).overflow &&
+              crowded.toolbar(in: packed).count == 28, "a manual size keeps overflow reachable without growing")
+    let regularGrip = ResizeOrigin(window: standard, content: CGRect(origin: .zero, size: standard))
+    try check(regularGrip.resized(dx: 30, dy: -20) == CGSize(width: 522, height: 248),
+              "a lower-right drag grows both dimensions from a fixed origin")
     style.current.dark = true
     style.current.hex = "5D7289"
     style.current.shape = try DraftShape.drawn([
@@ -27,6 +43,67 @@ func appearanceChecks() throws {
     try check(inside.width >= 352 && inside.height >= 204 && inside.maxY < size.height * 0.65 &&
               !path.contains(CGPoint(x: box.midX, y: box.maxY - 8)), "concave shape leaves safe writing area")
     try check(path.contains(CGPoint(x: inside.midX, y: inside.maxY - 1)), "content remains in shape")
+    guard let handles = OutlineHandles(shape: style.current.shape, rect: box),
+          let index = handles.indices.first,
+          let layout = FavoriteLayout(shape: style.current.shape, canvas: box, protected: [inside]) else {
+        throw OutlineError.invalid
+    }
+    let moved = handles.pulling(index, by: CGPoint(x: 10, y: 12), within: box)
+    try check(moved[index] != handles.points[index] && moved.contains(handles.points[moved.count / 2]),
+              "pulling a control point leaves the other side alone")
+    let cells = layout.regions(count: 3, anchors: [0: CGPoint(x: 0.12, y: 0.85)])
+    try check(cells.count == 3 && cells.allSatisfy { cell in
+        cell.radius >= 16 && path.contains(cell.center) && !inside.contains(cell.center) &&
+        !cell.contains(CGPoint(x: inside.midX, y: inside.midY)) &&
+        cells.filter { $0.contains(cell.center) }.count == 1
+    }, "irregular favorite targets stay inside the outline and outside the editor")
+    let sculpted = Desk(style: style)
+    try check(sculpted.favoriteButtons.allSatisfy { $0.title.isEmpty && $0.image != nil && $0.region != nil },
+              "custom outlines turn favorites into shaped icon controls")
+    let mounted = sculpted.panel.contentView?.subviews.compactMap { $0 as? FavoriteButton } ?? []
+    try check(sculpted.outerCount == sculpted.favoriteButtons.count && sculpted.innerToolbarHeight == 0 &&
+              mounted.count == sculpted.outerCount && Set(mounted.map(\.tag)).count == mounted.count,
+              "outer icons use a single mounted view and release the entire inner toolbar")
+    sculpted.shortcuts.favoritesOnly = true
+    let existingButtons = sculpted.favoriteButtons
+    let centers = existingButtons.compactMap { $0.region?.center }
+    var dispatched: [LeftyCommand] = []
+    sculpted.runGlobal = { dispatched.append($0) }
+    let pinnedMenu = sculpted.toolMenu()
+    guard let settingsIndex = pinnedMenu.items.firstIndex(where: {
+        ($0.representedObject as? String) == LeftyCommand.settings.rawValue
+    }), let scanIndex = sculpted.shortcuts.toolbar.firstIndex(of: .scan) else { throw OutlineError.invalid }
+    existingButtons[scanIndex].performClick(nil)
+    pinnedMenu.performActionForItem(at: settingsIndex)
+    try check(dispatched == [.scan, .settings] && !existingButtons.isEmpty &&
+              centers.count == existingButtons.count && existingButtons.count == sculpted.favoriteButtons.count &&
+              existingButtons.enumerated().allSatisfy { i, button in
+                  button === sculpted.favoriteButtons[i] && !button.isHidden &&
+                      button.region?.center == centers[i] && button.state == .off
+              }, "Favorites Only menu runs management and capture without clearing or latching shaped buttons")
+    sculpted.shortcuts.favoritesOnly = false
+    let shapedGrip = ResizeOrigin(window: size, content: inside)
+    let larger = shapedGrip.resized(dx: 30, dy: -20)
+    try check(larger.width > inside.width && abs(larger.width / larger.height - inside.width / inside.height) < 0.001,
+              "custom shape resizing preserves its aspect ratio")
+    sculpted.setWorkspaceSize(larger)
+    let grip = sculpted.resizeHandle.frame
+    let outline = sculpted.style.path(in: sculpted.panel.contentView?.bounds ?? .zero)
+    try check(outline.contains(CGPoint(x: grip.midX, y: grip.midY)) &&
+              !sculpted.favoriteButtons.contains { $0.region?.contains(CGPoint(x: grip.midX, y: grip.midY)) == true },
+              "resize handle remains inside a concave shape and outside favorite targets")
+    sculpted.resetWorkspaceSize()
+    sculpted.shortcuts.followShape = false
+    try check(sculpted.favoriteButtons.allSatisfy { $0.region == nil } &&
+              sculpted.outerCount == 0 && sculpted.innerToolbarHeight > 0, "regular layout can be restored")
+    sculpted.shortcuts.followShape = true
+    sculpted.shortcuts.favorites = LeftyCommand.allCases.filter { $0.parent == nil }
+    let inner = sculpted.favoriteButtons.dropFirst(sculpted.outerCount)
+    let remaining = WorkspaceSizing(count: inner.count, drag: !inner.isEmpty, expanded: false)
+    let available = sculpted.style.content(in: sculpted.panel.contentView?.bounds ?? .zero)
+    try check(sculpted.favoriteButtons.prefix(sculpted.outerCount).allSatisfy { $0.region != nil && !$0.isHidden } &&
+              inner.allSatisfy { $0.region == nil } && sculpted.innerToolbarHeight == remaining.toolbar(in: available.size).height,
+              "only unplaced buttons contribute to inner rows and overflow")
     let custom = style.current
     struct Legacy: Encodable {
         let current: DraftLook
@@ -114,13 +191,13 @@ func appearanceChecks() throws {
     try check(readable(apply) && readable(lang), "dark studio button and segment labels contrast with their backgrounds")
     lang.selectedSegment = 1
     lang.sendAction(lang.action, to: lang.target)
-    try check(editor.window?.title == "Zephyr" && apply.title == "Apply" &&
+    try check(editor.window?.title == "Lefty" && apply.title == "Apply" &&
               lang.label(forSegment: 0) == "Chinese" && !restored.english, "instant local language preview")
     editor.close()
     let englishStudio = AppearanceStudio(style: style) { _ in }
-    try check(englishStudio.window?.title == "Zephyr" && englishStudio.window?.backgroundColor == style.paper,
+    try check(englishStudio.window?.title == "Lefty" && englishStudio.window?.backgroundColor == style.paper,
               "English Ivory editor renders without applying or saving preferences")
     let fields = englishStudio.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
-    try check(fields.contains(where: { $0.stringValue == "#302D26" }), "Ivory accent field matches the visible swatch")
+    try check(fields.allSatisfy { !$0.isEditable }, "Ivory studio has no editable text fields")
     englishStudio.close()
 }

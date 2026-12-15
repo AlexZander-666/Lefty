@@ -4,10 +4,10 @@
 <dict>
     <key>CFBundleIdentifier</key><string>com.alexzander666.Luobi</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleName</key><string>Zephyr</string>
-    <key>CFBundleDisplayName</key><string>Zephyr</string>
-    <key>CFBundleExecutable</key><string>ZBW</string>
-    <key>CFBundleIconFile</key><string>ZBW.icns</string>
+    <key>CFBundleName</key><string>Lefty</string>
+    <key>CFBundleDisplayName</key><string>Lefty</string>
+    <key>CFBundleExecutable</key><string>Lefty</string>
+    <key>CFBundleIconFile</key><string>Lefty.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.3.0</string>

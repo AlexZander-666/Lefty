@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#02070c">
-  <meta name="description" content="纸波纹 Zephyr 是一款 Windows 与 macOS 桌面快写工具。随时记下灵感，在本机取词、整理和复制。">
-  <title>纸波纹 · Zephyr</title>
+  <meta name="description" content="左助（Lefty）是 Windows 和 macOS 上的双语快写助手。随手记下想法，还能从屏幕取词，在本机整理草稿。">
+  <title>左助 · Lefty</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
   <script defer src="app.js"></script>
@@ -17,25 +17,24 @@
     <symbol id="github" viewBox="0 0 24 24">
       <path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.15c-3.23.7-3.91-1.36-3.91-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.7.08-.7 1.17.08 1.78 1.2 1.78 1.2 1.03 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.58-.29-5.29-1.28-5.29-5.73 0-1.27.45-2.31 1.2-3.12-.12-.3-.52-1.48.11-3.08 0 0 .98-.31 3.19 1.19a11.2 11.2 0 0 1 5.81 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.78.12 3.08a4.5 4.5 0 0 1 1.19 3.12c0 4.46-2.72 5.43-5.3 5.72.41.36.78 1.07.78 2.16v3.14c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/>
     </symbol>
-    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
     <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
     <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5.5 5.5L20 6"/></symbol>
   </svg>
 
   <canvas id="galaxy" aria-hidden="true"></canvas>
   <nav aria-label="星系导航">
-    <a class="star" href="#features" aria-haspopup="dialog"><span data-en="Features">功能介绍</span></a>
-    <a class="star" href="https://github.com/AlexZander-666/Zephyr" target="_blank" rel="noopener noreferrer"><span>GitHub</span></a>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
+    <a class="star" href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><span>GitHub</span></a>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
     <a class="star" href="#alex" aria-haspopup="dialog"><span data-en="About Alex">关于 Alex</span></a>
-    <button class="star" type="button" id="help" aria-haspopup="dialog"><span data-en="Guide">下载指南</span></button>
-    <button class="star" type="button" id="motion" data-play="播放动画" data-pause="暂停动画"><span>暂停动画</span></button>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
     <button class="star" type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
   </nav>
   <main>
     <section id="home">
       <div class="terminal">
         <div class="bar">
-          <h1><a href="#home"><img src="mark.svg" width="28" height="28" alt="">Zephyr<span data-en="">纸波纹</span></a></h1>
+          <h1><a href="#home" aria-label="左助 · Lefty"><img src="mark.svg" width="28" height="28" alt="">Lefty<span data-en="">左助</span></a></h1>
           <div class="platforms" role="group" aria-label="下载选项">
             <button type="button" data-os="win" aria-pressed="true"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M2 4.6 10.2 3.5v7.7H2zm9.6-1.3L22 1.8v9.4H11.6zM2 12.6h8.2v7.8L2 19.3zm9.6 0H22v9.5l-10.4-1.5z"/></svg>Windows</button>
             <button type="button" data-os="mac" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16.8.8c.1 1.4-.5 2.7-1.3 3.7-.9 1-2.2 1.7-3.5 1.6-.2-1.3.5-2.7 1.3-3.6.9-1 2.4-1.7 3.5-1.7ZM20.8 8c-3.7 2.2-3.4 7.3.6 8.9-.4 1.2-1 2.4-1.9 3.6-1 1.4-1.9 2.7-3.4 2.7s-2-.9-3.9-.9-2.5.9-3.9.9c-1.5 0-2.6-1.5-3.5-2.8-3.2-4.6-3.6-10.4-.5-13.1 1.1-1 2.4-1.5 3.8-1.5 1.5 0 3 1 4 1 1 0 2.9-1.2 4.6-1.1A5 5 0 0 1 20.8 8Z"/></svg>macOS</button>
@@ -44,55 +43,69 @@
         </div>
         <div class="command">
           <span aria-hidden="true">$</span>
-          <code id="command" tabindex="0">gh release download v1.1 -R AlexZander-666/Zephyr -p "*-win-x64.zip"</code>
+          <code id="command" tabindex="0">gh release download -R AlexZander-666/Lefty -p "*-win-x64.zip"</code>
           <button type="button" id="copy"><svg><use href="#copy-icon"/></svg><span aria-live="polite">复制</span></button>
         </div>
       </div>
       <div class="access">
-        <a id="version" href="https://github.com/AlexZander-666/Zephyr/releases/tag/v1.1" target="_blank" rel="noopener noreferrer"><span>v1.1</span><svg class="external"><use href="#external"/></svg></a>
-        <svg><use href="#lock"/></svg>
-        <span data-en="Private repo · GitHub CLI sign-in required">私有仓库，需用已授权的 GitHub CLI 下载</span>
+        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" aria-haspopup="dialog"><span data-en="Download latest">下载最新版</span> ↓</a>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
-      <noscript>请启用 JavaScript 以切换平台、复制命令和浏览功能介绍。</noscript>
+      <noscript>请启用 JavaScript 以切换平台和复制命令。</noscript>
     </section>
 
   </main>
+  <dialog id="support" aria-labelledby="support-title">
+    <form method="dialog"><button type="submit" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
+    <div class="spark" aria-hidden="true">✦</div>
+    <h2 id="support-title" data-en="Support Lefty">支持左助</h2>
+    <p id="support-status" role="status"></p>
+    <a href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg><span data-en="Star Lefty on GitHub">去 GitHub 点 Star</span></a>
+    <small data-en="Optional · Sign in on GitHub and select Star.">自愿参与 · 登录 GitHub 后点击 Star</small>
+  </dialog>
   <dialog id="reader" aria-labelledby="features-title">
     <form method="dialog"><button type="submit" id="dismiss" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <section id="features" class="inner" hidden>
-      <h1 id="features-title" tabindex="-1" data-en="Inside Zephyr">功能介绍</h1>
+      <h1 id="features-title" tabindex="-1" data-en="Features">功能介绍</h1>
       <div class="editions">
-        <a href="#features" data-en="v1.1 · Release">v1.1 下载版</a>
+        <a href="#features" data-en="v1.1 · Guide">v1.1 使用说明</a>
         <a href="#preview" data-en="v1.3 · Preview">v1.3 新功能预览</a>
       </div>
       <div id="guide">
         <details open>
-          <summary><span data-en="Catch a thought">随手快写</span><kbd>Ctrl + 1</kbd></summary>
-          <p data-en="Open Quick Note over the app you’re using. Press Esc to hide it and pick up where you left off. Press Ctrl+S to keep a note for this session without changing your clipboard. On Mac, use Control.">读到一半有了想法，按 Ctrl+1 唤起快写。Esc 收起，下次打开还能接着写。Ctrl+S 暂存这一条，不影响剪贴板。Mac 上也用 Control 键。</p>
+          <summary><span data-en="Catch a thought">随手快写</span></summary>
+          <p data-en="Open Quick Note over the app you’re using. Hide it to resume later, or save the note for this session without changing your clipboard.">读到一半有了想法，打开快写随手记下。收起后可以接着写，也可以暂存到最近记录，不影响剪贴板。</p>
         </details>
         <details>
-          <summary><span data-en="Find a recent note">找回最近记录</span><kbd>Ctrl + 2</kbd></summary>
-          <p data-en="Select a note with the arrow keys and press Enter to copy it. Free keeps five notes and Pro preview keeps fifty. Quitting clears notes and drafts, so save important text elsewhere first.">用方向键选择记录，回车复制全文。免费版保留最近 5 条，Pro 预览可保留 50 条。退出程序会清空记录和草稿，重要内容请先另存。</p>
+          <summary><span data-en="Find a recent note">找回最近记录</span></summary>
+          <p data-en="Choose a recent note to copy its full text. Free keeps five notes and Pro preview keeps fifty. Quitting clears notes and drafts, so save important text elsewhere first.">在最近记录中点选一条即可复制全文。免费版保留最近 5 条，Pro 预览可保留 50 条。退出程序会清空记录和草稿，重要内容请先另存。</p>
         </details>
         <details>
-          <summary><span data-en="Revise a draft before pasting">在工作台改好再用</span><kbd>Ctrl + 3</kbd></summary>
-          <p data-en="Paste a note into the independent workspace and preview a change, such as moving a meeting from 3 to 4. Copy or drag the result. On Windows you can also confirm a supported text field and insert the text without pressing Enter.">工作台有独立草稿。粘贴一条记录，把「明天下午三点见」改为「明天下午四点见」，预览后确认。可以复制或拖出文字。Windows 还支持向已核实的输入框写入，需本人确认，程序不会代按回车。</p>
+          <summary><span data-en="Revise a draft before pasting">在工作台改好再用</span></summary>
+          <p data-en="Paste a note into the independent workspace and preview a change, such as moving a meeting from 3 to 4. Copy or drag the result. On Windows you can also confirm a supported text field and insert the text without sending it.">工作台有独立草稿。粘贴一条记录，把「明天下午三点见」改为「明天下午四点见」，预览后确认。可以复制或拖出文字。Windows 还支持向已核实的输入框写入，需本人确认，程序不会自动发送。</p>
         </details>
         <details>
-          <summary><span data-en="Read text from an image">从屏幕取词</span><kbd>Ctrl + 4</kbd></summary>
+          <summary><span data-en="Read text from an image">从屏幕取词</span></summary>
           <p data-en="Select an area of an image or document. Review the text recognized on your device before inserting it. Windows uses the installed OCR language components. On macOS, allow Screen Recording for capture.">在图片或文档上框选一段文字，本机识别后核对候选，再插入草稿。Windows 需安装对应语言的 OCR 组件，Mac 需要屏幕录制权限。</p>
         </details>
       </div>
       <div id="preview" hidden>
-        <p class="notice" data-en="The v1.3 development build adds capture tools inspired by Snow Shot. These changes are not in the v1.1 download. Windows has a tested local build. The Mac code has only passed syntax checks.">v1.3 开发版参考 Snow Shot 扩展了截图工具，首页的 v1.1 下载包尚未包含这些更新。Windows 已有本机试用版，Mac 端目前仅通过语法检查。</p>
+        <p class="notice" data-en="Features shown here may differ from the latest release.">预览功能以正式发布版本为准。</p>
+        <details>
+          <summary><span data-en="Save and copy in one step">保存时同时复制</span></summary>
+          <p data-en="Lefty opens in the workspace. Saving now replaces the clipboard and keeps up to 50 notes until you quit.">启动后进入工作台，随时可以切换到快写。保存时会覆盖剪贴板，最近记录最多保留 50 条，退出即清空。</p>
+        </details>
+        <details>
+          <summary><span data-en="Arrange your favorite tools">把常用工具放到顺手的位置</span></summary>
+          <p data-en="Choose and reorder your favorite tools, change their shortcuts, or draw a window outline and arrange the buttons around your draft.">挑选常用功能，调整顺序和快捷键。也可以手绘窗口轮廓，把按钮排在书写区周围。</p>
+        </details>
         <details open>
-          <summary><span data-en="Capture an area, window or display">截取区域、窗口或整屏</span><kbd>Ctrl + 4</kbd></summary>
-          <p data-en="On Windows, drag to select an area, press W for a window, F for a display or D for a three-second delay. Press H to hide the toolbar. On Mac, use Control+4, then Option-click a window, Command-click a display or hold Shift as you release for a delay.">Windows 上直接拖动框选，按 W 选窗口、F 选显示器、D 延时 3 秒、H 隐藏工具栏。Mac 上按 Control+4，再按住 Option 点窗口、Command 点显示器，或在松开鼠标时按住 Shift 延时截图。</p>
+          <summary><span data-en="Capture an area, window or display">截取区域、窗口或整屏</span></summary>
+          <p data-en="Drag to select an area, or capture a window or an entire display. Use the three-second delay to open a menu before the capture.">拖动框选区域，也可以截取单个窗口或整块屏幕。想截下展开的菜单，可以先设置 3 秒延时，再打开菜单。</p>
         </details>
         <details>
           <summary><span data-en="Stitch a scrolling page">把多屏内容拼成长图</span></summary>
-          <p data-en="On Windows, press S after Ctrl+4 and select the page body. Capture the first view, scroll manually and leave about a third of the previous view visible. Add each view once it settles. On Mac, choose the three-second scroll option in Edit and scroll within that interval.">Windows 上按 Ctrl+4 后选 S，避开固定栏框选正文。拍下首屏，手动向下滚动，保留约三分之一重叠，停稳后点「接图」。Mac 在「编辑」中选择「向下滚动，3 秒后续接」，在倒计时内滚动。</p>
+          <p data-en="On Windows, choose scrolling capture and select the page body. Capture the first view, scroll manually and leave about a third of the previous view visible. Add each view once it settles. On Mac, choose the three-second scroll option in Edit and scroll within that interval.">Windows 上选择滚动截图，避开固定栏框选正文。拍下首屏，手动向下滚动，保留约三分之一重叠，停稳后点「接图」。Mac 在「编辑」中选择「向下滚动，3 秒后续接」，在倒计时内滚动。</p>
         </details>
         <details>
           <summary><span data-en="Annotate, crop and redact">标注、裁切与遮挡</span></summary>
@@ -108,20 +121,28 @@
         </details>
         <details>
           <summary><span data-en="Record a video or animation">录制视频和动图</span></summary>
-          <p data-en="Windows requires a full FFmpeg installation. Press Ctrl+4, then R, to select an area for MP4, GIF, APNG or animated WebP. MP4 audio is off by default. Device audio was tested with synthetic sources only. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 需另装完整 FFmpeg。按 Ctrl+4 后选 R，框选区域录制 MP4、GIF、APNG 或动态 WebP。MP4 默认静音，音频编码仅用合成素材验证。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
+          <p data-en="Windows requires a full FFmpeg installation. Choose screen recording and select an area for MP4, GIF, APNG or animated WebP. MP4 audio is off by default. Device audio was tested with synthetic sources only. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 需另装完整 FFmpeg。选择录屏，框选区域录制 MP4、GIF、APNG 或动态 WebP。MP4 默认静音，音频编码仅用合成素材验证。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
         </details>
         <details>
-          <summary><span data-en="Dictate offline">离线听写</span><kbd>Ctrl + Shift + A</kbd></summary>
-          <p data-en="Install a speech pack, then press the shortcut in Quick Note or the workspace to start and stop recording. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device. Undo the insertion if needed.">安装语音包后，在快写或工作台按快捷键开始，再按一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿，可一次撤销。</p>
+          <summary><span data-en="Dictate offline">离线听写</span></summary>
+          <p data-en="Install a speech pack, then use the microphone button in Quick Note or the workspace to start and stop recording. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device. Undo the insertion if needed.">安装语音包后，在快写或工作台点麦克风开始录音，再点一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿，可一次撤销。</p>
         </details>
       </div>
     </section>
 
     <section id="alex" class="inner" hidden>
       <h1 id="alex-title" tabindex="-1" data-en="About Alex">关于 Alex</h1>
-      <p data-en="AlexZander is from East China University of Science and Technology. His research covers algebraic combinatorics and Fourier analysis on finite fields. He uses Lean 4 to check proofs, including work on the roots of counting polynomials.">AlexZander 来自华东理工大学，研究代数组合和有限域上的傅里叶分析。他关心计数多项式的根如何随规模变化，也用 Lean 4 逐步核验数学证明。</p>
-      <p data-en="His machine learning projects use wearable sensors to detect falls and Wi-Fi signals to estimate 3D poses. He also builds tools for research and writing. Zephyr puts a scratchpad a keystroke away.">在机器学习项目中，他用可穿戴设备的信号检测跌倒，用 Wi-Fi 信号估计人体三维姿态。他也为科研和写作开发工具。纸波纹让你在读论文、查资料时，按一下快捷键就能记下想法。</p>
-      <p data-en="The stars here come from Alex’s repository galaxy. On the original map, select a star to explore the project behind it.">本站的星空源自 Alex 的仓库星系。在原始星图上，点击一颗亮星，就能看到它所代表的项目。</p>
+      <h2 data-en="Selected mathematical work">数学成果选编</h2>
+      <ul class="projects">
+        <li><a href="https://github.com/AlexZander-666/solved-math-problems" target="_blank" rel="noopener noreferrer"><strong data-en="Mathematical results">数学成果索引</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="18 projects and 29 public versions. Browse papers, DOIs and Lean proofs by problem.">18 个项目，29 个公开版本。按问题查阅论文、版本 DOI 和 Lean 证明。</span></li>
+        <li><a href="https://github.com/AlexZander-666/ordered-partition-threshold-two" target="_blank" rel="noopener noreferrer"><strong data-en="Interlacing in ordered partitions">有序集合划分的根交错</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="At threshold two, the roots of any three consecutive rows strictly interlace pairwise. Why does this fail for four?">阈值为 2 时，任意连续三行的根两两严格交错。为什么四行就不行？</span></li>
+        <li><a href="https://lefttosolve.com/a/AlexZander-666" target="_blank" rel="noopener noreferrer"><strong data-en="Left to Solve · Lean proofs">Left to Solve · Lean 形式化证明</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="As of 15 December 2026, Lean had verified 250 reduction steps credited to AlexZander-666, mostly in number theory. The account ranked 47th by Lean proof count.">截至 2026 年 12 月 15 日，AlexZander-666 名下有 250 个归约步骤通过 Lean 验证，主要涉及数论。在 Lean 证明数量榜上排名第 47。</span></li>
+        <li><a href="https://www.symmetricfunctions.com/realRootedWords.htm#longCycleDescentsRealRooted" target="_blank" rel="noopener noreferrer"><strong data-en="SymCat · Real roots of descent polynomials">SymCat · 下降多项式的实根性</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="Per Alexandersson cites Bowen Zuo’s Theorems 1 and 2 in SymCat. They settle his conjecture that descent polynomials for permutations with minimum cycle length at least k have only real roots for 3 ≤ k ≤ n.">瑞典数学家 Per Alexandersson 在 SymCat 中引用了 Bowen Zuo 的定理 1 和 2。这两条定理解决了他提出的猜想。对任意 3 ≤ k ≤ n，将 n 元排列限定为每个循环的长度都不小于 k，所得的下降多项式只有实根。</span></li>
+      </ul>
       <div class="links">
         <a href="https://alexzander-666.github.io/AlexZander-666/" target="_blank" rel="noopener noreferrer"><span data-en="Explore the galaxy">探索仓库星系</span><svg class="external"><use href="#external"/></svg></a>
         <a href="https://github.com/AlexZander-666" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>AlexZander-666</a>
@@ -130,13 +151,15 @@
   </dialog>
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
-    <h2 id="help-title" data-en="Download guide">下载指南</h2>
-    <ol>
-      <li><span data-en="Install ">安装 </span><a href="https://cli.github.com/" target="_blank" rel="noopener noreferrer">GitHub CLI</a><span data-en=". Run ">，在终端运行 </span><code>gh auth login</code><span data-en=" with an account that can read the private Zephyr repository. Signing in alone does not grant access.">，登录有 Zephyr 私有仓库读取权限的账号。登录本身不会授予权限。</span></li>
-      <li data-en="Choose a folder, open a terminal there and run the command from the home page.">在目标文件夹打开终端，粘贴并执行首页命令。</li>
-      <li id="instructions"></li>
-    </ol>
-    <a id="manual" href="https://github.com/AlexZander-666/Zephyr/releases/tag/v1.1" target="_blank" rel="noopener noreferrer"><span data-en="Open on GitHub">在 GitHub 中查看</span><svg class="external"><use href="#external"/></svg></a>
+    <h2 id="help-title" data-en="Download latest">下载最新版</h2>
+    <div class="downloads" aria-live="polite">
+      <a id="release-link" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest release on GitHub">在 GitHub 查看最新版</a>
+      <a hidden data-package="win-x64"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small></small></a>
+      <a hidden data-package="win-x64-lite"><span data-en="Windows 11 x64 · Lite">Windows 11 x64 · 轻量版</span><small></small></a>
+      <a hidden data-package="macos-universal"><span data-en="macOS 13+ · Universal">macOS 13+ · 通用版</span><small></small></a>
+      <a hidden data-package="source"><span data-en="Source code · ZIP">源码 · ZIP</span><small></small></a>
+    </div>
+    <small hidden id="lite-note" data-en="Lite requires .NET 8 Desktop Runtime x64.">轻量版需 .NET 8 桌面运行时 x64。</small>
   </dialog>
 </body>
 </html>

@@ -18,8 +18,18 @@ internal partial class Quick : Window
     private bool english, dark, closing, composing, confirming;
     private string saveShortcutLabel = "Ctrl+S";
     private int index, first, wheelRemainder;
-    internal event Action? OpenDesk;
-    internal Chord? VoiceShortcut { get; set; } = KeyMap.DefaultVoice;
+    private KeyMap map = KeyMap.Default;
+    private Dictionary<Chord, Feature> commands = KeyMap.Default.Local(KeyScope.Quick);
+    private Dictionary<Chord, Feature> historyKeys = KeyMap.Default.Local(KeyScope.History);
+    internal void ConfigureKeys(KeyMap value)
+    {
+        map = value;
+        commands = map.Local(KeyScope.Quick);
+        historyKeys = map.Local(KeyScope.History);
+        IsSaveShortcut = (key, mods) => commands.TryGetValue(new(key, mods), out var f) && f == Feature.Save;
+        SaveShortcutLabel = map.Enabled(Feature.Save) ? map.Save.ToString() : "";
+        if (!map.Enabled(Feature.Voice)) Voice.Cancel();
+    }
     internal Func<Key, ModifierKeys, bool> IsSaveShortcut { get; set; } =
         (key, modifiers) => key == Key.S && modifiers == ModifierKeys.Control;
     internal string SaveShortcutLabel
@@ -34,7 +44,7 @@ internal partial class Quick : Window
     internal bool HasDraft => Entry.Text.Length > 0 || notes.Count > 0;
     internal int Count => notes.Count;
 
-    internal Quick(Action<string> copy, Appearance? initial = null)
+    internal Quick(Action<string> copy, Appearance? initial = null, KeyMap? shortcuts = null)
     {
         this.copy = copy;
         InitializeComponent();
@@ -53,6 +63,7 @@ internal partial class Quick : Window
             composing = e.TextComposition.CompositionText.Length != 0);
         TextCompositionManager.AddPreviewTextInputHandler(Entry, (_, _) => composing = false);
         Entry.LostKeyboardFocus += (_, _) => composing = false;
+        if (shortcuts != null && !ReferenceEquals(shortcuts, map)) ConfigureKeys(shortcuts);
         Configure(initial ?? Appearance.Default);
     }
 
@@ -63,9 +74,11 @@ internal partial class Quick : Window
         english = style.English;
         dark = style.Dark;
         Palette.Apply(this, style);
-        Voice.Configure(english, VoiceShortcut);
+        Voice.Configure(english, map.Enabled(Feature.Voice) ? map.Voice : null);
+        Mic.Visibility = map.Enabled(Feature.Voice) ? Visibility.Visible : Visibility.Collapsed;
+        Writing.ColumnDefinitions[1].Width = new GridLength(map.Enabled(Feature.Voice) ? 37 : 0);
         InputMethod.SetPreferredImeState(Entry, english ? InputMethodState.Off : InputMethodState.DoNotCare);
-        Title = L("纸波纹 · 快写", "Zephyr · Quick Note");
+        Title = L("左助 · 快写", "Lefty · Quick Note");
         Prompt.Text = L("此刻想记下什么？", "What’s on your mind?");
         Sheen.Visibility = dark ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(Entry, L("快写", "Quick note"));
@@ -77,13 +90,20 @@ internal partial class Quick : Window
 
     private void UpdateHelp()
     {
-        AutomationProperties.SetHelpText(Entry, L($"{SaveShortcutLabel} 保存，Ctrl+E 打开工作台",
-            $"{SaveShortcutLabel} to save, Ctrl+E for the workspace"));
+        SaveButton.Content = L("保存", "Save");
+        SaveButton.Visibility = map.Enabled(Feature.Save) && SaveShortcutLabel.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var help = new List<string>();
+        if (map.Enabled(Feature.Save)) help.Add((SaveShortcutLabel + L(" 保存", " Save")).TrimStart());
+        AutomationProperties.SetHelpText(Entry, string.Join(" · ", help));
         if (Recent.IsVisible) RefreshRows();
     }
 
     internal void ShowEntry() => Present(false);
-    internal void ShowRecent() => Present(true);
+    internal void ShowRecent(bool confirmClear = false)
+    {
+        Present(true);
+        if (confirmClear && !closing && notes.Count > 0 && map.Enabled(Feature.ClearRecent)) PromptClear();
+    }
 
     private void Present(bool history)
     {
@@ -146,41 +166,37 @@ internal partial class Quick : Window
         }
         if (Writing.IsVisible)
         {
-            if (VoiceShortcut == new Chord(key, modifiers))
+            bool bound = commands.TryGetValue(new(key, modifiers), out var command);
+            if (bound && command == Feature.Voice)
             {
                 if (!repeat) { ResetFeedback(); Voice.Toggle(); }
                 return true;
             }
-            if (modifiers == ModifierKeys.Control && key == Key.E) { Workspace(); return true; }
             if (IsSaveShortcut(key, modifiers))
             {
-                SaveEntry();
+                if (!repeat) SaveEntry();
                 return true;
             }
+        }
+        else if (Recent.IsVisible && historyKeys.TryGetValue(new(key, modifiers), out var history))
+        {
+            if (!repeat && notes.Count != 0)
+            {
+                if (history == Feature.CopyNote) CopyNote(index);
+                if (history == Feature.ClearRecent) ClearClick(ClearRecent, new RoutedEventArgs());
+            }
+            return true;
         }
         else if (Recent.IsVisible && modifiers == ModifierKeys.None)
         {
             if (key is Key.Down or Key.Up) { MoveSelection(key == Key.Down ? 1 : -1); return true; }
-            if (key == Key.Enter && (!Recent.IsKeyboardFocusWithin || Keyboard.FocusedElement is not Button))
+            if (map.Enabled(Feature.CopyNote) && key == Key.Enter && (!Recent.IsKeyboardFocusWithin || Keyboard.FocusedElement is not Button))
             {
                 CopyNote(index);
                 return true;
             }
         }
         return false;
-    }
-
-    private void RightClick(object sender, MouseButtonEventArgs e)
-    {
-        if (!Writing.IsVisible) return;
-        e.Handled = true;
-        Workspace();
-    }
-
-    private void Workspace()
-    {
-        Hide();
-        OpenDesk?.Invoke();
     }
 
     private void Changed(object sender, TextChangedEventArgs e)
@@ -190,24 +206,31 @@ internal partial class Quick : Window
         Failure.Visibility = Visibility.Collapsed;
     }
 
+    private void SaveClick(object sender, RoutedEventArgs e) => SaveEntry();
+
     internal void SaveEntry()
     {
-        var value = Entry.Text;
+        if (Voice.Active) { Error(L("请先完成或取消听写。", "Finish or cancel dictation first.")); return; }
+        if (SaveNote(Entry.Text) is { } error) { Error(error); return; }
+        ClearField();
+        Hide();
+    }
+
+    internal string? SaveNote(string value)
+    {
         if (string.IsNullOrWhiteSpace(value))
-        {
-            Error(L("先写点内容。", "Write a note before saving."));
-            return;
-        }
+            return L("内容为空。", "Empty note.");
         if (value.Length > 32767)
-        {
-            Error(L("内容过长，请分成几条保存。", "This note is too long. Split it into shorter notes."));
-            return;
-        }
+            return L("内容过长，请分条保存。", "Split this note before saving.");
+        if (value.Contains('\0')) return L("不支持空字符。", "Null characters are unsupported.");
+        // Publish first so a busy clipboard leaves both the draft and history
+        // intact. Retrying then makes exactly one history entry.
+        try { copy(value); }
+        catch (Exception) { return L("剪贴板正忙，未保存。", "Clipboard busy. Not saved."); }
         notes.Insert(0, value);
         Rows.Children.Clear();
         if (notes.Count > HistoryLimit) notes.RemoveAt(HistoryLimit);
-        ClearField();
-        Hide();
+        return null;
     }
 
     private void ClearField()
@@ -250,11 +273,10 @@ internal partial class Quick : Window
     private void RefreshRows()
     {
         Heading.Text = L("最近快写", "Recent notes");
-        ClearRecent.Visibility = notes.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ClearRecent.Visibility = notes.Count == 0 || !map.Enabled(Feature.ClearRecent) ? Visibility.Collapsed : Visibility.Visible;
         Position.Text = notes.Count == 0 ? "" : $"{index + 1} / {notes.Count}";
-        Guide.Text = notes.Count == 0
-            ? L($"还没有快写。在快写框按 {SaveShortcutLabel} 保存。", $"No notes yet. Press {SaveShortcutLabel} in Quick Note to save one.")
-            : L("滚轮或 ↑ ↓ 选择，回车复制", "Scroll or use ↑ ↓ to select. Enter copies.");
+        Guide.Visibility = notes.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Guide.Text = L("暂无记录", "No notes yet");
         first = Math.Clamp(first, Math.Max(0, index - PageSize + 1), Math.Min(index, Math.Max(0, notes.Count - PageSize)));
         if (notes.Count == 0) Rows.Children.Clear();
         for (int i = first; i < Math.Min(first + PageSize, notes.Count); ++i)
@@ -270,6 +292,7 @@ internal partial class Quick : Window
                 Rows.Children.Add(button);
             }
             var row = (Button)Rows.Children[i - first];
+            row.IsEnabled = map.Enabled(Feature.CopyNote);
             if (row.Tag is not int number || number != i)
             {
                 row.Tag = i;
@@ -301,7 +324,7 @@ internal partial class Quick : Window
 
     private void CopyNote(int position)
     {
-        if (position < 0 || position >= notes.Count) return;
+        if (!map.Enabled(Feature.CopyNote) || position < 0 || position >= notes.Count) return;
         try { copy(notes[position]); }
         catch (Exception)
         {
@@ -324,14 +347,15 @@ internal partial class Quick : Window
         Failure.Visibility = Visibility.Collapsed;
     }
 
+    private void PromptClear()
+    {
+        confirming = true;
+        ClearRecent.Content = L("确认清空", "Clear all notes?");
+    }
+
     private void ClearClick(object sender, RoutedEventArgs e)
     {
-        if (!confirming)
-        {
-            confirming = true;
-            ClearRecent.Content = L("确认清空", "Clear all notes?");
-            return;
-        }
+        if (!confirming) { PromptClear(); return; }
         notes.Clear();
         index = first = wheelRemainder = 0;
         ResetFeedback();

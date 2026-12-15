@@ -14,7 +14,7 @@ namespace Luobi;
 internal partial class UpdateWindow : Window
 {
     private readonly bool english;
-    private readonly bool lite = File.Exists(Path.Combine(AppContext.BaseDirectory, "Start-ZBW.cmd"));
+    private readonly bool lite = File.Exists(Path.Combine(AppContext.BaseDirectory, "Start-Lefty.cmd"));
     private CancellationTokenSource? operation;
     private ReleaseAsset? asset;
     private string? savedFolder;
@@ -26,7 +26,7 @@ internal partial class UpdateWindow : Window
         InitializeComponent();
         Palette.Apply(this, style);
         Title = Heading.Text = L("软件更新", "Software update");
-        Installed.Text = L("纸波纹", "Zephyr") + " " + ReleaseClient.CurrentVersion +
+        Installed.Text = L("左助", "Lefty") + " " + ReleaseClient.CurrentVersion +
             (lite ? " Lite" : "") + "  ·  Windows x64";
         Browser.Content = L("GitHub 发布页", "GitHub Releases");
         Loaded += async (_, _) =>

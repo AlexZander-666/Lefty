@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Luobi.Delivery;
 using Forms = System.Windows.Forms;
 using Wpf = System.Windows;
+using Peers = System.Windows.Automation.Peers;
 
 internal static class Program
 {
@@ -87,6 +88,27 @@ internal static class Program
             test.Reject("password");
             test.Reject("readonly");
             test.Reject("filled");
+            test.Reject("custom-readonly", "该输入框为只读。");
+            test.Reject("custom-filled", "此类输入框仅支持空白时写入，已有内容将保留。");
+            test.Reject("custom-missing", "此应用未提供可核验的文本写入接口。");
+            using (var verified = test.Bind("custom"))
+            {
+                Check(verified.RequiresForeground, "custom edit provider requires foreground");
+                test.CheckPoint(verified, draft.Handle);
+                Check(!verified.TryWrite("a\nb", out _) && test.Command("read") == "", "custom edit rejects multiline");
+                uint clipboard = GetClipboardSequenceNumber();
+                Check(verified.TryWrite("编辑🍵", out string why) && test.Command("read") == "编辑🍵",
+                    "custom edit supports a verified one-line value: " + why);
+                Check(clipboard == GetClipboardSequenceNumber(), "custom edit clipboard untouched");
+                Check(!verified.TryWrite("再次写入", out _), "custom edit is single-use");
+            }
+            foreach (var change in new[] { "custom-readonly", "custom-filled", "custom-missing", "empty", "password" })
+            {
+                using var verified = test.Bind("custom");
+                test.Command(change);
+                Check(!verified.TryWrite("拒绝", out _) && test.Command("read-custom") == (change == "custom-filled" ? "原文" : "")
+                    && test.Command("read-field") == "", "custom provider changed: " + change);
+            }
             using WriteTarget empty = test.Bind("empty");
             test.CheckPoint(empty, draft.Handle);
             Check(empty.RequiresForeground, "WPF requires foreground");
@@ -133,7 +155,15 @@ internal static class Program
         }
         internal void Activate(string control)
         {
-            AllowSetForegroundWindow(process.Id);
+            if (!AllowSetForegroundWindow(process.Id) && window != 0 && GetForegroundWindow() != window)
+            {
+                // A background test runner may have no foreground grant. Ask
+                // only its verified synthetic child window to take focus.
+                var fixture = System.Windows.Automation.AutomationElement.FromHandle(window);
+                if (fixture.Current.ProcessId != process.Id || process.HasExited)
+                    throw new InvalidOperationException("Unexpected fixture owner.");
+                fixture.SetFocus();
+            }
             Command(control);
             // Foreground changes across input queues can arrive after the IPC
             // acknowledgement. Wait for the fixture, never inspect another app.
@@ -165,8 +195,8 @@ internal static class Program
         }
         internal WriteTarget Bind(string control) => Capture(control, out string reason)
             ?? throw new InvalidOperationException(control + " capture failed: " + reason);
-        internal void Reject(string control) => Check(Capture(control, out string reason) == null && reason.Length != 0,
-            control + " capture refused");
+        internal void Reject(string control, string? expected = null) => Check(Capture(control, out string reason) == null &&
+            reason.Length != 0 && (expected == null || expected == reason), control + " capture refused: " + reason);
         public void Dispose()
         {
             process.StandardInput.Close();
@@ -246,26 +276,51 @@ internal static class Program
         Forms.Application.Run(form);
     }
 
+    // Distinct provider class, same documented Edit + ValuePattern contract.
+    private sealed class CustomEdit : Wpf.Controls.TextBox
+    {
+        internal bool NoValue;
+        protected override Peers.AutomationPeer OnCreateAutomationPeer() => new CustomPeer(this);
+    }
+
+    private sealed class CustomPeer(CustomEdit owner) : Peers.TextBoxAutomationPeer(owner)
+    {
+        protected override string GetClassNameCore() => "FixturePlainEdit";
+        public override object GetPattern(Peers.PatternInterface pattern) =>
+            pattern == Peers.PatternInterface.Value && ((CustomEdit)Owner).NoValue ? null! : base.GetPattern(pattern)!;
+    }
+
     private static void RunWpf()
     {
         var field = new Wpf.Controls.TextBox { Width = 90, HorizontalAlignment = Wpf.HorizontalAlignment.Left };
+        var custom = new CustomEdit { Width = 90, HorizontalAlignment = Wpf.HorizontalAlignment.Left };
+        Wpf.Controls.TextBox current = field;
         var password = new Wpf.Controls.PasswordBox();
-        var window = new Wpf.Window { Title = "Delivery WPF target", Width = 240, Height = 100,
-            Content = new Wpf.Controls.StackPanel { Children = { field, password } } };
+        var window = new Wpf.Window { Title = "Delivery WPF target", Width = 240, Height = 155,
+            Content = new Wpf.Controls.StackPanel { Children = { field, custom, password } } };
         string Handle(string command)
         {
-            if (command == "read") return field.Text;
+            if (command == "read") return current.Text;
+            if (command == "read-custom") return custom.Text;
+            if (command == "read-field") return field.Text;
             if (command == "point")
             {
-                var point = field.PointToScreen(new Wpf.Point(5, 5));
+                var point = current.PointToScreen(new Wpf.Point(5, 5));
                 return $"{(int)point.X},{(int)point.Y}";
             }
             window.Activate();
             field.IsReadOnly = command == "readonly";
             field.Text = command == "filled" ? "原文" : "";
+            current = command.StartsWith("custom", StringComparison.Ordinal) ? custom : field;
+            if (current == custom)
+            {
+                custom.IsReadOnly = command == "custom-readonly";
+                custom.NoValue = command == "custom-missing";
+                custom.Text = command == "custom-filled" ? "原文" : "";
+            }
             if (command == "password") password.Focus();
-            else field.Focus();
-            return field.Text;
+            else current.Focus();
+            return current.Text;
         }
         window.ContentRendered += (_, _) =>
         {

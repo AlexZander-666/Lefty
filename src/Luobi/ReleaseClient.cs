@@ -17,7 +17,7 @@ internal sealed record ReleaseAsset(string Version, string Name, long Size, long
 
 internal static class ReleaseClient
 {
-    private const string Repository = "AlexZander-666/Zephyr";
+    private const string Repository = "AlexZander-666/Lefty";
     internal const string Page = "https://github.com/" + Repository + "/releases/latest";
     private static readonly Version Current = typeof(ReleaseClient).Assembly.GetName().Version!;
     internal static string CurrentVersion => Current.ToString(Current.Build > 0 ? 3 : 2);
@@ -47,7 +47,7 @@ internal static class ReleaseClient
         if (Normalize(version) <= Normalize(current))
             return null;
 
-        string name = $"ZBW-v{number}-win-x64{(lite ? "-lite" : "")}.zip";
+        string name = $"Lefty-v{number}-win-x64{(lite ? "-lite" : "")}.zip";
         var matches = release.Assets?.Where(a => a?.Name == name).ToArray();
         if (matches is not [{ Id: > 0, Size: > 0 and <= 1_073_741_824, Digest: { Length: 71 } digest } item] ||
             !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(char.IsAsciiHexDigit))

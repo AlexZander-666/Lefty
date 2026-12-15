@@ -28,6 +28,7 @@ struct Appearance: Codable {
     var current = DraftLook()
     private var useEnglish: Bool?
     private var fallback = false
+    private var measuredShape = DraftShape.round
     private var safe = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     static var standard: Appearance { Appearance() }
@@ -100,16 +101,23 @@ struct Appearance: Codable {
 
     // The expanded tools can require more room than the current display offers.
     // Use the standard shell temporarily without changing the user's saved shape.
-    mutating func size(for contentSize: CGSize, maxSize: CGSize) -> CGSize {
+    mutating func size(for contentSize: CGSize, maxSize: CGSize, minimumHeight: CGFloat? = nil) -> CGSize {
         let shape = current.shape
         let normal = CGSize(width: min(contentSize.width, maxSize.width), height: min(contentSize.height, maxSize.height))
         fallback = true
-        guard shape != .round, let area = shape.interior() else { return normal }
+        guard shape != .round else { return normal }
+        if measuredShape != shape {
+            guard let measured = shape.interior() else { return normal }
+            safe = measured
+            measuredShape = shape
+        }
+        let area = safe
         let required = max(contentSize.width / area.width, contentSize.height * shape.aspect / area.height)
         let width = min(ceil(required), maxSize.width, maxSize.height * shape.aspect)
         let height = width / shape.aspect
-        guard width * area.width >= 352, height * area.height >= contentSize.height - 24 else { return normal }
-        safe = area
+        guard width * area.width >= 352, height * area.height >= (minimumHeight ?? contentSize.height - 24) else {
+            return normal
+        }
         fallback = false
         return CGSize(width: width, height: height)
     }

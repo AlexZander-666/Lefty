@@ -15,7 +15,7 @@
 
 ## 自测与复现
 
-从 FunTools 根目录运行
+从仓库根目录运行
 
 ```powershell
 & "$env:USERPROFILE\.dotnet\dotnet.exe" run --project tests/Screen/Screen.Tests.csproj -c Release

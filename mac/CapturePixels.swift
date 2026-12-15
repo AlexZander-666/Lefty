@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -73,7 +74,8 @@ enum CapturePixels {
     // prove that scrolling happened, so leave the previous image intact.
     static func overlap(_ first: CGImage, _ next: CGImage) -> Int? {
         let count = next.height, columns = min(96, next.width)
-        guard first.width == next.width, first.height >= count, count >= 40, count <= 8_192,
+        guard fits(first.width, first.height), first.width == next.width,
+              first.height >= count, count >= 40, count <= 8_192,
               columns >= 16, let previous = first.cropping(to: CGRect(x: 0, y: first.height - count,
                                                                     width: first.width, height: count)) else { return nil }
         func signatures(_ image: CGImage) -> [UInt64]? {
@@ -102,7 +104,45 @@ enum CapturePixels {
         }
         let minimum = max(20, count / 8)
         let n = lengths.last ?? 0
-        guard n >= minimum, n < count, lengths[n - 1] < minimum, Set(right.prefix(n)).count >= 5 else { return nil }
+        func informative(_ length: Int) -> Bool {
+            length >= minimum && Set(right.prefix(length)).count >= 5
+        }
+        guard n < count, informative(n) else { return nil }
+        // A blank margin adds no evidence. Two-tone stripes, however, can be
+        // a real competing seam even when the shorter match lacks five colors.
+        let competing = lengths[n - 1]
+        if competing >= minimum && Set(right.prefix(competing)).count > 1 { return nil }
+
+        // The reduced signatures locate a candidate only. Compare every pixel
+        // in the same sRGB format used for stitching, at most 1 MiB per tile.
+        let width = next.width
+        let blockRows = 1_048_576 / (width * 4)
+        var marginRow: Data?
+        for offset in stride(from: 0, to: n, by: blockRows) {
+            let height = min(blockRows, n - offset)
+            let rect = CGRect(x: 0, y: 0, width: width, height: height)
+            guard let a = first.cropping(to: CGRect(x: 0, y: first.height - n + offset, width: width, height: height)),
+                  let b = next.cropping(to: CGRect(x: 0, y: offset, width: width, height: height)),
+                  let lhs = context(width, height), let rhs = context(width, height),
+                  let leftBytes = lhs.data, let rightBytes = rhs.data else { return nil }
+            defer { withExtendedLifetime((lhs, rhs)) {} }
+            lhs.setBlendMode(.copy)
+            rhs.setBlendMode(.copy)
+            lhs.draw(a, in: rect)
+            rhs.draw(b, in: rect)
+            guard memcmp(leftBytes, rightBytes, width * height * 4) == 0 else { return nil }
+            if competing >= minimum && offset < competing {
+                // Downsampling can hide faint stripes. Exempt only a genuinely
+                // uniform run of rows, also across tile boundaries.
+                let rowSize = width * 4
+                let row = Data(bytes: rightBytes, count: rowSize)
+                if let marginRow, marginRow != row { return nil }
+                marginRow = row
+                let rowsToCheck = min(height, competing - offset)
+                if rowsToCheck > 1 && memcmp(rightBytes, rightBytes.advanced(by: rowSize),
+                                             rowSize * (rowsToCheck - 1)) != 0 { return nil }
+            }
+        }
         return n
     }
 

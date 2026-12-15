@@ -30,11 +30,10 @@ struct VoiceTarget {
 
 @MainActor
 final class VoiceControl: NSObject {
-    let button = NSButton()
+    let button = FavoriteButton()
     private weak var editor: NSTextView?
     private let feedback: (String) -> Void
     private var style = Appearance.standard
-    private var shortcut: KeyChord?
     private var target: VoiceTarget?
     private var recorder: VoicePCM?
     private var selected: VoiceSelection?
@@ -50,13 +49,21 @@ final class VoiceControl: NSObject {
         super.init()
         button.isBordered = false
         button.title = ""
-        NotificationCenter.default.addObserver(self, selector: #selector(resigned(_:)),
-                                               name: NSWindow.didResignKeyNotification, object: nil)
     }
 
     func configure(_ style: Appearance, _ keys: Shortcuts, owner: AnyObject, action: Selector) {
         self.style = style
-        shortcut = keys.localVoice
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        guard keys.enabled(.voice) else {
+            cancel()
+            button.target = nil
+            button.action = nil
+            button.image = nil
+            button.toolTip = nil
+            return
+        }
+        center.addObserver(self, selector: #selector(resigned(_:)), name: NSWindow.didResignKeyNotification, object: nil)
         button.target = owner
         button.action = action
         updateIcon()
@@ -67,7 +74,7 @@ final class VoiceControl: NSObject {
                            : style.l("离线听写", "Offline dictation")
         button.image = NSImage(systemSymbolName: active ? "stop.circle.fill" : "mic", accessibilityDescription: label)?
             .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
-        button.toolTip = label + (shortcut.map { "  " + $0.label } ?? "")
+        button.toolTip = label
         button.setAccessibilityLabel(label)
         button.contentTintColor = active ? .systemRed : style.ink
     }
@@ -130,7 +137,7 @@ final class VoiceControl: NSObject {
     }
 
     private func denied() {
-        finish(style.l("请在系统设置的「隐私与安全性 → 麦克风」中允许纸波纹。", "Allow Zephyr in System Settings → Privacy & Security → Microphone."))
+        finish(style.l("请在系统设置的「隐私与安全性 → 麦克风」中允许左助。", "Allow Lefty in System Settings → Privacy & Security → Microphone."))
     }
 
     private func start(_ selection: VoiceSelection) {
@@ -150,7 +157,7 @@ final class VoiceControl: NSObject {
                 if elapsed >= VoicePCM.limit { self.transcribe(); return }
                 let meter = String(repeating: "▮", count: capture.level())
                 self.feedback(self.style.l("录音中", "Recording") + String(format: "  00:%02d / 01:00   ", elapsed)
-                              + meter + self.style.l("   Esc 取消", "   Esc cancels"))
+                              + meter)
             }
         }
         timer = watch
@@ -163,7 +170,7 @@ final class VoiceControl: NSObject {
         timer?.invalidate()
         let recording = recorder.stop()
         self.recorder = nil
-        feedback(style.l("正在本机转写…   Esc 取消", "Transcribing on this Mac…   Esc cancels"))
+        feedback(style.l("正在本机转写…", "Transcribing on this Mac…"))
         updateIcon()
         let token = generation
         let helper = VoiceInference()

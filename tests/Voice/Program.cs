@@ -13,11 +13,6 @@ if (args.Contains("--verify-only"))
 {
     foreach (var file in VoiceStore.Models.Prepend(VoiceStore.Engine))
     {
-        if (file.Id == "full" && !File.Exists(Path.Combine(packs, file.Name)))
-        {
-            Console.WriteLine("SKIP optional 2B model");
-            continue;
-        }
         await using var input = File.OpenRead(Path.Combine(packs, file.Name));
         for (int trial = 0; trial < 4; trial++)
         {
@@ -33,12 +28,6 @@ if (args.Contains("--verify-only"))
     }
     return;
 }
-if (args.Contains("--download-full"))
-{
-    var full = VoiceStore.Models.Single(m => m.Id == "full");
-    if (!VoiceStore.Installed(packs, full))
-        await VoiceStore.InstallAsync(packs, full, null, new Progress<double>(), default);
-}
 var source = new VoiceOptions(packs, "qwen", "zh", false);
 var zh = Speak("804", "明天下午三点开会。");
 var en = Speak("409", "The weather is beautiful today.");
@@ -47,7 +36,6 @@ foreach (var model in VoiceStore.Models)
 {
     if (!VoiceStore.Installed(packs, model))
     {
-        if (model.Id == "full") { Console.WriteLine("SKIP optional 2B model"); continue; }
         throw new FileNotFoundException(model.Name);
     }
     foreach (string language in new[] { "zh", "en", "auto" })
@@ -65,7 +53,7 @@ foreach (var model in VoiceStore.Models)
 if (args.Contains("--resume"))
 {
     // Explicit network check, with a disposable partial file. Never change installed packs.
-    var temp = Directory.CreateTempSubdirectory("Zephyr-下载-");
+    var temp = Directory.CreateTempSubdirectory("Lefty-下载-");
     try
     {
         foreach (var file in new[] { VoiceStore.Engine, VoiceStore.Models[1] })

@@ -9,6 +9,12 @@ namespace Luobi;
 
 internal static class Confirmation
 {
+    internal static void Notify(Window owner, Appearance appearance, string message)
+    {
+        var dialog = new Dialog(owner, appearance, message, null);
+        dialog.ShowDialog();
+    }
+
     internal static bool Ask(Window? owner, Appearance appearance, string message, string accept)
     {
         var dialog = new Dialog(owner, appearance, message, accept);
@@ -24,7 +30,7 @@ internal static class Confirmation
         internal Button CancelAction { get; }
         internal Button AcceptAction { get; }
 
-        internal Dialog(Window? owner, Appearance appearance, string message, string accept)
+        internal Dialog(Window? owner, Appearance appearance, string message, string? accept)
         {
             Palette.Apply(this, appearance);
             Title = (string)Resources["Text.App"];
@@ -59,11 +65,14 @@ internal static class Confirmation
                 LineHeight = 22
             };
             AutomationProperties.SetHelpText(this, message);
-            CancelAction = Choice((string)Resources["Text.Cancel"], "Layer", "Ink");
+            CancelAction = accept == null
+                ? Choice(appearance.English ? "OK" : "知道了", "Accent", "OnAccent")
+                : Choice((string)Resources["Text.Cancel"], "Layer", "Ink");
             CancelAction.IsCancel = true;
             CancelAction.IsDefault = true;
             CancelAction.Click += (_, _) => Close();
-            AcceptAction = Choice(accept, "Accent", "OnAccent");
+            AcceptAction = Choice(accept ?? "", "Accent", "OnAccent");
+            if (accept == null) AcceptAction.Visibility = Visibility.Collapsed;
             AcceptAction.Margin = new Thickness(10, 0, 0, 0);
             AcceptAction.Click += (_, _) => { Accepted = true; Close(); };
 

@@ -27,6 +27,7 @@ internal sealed class CaptureEditor : Window
     private readonly Button undo, redo;
     private readonly CommittedMarks overlay;
     internal BitmapSource BaseImage => history.BaseImage;
+    internal Button Zoom { get; }
     private Mode mode;
     private MarkKind kind = MarkKind.Arrow;
     private Color ink = Color.FromRgb(226,54,53);
@@ -57,7 +58,7 @@ internal sealed class CaptureEditor : Window
         english = style.English;
         history = new(source);
         overlay = new CommittedMarks(history) { IsHitTestVisible = false };
-        Title = L("纸波纹 · 图片标注","Zephyr · Annotate");
+        Title = L("左助 · 图片标注","Lefty · Annotate");
         var work = ShapeLayout.WorkArea(owner);
         Width = Math.Min(1100,work.Width*.94);
         Height = Math.Min(790,work.Height*.92);
@@ -72,19 +73,22 @@ internal sealed class CaptureEditor : Window
         var tools = new WrapPanel();
         var settings = new WrapPanel { Margin = new Thickness(0,3,0,7) };
         var footer = new WrapPanel { Margin = new Thickness(0,6,0,0) };
+        var info = new DockPanel();
         var top = new StackPanel { Children = { tools,settings } };
         var scrollTools = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = top, MaxHeight = 222 };
+        // Wrapped tools must leave room for the canvas on compact displays.
+        root.SizeChanged += (_, e) => scrollTools.MaxHeight = Math.Min(222, e.NewSize.Height * .36);
         DockPanel.SetDock(scrollTools,Dock.Top);
         DockPanel.SetDock(footer,Dock.Bottom);
-        DockPanel.SetDock(status,Dock.Bottom);
+        DockPanel.SetDock(info,Dock.Bottom);
         surface.Children.Add(picture);
         surface.Children.Add(overlay);
         surface.Children.Add(preview);
         viewport.Content = surface;
         root.Children.Add(scrollTools);
         root.Children.Add(footer);
-        root.Children.Add(status);
+        root.Children.Add(info);
         root.Children.Add(viewport);
         Content = root;
         Background = Brushes.White;
@@ -135,7 +139,11 @@ internal sealed class CaptureEditor : Window
         settings.Children.Add(size);
         undo = Add(settings,L("撤销","Undo"),() => { history.Undo(); UpdateImage(); });
         redo = Add(settings,L("重做","Redo"),() => { history.Redo(); UpdateImage(); });
-        Add(settings,L("适应 / 原大","Fit / 1:1"),() => { actual = !actual; ResizeImage(); });
+        // Keep zoom reachable even when the drawing tools need to scroll.
+        Zoom = Add(info,L("适应 / 原大","Fit / 1:1"),() => { actual = !actual; ResizeImage(); });
+        DockPanel.SetDock(Zoom,Dock.Right);
+        status.VerticalAlignment = VerticalAlignment.Center;
+        info.Children.Add(status);
         Add(settings,L("向下拼接","Join below"),() => Join(true));
         Add(settings,L("向右拼接","Join right"),() => Join(false));
         Add(footer,L("应用并取词","Apply & OCR"),() => Finish(false),true);
@@ -223,9 +231,10 @@ internal sealed class CaptureEditor : Window
             _ when kind == MarkKind.Text => (string)label.ToolTip,
             _ when kind == MarkKind.Number => L("点击放置序号","Click to place a numbered step"),
             _ when kind is MarkKind.Mosaic or MarkKind.Blur => L("敏感信息请用实色遮挡。","For sensitive details, use Redact."),
-            _ => L("拖动绘制   ·   Ctrl+Z 撤销   ·   Ctrl+Y 重做   ·   Esc 取消","Drag to draw   ·   Ctrl+Z undo   ·   Ctrl+Y redo   ·   Esc cancel")
+            _ => L("拖动绘制","Drag to draw")
         };
-        status.Text = $"{BaseImage.PixelWidth} × {BaseImage.PixelHeight}    ·    {hint}";
+        status.ToolTip = hint;
+        status.Text = kind is MarkKind.Mosaic or MarkKind.Blur ? hint : $"{BaseImage.PixelWidth} × {BaseImage.PixelHeight}";
     }
 
     private void ResizeImage()

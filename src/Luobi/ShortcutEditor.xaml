@@ -2,7 +2,7 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
- Width="460" Height="592" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
+ Width="540" Height="620" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
  FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}"
  TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" InputMethod.IsInputMethodEnabled="False"
  PreviewKeyDown="WindowKey">
@@ -40,19 +40,53 @@
          Background="{DynamicResource Paper}" Padding="16,17,16,18">
   <Border.Effect><DropShadowEffect ShadowDepth="3" BlurRadius="14" Opacity=".2"/></Border.Effect>
   <DockPanel>
-   <StackPanel DockPanel.Dock="Top" Margin="8,0,8,10" Background="Transparent" MouseLeftButtonDown="DragHeader">
-    <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold"/>
-    <TextBlock x:Name="Guide" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource Secondary}"/>
+   <StackPanel DockPanel.Dock="Top" Margin="4,0,4,10">
+    <StackPanel Orientation="Horizontal" Background="Transparent" MouseLeftButtonDown="DragHeader">
+     <Button x:Name="KeysPage" FontSize="15" FontWeight="SemiBold" Padding="11,6" Click="PageClick"/>
+     <Button x:Name="PinsPage" FontSize="15" FontWeight="SemiBold" Padding="11,6" Margin="4,0,0,0" Click="PageClick"/>
+    </StackPanel>
+    <DockPanel Margin="0,8,0,0">
+     <Button x:Name="Downloads" DockPanel.Dock="Right" Background="{DynamicResource Layer}" Margin="6,0,0,0" Padding="10,5"/>
+     <Border CornerRadius="8" BorderThickness="1" Background="{DynamicResource Layer}">
+      <Border.Style>
+       <Style TargetType="Border">
+        <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+        <Style.Triggers>
+         <Trigger Property="IsKeyboardFocusWithin" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+         </Trigger>
+        </Style.Triggers>
+       </Style>
+      </Border.Style>
+      <DockPanel>
+       <Button x:Name="ClearFilter" DockPanel.Dock="Right" Content="×" Padding="8,0" FontSize="16" Click="ClearFilterClick"/>
+       <Grid>
+        <TextBlock x:Name="Prompt" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"
+                   TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+        <TextBox x:Name="Filter" Background="Transparent" BorderThickness="0" Padding="8,6" MinHeight="32"
+                 Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" VerticalContentAlignment="Center"
+                 InputMethod.IsInputMethodEnabled="True" TextChanged="FilterChanged"/>
+       </Grid>
+      </DockPanel>
+     </Border>
+    </DockPanel>
    </StackPanel>
    <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,8,6,0">
     <Button x:Name="Reset" Click="ResetClick" Padding="8,7" Foreground="{DynamicResource Secondary}"/>
     <Button x:Name="Apply" DockPanel.Dock="Right" Content="{DynamicResource Text.Apply}" Click="ApplyClick"
-            MinWidth="84" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
+            MinWidth="74" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
     <Button x:Name="Cancel" DockPanel.Dock="Right" Content="{DynamicResource Text.Cancel}" Margin="0,0,6,0" Click="CancelClick"/>
    </DockPanel>
+   <DockPanel x:Name="PinActions" DockPanel.Dock="Bottom" Margin="4,7,6,0">
+    <Button x:Name="RemoveUnused" DockPanel.Dock="Right" Background="{DynamicResource Layer}" Padding="9,6" Click="ApplyClick"/>
+    <Button x:Name="ClearPins" DockPanel.Dock="Right" Padding="8,6" Margin="0,0,5,0" Click="ClearPinsClick"/>
+    <TextBlock x:Name="PinCount" Margin="4,0" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+   </DockPanel>
+   <TextBlock x:Name="FileNotice" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8,6,8,0" Foreground="{DynamicResource Secondary}"/>
    <TextBlock x:Name="Message" DockPanel.Dock="Bottom" Foreground="{DynamicResource Secondary}"
               AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap" Margin="8,4,8,0"/>
-   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+   <TextBlock x:Name="NoResults" DockPanel.Dock="Top" Margin="8,16" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap"/>
+   <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <ScrollViewer.Resources>
      <Style TargetType="ScrollBar">
       <Setter Property="Width" Value="10"/>

@@ -23,7 +23,25 @@ internal static class VoiceStore
     internal static readonly VoiceFile Engine = Catalog.Single(f => f.Id == (Avx2.IsSupported && Fma.IsSupported ? "win" : "legacy"));
     private static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Luobi");
     private static string Preferences => Path.Combine(Root, "voice.json");
-    internal static string DefaultDirectory => Path.Combine(Root, "Zephyr Voice");
+    private const string FolderName = "Lefty Voice";
+    private const string LegacyFolderName = "Zephyr Voice";
+    internal static string DefaultDirectory => ResolveDirectory(Root);
+
+    private static bool IsVoiceFolder(string path)
+    {
+        string name = Path.GetFileName(path);
+        return name.Equals(FolderName, StringComparison.OrdinalIgnoreCase) ||
+            name.Equals(LegacyFolderName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string ResolveDirectory(string path)
+    {
+        path = Path.TrimEndingDirectorySeparator(path);
+        if (IsVoiceFolder(path)) return path;
+        string current = Path.Combine(path, FolderName);
+        string legacy = Path.Combine(path, LegacyFolderName);
+        return !Directory.Exists(current) && Directory.Exists(legacy) ? legacy : current;
+    }
 
     private static VoiceFile[] ReadCatalog()
     {
@@ -37,15 +55,21 @@ internal static class VoiceStore
     private static bool Valid(VoiceOptions value) =>
         value.Language is "auto" or "zh" or "en" && Models.Any(m => m.Id == value.Model) &&
         !string.IsNullOrWhiteSpace(value.Directory) && Path.IsPathFullyQualified(value.Directory) &&
-        Path.GetFileName(value.Directory).Equals("Zephyr Voice", StringComparison.OrdinalIgnoreCase);
+        IsVoiceFolder(value.Directory);
+
+    internal static VoiceOptions Migrate(VoiceOptions item) =>
+        item.Model is "nano5" or "full" ? item with { Model = "nano8" } : item;
 
     internal static VoiceOptions Load()
     {
         try
         {
             using var file = File.OpenRead(Preferences);
-            if (file.Length < 16 * 1024 && JsonSerializer.Deserialize<VoiceOptions>(file) is { } item && Valid(item))
-                return item;
+            if (file.Length < 16 * 1024 && JsonSerializer.Deserialize<VoiceOptions>(file) is { } item)
+            {
+                item = Migrate(item);
+                if (Valid(item)) return item;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { }
         return new(DefaultDirectory, "qwen", "auto", false);
@@ -169,7 +193,7 @@ internal static class VoiceStore
         if (output.Length > file.Size) output.SetLength(0);
         output.Position = output.Length;
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Zephyr/1.3");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Lefty/1.3");
         int failures = 0;
         while (output.Position < file.Size)
         {

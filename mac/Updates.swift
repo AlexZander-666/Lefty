@@ -33,7 +33,7 @@ struct MacUpdate: Decodable {
         let tag = release.tag_name
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         guard try components(current).lexicographicallyPrecedes(components(version)) else { return nil }
-        let matches = release.assets.filter { $0.name == "ZBW-v\(version)-macos-universal.zip" }
+        let matches = release.assets.filter { $0.name == "Lefty-v\(version)-macos-universal.zip" }
         guard matches.count == 1, let asset = matches.first, asset.id > 0, asset.size > 0,
               asset.size <= 1_073_741_824, let digest = asset.digest, digest.hasPrefix("sha256:"),
               digest.utf8.count == 71, digest.dropFirst(7).allSatisfy(\.isHexDigit)
@@ -77,7 +77,7 @@ struct MacUpdate: Decodable {
 
 // Use gh's existing github.com session. The app never asks for a token or follows URLs from the release.
 private enum ReleaseRequest {
-    static let repository = "AlexZander-666/Zephyr"
+    static let repository = "AlexZander-666/Lefty"
     enum Response { case checked(MacUpdate?), saved(URL) }
 
     static func run(_ process: Process, current: String, package: MacUpdate?) throws -> Response {
@@ -170,7 +170,7 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
         panel.center()
         let view = StudioPaper(frame: rect)
         panel.contentView = view
-        let heading = NSTextField(labelWithString: style.l("纸波纹", "Zephyr") + " \(current)")
+        let heading = NSTextField(labelWithString: style.l("左助", "Lefty") + " \(current)")
         heading.font = .systemFont(ofSize: 20, weight: .semibold)
         heading.frame = NSRect(x: 20, y: 146, width: 424, height: 28)
         status.frame = NSRect(x: 20, y: 64, width: 424, height: 74)

@@ -6,7 +6,7 @@
   <StackPanel>
    <DockPanel>
     <Button DockPanel.Dock="Right" Content="{DynamicResource Text.Cancel}" Padding="7,4" MinHeight="26"
-            ToolTip="Esc" Click="CancelClick"/>
+            Click="CancelClick"/>
     <Button x:Name="Action" DockPanel.Dock="Right" Click="ActionClick" Padding="9,4" MinHeight="26"
             Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Margin="3,0"/>
     <StackPanel x:Name="Wave" Visibility="Collapsed" Orientation="Horizontal" Height="22" Margin="0,0,8,0"/>

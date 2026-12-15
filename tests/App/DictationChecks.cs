@@ -17,9 +17,10 @@ internal static partial class Checks
         var start = DictationAnchor.Capture(field);
         try
         {
-            Expect(!panel.HandleKey(Key.Q, ModifierKeys.Control) && !panel.HandleKey(Key.W, ModifierKeys.Control) &&
-                !panel.HandleKey(Key.R, ModifierKeys.Control) && !panel.HandleKey(Key.F, ModifierKeys.Control),
-                "removed panel shortcuts are unbound");
+            Expect(!panel.HandleKey(Key.Q, ModifierKeys.Control) && !panel.HandleKey(Key.D, ModifierKeys.Control) &&
+                panel.HandleKey(Key.W, ModifierKeys.Control, repeat: true) &&
+                !panel.HandleKey(Key.B, ModifierKeys.Control) && !panel.HandleKey(Key.F, ModifierKeys.Control),
+                "voice is local, inactive shortcuts and typing confirmation are not ordinary desk actions");
             Expect(panel.Mic.IsVisible && !bar.Active && AutomationProperties.GetName(panel.Mic).Contains("听写"),
                 "workspace microphone is visible without starting a recorder");
             void Recording()
@@ -30,7 +31,7 @@ internal static partial class Checks
             Recording();
             Save(panel, "dictation");
             Expect(bar.State.Text.Contains("00:12") && bar.Wave.IsVisible && bar.Action.IsVisible &&
-                !panel.Write.IsEnabled && panel.HandleKey(Key.Escape, ModifierKeys.None) &&
+                panel.HandleKey(Key.Escape, ModifierKeys.None) &&
                 !bar.Active && panel.IsVisible, "Escape exits dictation only");
             panel.ApplyAppearance(Appearance.Default with { Dark = true, English = true });
             field.Text = "Send the draft";
@@ -86,7 +87,7 @@ internal static partial class Checks
     private static void DictationChecks()
     {
         var keys = KeyMap.Default;
-        var voice = new Chord(Key.A, ModifierKeys.Control | ModifierKeys.Shift);
+        var voice = new Chord(Key.W, ModifierKeys.Control);
         Expect(keys.Voice == voice && keys.Valid, "dictation has a local left-hand shortcut");
         var legacy = JsonSerializer.Deserialize<KeyMap>(JsonSerializer.Serialize(new
             { Entry = voice, keys.Recent, keys.Desk, keys.Scan, keys.Pick, keys.Simulate, keys.Save }))!;
@@ -95,11 +96,19 @@ internal static partial class Checks
         var editor = new ShortcutEditor(Appearance.Default, legacy, _ => null);
         try
         {
-            void Start() => ((Button)editor.Rows.Children[7]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Expect(!editor.Apply.IsEnabled, "show legacy shortcut conflict before applying");
+            void Start() => ShortcutControl<Button>(editor, Feature.Voice, "bind0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Expect(editor.Apply.IsEnabled && editor.Value.Voice == null, "legacy shadowed voice binding starts unassigned");
+            foreach (var key in new[] { Key.D, Key.Q })
+            {
+                Start();
+                editor.Record(key, ModifierKeys.Control);
+                Expect(editor.Apply.IsEnabled && editor.Value.Voice == new Chord(key, ModifierKeys.Control),
+                    "retired target shortcuts can be reassigned to voice");
+            }
             Start();
-            editor.Record(Key.D, ModifierKeys.Control);
-            Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+D"), "voice never shadows delivery");
+            editor.Record(Key.F, ModifierKeys.Control);
+            Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+F"), "voice never shadows typing confirmation");
+            Start();
             editor.Record(Key.Z, ModifierKeys.Control);
             Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+Z"), "retain editor undo");
             editor.Record(Key.T, ModifierKeys.Alt);
@@ -118,7 +127,9 @@ internal static partial class Checks
             {
                 quick.Configure(style);
                 Expect(quick.Mic.IsVisible && AutomationProperties.GetName(quick.Mic).Contains(style.English ? "Dictate" : "听写") &&
-                    quick.Mic.ToolTip.ToString()!.Contains("Ctrl+Shift+A"), "microphone label follows language and theme");
+                    (string)quick.Mic.ToolTip == AutomationProperties.GetName(quick.Mic) &&
+                    AutomationProperties.GetAcceleratorKey(quick.Mic) == "Ctrl+W",
+                    "microphone labels follow language and theme, shortcut stays available to assistive tools");
             }
             Expect(!quick.HandleKey(voice.Key, voice.Modifiers, true) &&
                 quick.HandleKey(voice.Key, voice.Modifiers, false, true) && !quick.Voice.Active,

@@ -25,7 +25,7 @@ internal static class VoiceEngine
         await using var archive = File.OpenRead(Path.Combine(options.Directory, engine.Name));
         await VoiceStore.VerifyAsync(archive, engine, stop);
         await VoiceStore.VerifyAsync(weights, model, stop);
-        var stage = Directory.CreateTempSubdirectory("Zephyr-ASR-");
+        var stage = Directory.CreateTempSubdirectory("Lefty-ASR-");
         try
         {
             using var zip = new ZipArchive(archive, ZipArchiveMode.Read, true);

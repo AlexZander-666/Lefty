@@ -6,7 +6,7 @@
  Width="590" SizeToContent="Height" ShowInTaskbar="False" Topmost="True"
  Background="Transparent" Foreground="{DynamicResource Ink}" FontFamily="Microsoft YaHei UI" FontSize="13"
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
- PreviewKeyDown="KeyPressed" PreviewMouseWheel="Wheel" PreviewMouseRightButtonUp="RightClick">
+ PreviewKeyDown="KeyPressed" PreviewMouseWheel="Wheel">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="BorderThickness" Value="0"/>
@@ -55,7 +55,7 @@
   </Border>
   <StackPanel>
    <Grid x:Name="Writing" Margin="21,15">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition Width="37"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Rectangle x:Name="Mark" Width="21" Height="21" Fill="{DynamicResource Ink}"
                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,4,0,0"
                RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False">
@@ -67,6 +67,7 @@
            Width="20" Height="20" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="1.6"/>
     </Button>
+    <Button x:Name="SaveButton" Grid.Column="3" Click="SaveClick" Padding="8,4" Visibility="Collapsed"/>
     <TextBox x:Name="Entry" Grid.Column="2" BorderThickness="0" Padding="0,1" Background="Transparent"
              TextWrapping="Wrap" AcceptsReturn="True" AcceptsTab="False" FontSize="17"
              Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
@@ -76,6 +77,7 @@
     <TextBlock x:Name="Prompt" Grid.Column="2" IsHitTestVisible="False" Margin="6,0,0,0"
                VerticalAlignment="Center" FontSize="17" Foreground="{DynamicResource Secondary}"/>
    </Grid>
+   <local:TranslationPreview x:Name="Translation" Margin="21,0,21,12"/>
    <local:DictationBar x:Name="Voice" Margin="21,0,21,12"/>
    <StackPanel x:Name="Recent" Visibility="Collapsed" Margin="10,9,10,12" Focusable="True" InputMethod.IsInputMethodEnabled="False">
     <DockPanel Margin="10,2,3,8">

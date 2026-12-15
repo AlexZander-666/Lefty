@@ -1,4 +1,4 @@
-# 纸波纹 · Zephyr 快写框的透明效果
+# 左助 · Lefty 快写框的透明效果
 
 Windows 11 版本 22621 及以上支持 [DWM 桌面 Acrylic](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type)。快写框在系统允许时请求这一效果。若系统关闭高级效果、报告不透明混合或版本不支持，快写框改用 WPF 半透明背景，输入区不透明度为 90%，历史列表为 94%。高对比度模式使用实色。
 

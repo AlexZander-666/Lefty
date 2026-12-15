@@ -1,4 +1,4 @@
-# 纸波纹 · 思路编辑
+# 左助 · 思路编辑
 
 英文模式通过 `Propose(operation, english: true)` 提供英文逗号与半角括号，逗号后已有空白时不会重复添加空格。下述全角标点规则适用于中文模式。
 
@@ -20,7 +20,7 @@
 
 ## 自测
 
-在 FunTools 根目录运行，无需第三方测试框架。
+在仓库根目录运行，无需第三方测试框架。
 
 ```powershell
 & "$env:USERPROFILE\.dotnet\dotnet.exe" run --project tests/Thought/Thought.Tests.csproj

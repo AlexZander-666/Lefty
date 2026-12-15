@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using GregsStack.InputSimulatorStandard;
+using Luobi.Delivery;
 
 namespace Luobi;
 
@@ -25,6 +26,8 @@ internal static class SimulatedTyping
     private static bool Modified() => new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(
         key => (Native.GetAsyncKeyState(key) & 0x8000) != 0);
 
+    internal static bool Writable(object password, object readOnly) => password is false && readOnly is false;
+
     private static int[]? FocusedField(nint window)
     {
         if (window == 0 || Native.GetForegroundWindow() != window || Native.IsOurWindow(window)) return null;
@@ -32,20 +35,32 @@ internal static class SimulatedTyping
         var field = AutomationElement.FocusedElement;
         if (field == null) return null;
         var info = field.Current;
-        if (info.ProcessId != pid || info.ControlType != ControlType.Edit || info.IsPassword ||
+        if (info.ProcessId != pid || info.ControlType != ControlType.Edit ||
             !info.HasKeyboardFocus || !info.IsEnabled || info.IsOffscreen ||
             !field.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) ||
-            pattern is not ValuePattern value || value.Current.IsReadOnly) return null;
+            pattern is not ValuePattern ||
+            !Writable(field.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true),
+                field.GetCurrentPropertyValue(ValuePattern.IsReadOnlyProperty, true))) return null;
         return field.GetRuntimeId();
     }
 
-    // Run UI Automation on an MTA worker. Only the confirmed field may receive text.
+    // Capture focus synchronously on confirmation. Keep all UI Automation on an MTA worker.
     internal static async Task<string> Run(string text, nint window, CancellationToken token)
     {
         if (Rejection(text) is { } why) return why;
         const string interrupted = "模拟输入已停止，请核对目标内容。";
         try
         {
+            token.ThrowIfCancellationRequested();
+            using var guard = FocusWatch.Capture(window);
+            if (guard == null) return "无法核实目标，请选择其他应用中的普通可编辑文本框。";
+            return await Task.Run(() => Type(guard), token);
+        }
+        catch (Exception) { return interrupted; }
+
+        async Task<string> Type(FocusWatch guard)
+        {
+            if (!guard.StillFocused) return interrupted;
             int[]? initial = FocusedField(window);
             if (initial is not { Length: > 0 }) return "无法核实目标，请选择其他应用中的普通可编辑文本框。";
             for (int i = 0; Modified() && i < 50; ++i) await Task.Delay(30, token);
@@ -55,13 +70,12 @@ internal static class SimulatedTyping
             {
                 await Task.Delay(45, token);
                 if (FocusedField(window) is not { } current || !current.SequenceEqual(initial) ||
-                    Modified() || Native.LeftDown || Native.GetForegroundWindow() != window) return interrupted;
+                    Modified() || Native.LeftDown || !guard.StillFocused) return interrupted;
                 token.ThrowIfCancellationRequested();
                 keyboard.TextEntry(elements.GetTextElement());
             }
-            return "模拟输入结束，请核对目标内容。";
+            return "";
         }
-        catch (Exception) { return interrupted; }
     }
 }
 
@@ -69,6 +83,13 @@ public partial class Desk
 {
     private CancellationTokenSource? typing;
     private bool armed;
+    private readonly System.Collections.Generic.HashSet<int> confirmationKeys = new();
+
+    private void ReleaseConfirmationKeys()
+    {
+        foreach (int id in confirmationKeys) Native.UnregisterHotKey(hwnd, id);
+        confirmationKeys.Clear();
+    }
 
     private async void SimulateClick(object sender, RoutedEventArgs e)
     {
@@ -80,12 +101,33 @@ public partial class Desk
             Inform(error, true);
             return;
         }
-        if (typing != null || busy || Program.Testing) return;
-        if (!Shortcuts.Simulate.Register(hwnd, 'K'))
+        if (typing != null || busy) return;
+        if (!Shortcuts.Enabled(Feature.Simulate) || !Shortcuts.Simulate.Valid)
         {
-            Inform("{simulate} 已被占用，未开始模拟输入。", true);
+            Inform(appearance.English ? "Assign a confirmation key in Shortcuts." : "请先在「快捷键」中设置确认模拟输入的按键。", true);
             return;
         }
+        foreach (var chord in Shortcuts.KeysFor(Feature.Simulate))
+        {
+            int id = 300 + confirmationKeys.Count;
+            if (!chord.Register(hwnd, id))
+            {
+                ReleaseConfirmationKeys();
+                string message = appearance.English
+                    ? $"Shortcut conflict. {chord} is unavailable. Typing did not start. Change “Confirm typing” in Keyboard shortcuts."
+                    : $"快捷键冲突，{chord} 已被占用，未开始模拟输入。请在「快捷键」中修改「确认模拟输入」。";
+                Inform(message, true);
+                bool edit;
+                busy = true;
+                try { edit = Confirmation.Ask(this, appearance, message, appearance.English ? "Edit shortcuts" : "修改快捷键"); }
+                finally { busy = false; }
+                if (edit) CommandRequested?.Invoke(Feature.Shortcuts);
+                return;
+            }
+            confirmationKeys.Add(id);
+        }
+        // Tests exercise registration conflicts but never arm a real typing session.
+        if (Program.Testing) { ReleaseConfirmationKeys(); return; }
         armed = true;
         target = null;
         RefreshTarget();
@@ -104,22 +146,24 @@ public partial class Desk
     {
         if (!armed || typing is not { } request) return;
         armed = false;
-        Native.UnregisterHotKey(hwnd, 'K');
+        ReleaseConfirmationKeys();
         var window = Native.GetForegroundWindow();
         string text = Editor.Text;
-        TypingGuide.Text = HintKeys(this.T("正在逐字输入，按 {desk} 停止。"));
         var token = request.Token;
-        var result = await Task.Run(() => SimulatedTyping.Run(text, window, token));
+        var operation = SimulatedTyping.Run(text, window, token);
+        TypingGuide.Text = HintKeys(this.T("正在逐字输入，按 {desk} 停止。"));
+        var result = await operation;
         if (typing != request) return;
         CancelTyping();
-        Inform(result);
+        if (result.Length > 0) Inform(result, true);
+        else ClearStatus();
     }
 
     private void CancelTypingClick(object sender, RoutedEventArgs e) => CancelTyping();
     private bool CancelTyping()
     {
         if (typing == null) return false;
-        if (armed) Native.UnregisterHotKey(hwnd, 'K');
+        if (armed) ReleaseConfirmationKeys();
         armed = false;
         var request = typing;
         typing = null;

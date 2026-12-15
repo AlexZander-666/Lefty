@@ -24,28 +24,15 @@ struct Luobi {
 
 @MainActor
 private final class LuobiDelegate: NSObject, NSApplicationDelegate {
-    private let quick = Quick(style: .load())
-    private var style: Appearance { quick.style }
-    private var loadedDesk: Desk?
-    // Keep the workspace and OCR off the launch path.
-    private var desk: Desk {
-        if let existing = loadedDesk { return existing }
-        let workspace = Desk(style: style)
-        workspace.shortcuts = shortcuts
-        workspace.openTutorial = { [weak self] in self?.showTutorial() }
-        workspace.appearanceChanged = { [weak self] value in
-            self?.quick.apply(value)
-            self?.updateLanguage()
-        }
-        loadedDesk = workspace
-        return workspace
-    }
+    private let notes = RecentNotes()
+    private lazy var desk = Desk(style: .load(), shortcuts: shortcuts, notes: notes)
+    private var style: Appearance { desk.style }
+    private var quick: Quick?
     private var item: NSStatusItem?
     private var registry = RegisteredKeys<EventHotKeyRef>()
     private var shortcuts = Shortcuts.load()
     private var configuration: ShortcutEditor?
     private var tutorial: Tutorial?
-    private let tutorialSeen = "Luobi.tutorialSeen.v1"
     private var handler: EventHandlerRef?
     private var conflict: String {
         style.l("快捷键冲突，请用菜单栏打开。", "Shortcut unavailable. Use the menu bar.")
@@ -59,45 +46,49 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             button.action = #selector(statusClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-        quick.openStudio = { [weak self] in self?.customize() }
-        quick.openWorkspace = { [weak self] in self?.workspace() }
-        quick.shortcuts = shortcuts
+        desk.runGlobal = { [weak self] action in self?.run(action) }
+        desk.movedFavorite = { [weak self] action, point in
+            guard let self else { return }
+            self.shortcuts.anchors[action.rawValue] = point
+            self.shortcuts.persist()
+            self.configuration?.moved(action, to: point)
+        }
+        desk.appearanceChanged = { [weak self] value in
+            self?.quick?.apply(value)
+            self?.updateLanguage()
+        }
         installShortcuts()
         updateLanguage()
-        let firstRun = !UserDefaults.standard.bool(forKey: tutorialSeen)
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let screen = desk.panel.screen ?? NSScreen.underPointer
         guard let screen, let logo = LaunchMark.make(on: screen.frame,
                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) else {
-            showQuick()
-            if firstRun { showTutorial() }
+            workspace()
             return
         }
-        quick.show(.write, logo: logo)
-        guard quick.launching else { return }
-        logo.play(revealing: quick.panel) { [weak self] in
-            guard let self, self.quick.launching else { return }
-            guard NSApp.isActive, self.quick.panel.isKeyWindow, self.quick.panel.isVisible else {
-                self.quick.hide()
+        desk.prepareLaunch(logo)
+        desk.show()
+        guard desk.launching else { return }
+        logo.play(revealing: desk.panel) { [weak self] in
+            guard let self, self.desk.launching else { return }
+            guard NSApp.isActive, self.desk.panel.isKeyWindow, self.desk.panel.isVisible else {
+                self.desk.hide()
                 return
             }
-            self.quick.cancelLaunch()
-            if firstRun { self.showTutorial() }
+            self.desk.cancelLaunch()
         }
     }
 
     func applicationWillResignActive(_ notification: Notification) {
-        if quick.launching { quick.hide() }
+        if desk.launching { desk.hide() }
     }
 
     @objc private func showTutorial() {
-        loadedDesk?.simulatedTyping.cancel()
-        loadedDesk?.selection?.cancel()
-        if let workspace = loadedDesk { workspace.scanGeneration += 1 }
+        desk.simulatedTyping.cancel()
+        desk.selection?.cancel()
+        desk.scanGeneration += 1
         if tutorial == nil {
             tutorial = Tutorial(style: style, shortcuts: shortcuts, active: Set(registry.active.keys)) { [weak self] in
-                guard let self else { return }
-                UserDefaults.standard.set(true, forKey: self.tutorialSeen)
-                self.tutorial = nil
+                self?.tutorial = nil
             }
         }
         tutorial?.present()
@@ -105,11 +96,10 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
 
     private func updateLanguage() {
         tutorial?.close()
-        let name = style.l("纸波纹", "Zephyr")
+        let name = style.l("左助", "Lefty")
         item?.button?.image = LuobiMark.template(18, label: name)
         item?.button?.setAccessibilityLabel(name)
-        item?.button?.toolTip = registry.active.count < 4 ? conflict :
-            name + "   " + shortcuts.write.label + "   " + style.l("右键打开菜单", "Right-click for options")
+        item?.button?.toolTip = registry.active.count < shortcuts.global.count ? conflict : name
         // Keep standard text editing commands available in an accessory app.
         let main = NSMenu()
         let editing = NSMenu(title: style.l("编辑", "Edit"))
@@ -123,68 +113,60 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
-        quick.cancelLaunch()
+        desk.cancelLaunch()
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
-            if registry.active.count != 4 {
+            if registry.active.count != shortcuts.global.count {
                 menu.addItem(withTitle: conflict, action: nil, keyEquivalent: "")
                 menu.addItem(.separator())
             }
-            func add(_ title: String, _ action: Selector, _ key: KeyChord) {
-                let suffix = registry.active[key.id] == nil ? "    ⚠︎ " + key.label : "    " + key.label
-                menu.addItem(withTitle: title + suffix, action: action, keyEquivalent: "").target = self
+            func add(_ command: LeftyCommand, to parent: NSMenu, title: String? = nil) {
+                guard shortcuts.enabled(command) else { return }
+                let missing = command.scope == .global && shortcuts[command].contains { registry.active[$0.id] == nil }
+                let suffix = missing ? "    ⚠︎" : ""
+                let item = parent.addItem(withTitle: (title ?? command.name(style)) + suffix,
+                                          action: #selector(menuCommand(_:)), keyEquivalent: "")
+                item.representedObject = command.rawValue
+                item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: command.name(style))
+                item.target = self
             }
-            add(style.l("快写", "Quick Note"), #selector(showQuick), shortcuts.write)
-            add(style.l("最近记录", "Recent Notes"), #selector(showRecent), shortcuts.recent)
-            add(style.l("打开工作台", "Open Workspace"), #selector(workspace), shortcuts.workspace)
-            add(style.l("屏幕取词", "Capture Text"), #selector(scan), shortcuts.scan)
+            add(.write, to: menu)
+            add(.recent, to: menu)
+            add(.workspace, to: menu, title: style.l("打开工作台", "Open Workspace"))
+            add(.scan, to: menu)
             let images = NSMenu(title: style.l("截图与录屏", "Capture & Record"))
-            menu.addItem(withTitle: images.title, action: nil, keyEquivalent: "").submenu = images
-            let imageActions = [
-                (style.l("截图与二维码识别", "Capture Text & QR"), #selector(scan)),
-                (style.l("编辑剪贴板图片", "Edit Clipboard Image"), #selector(editClipboard)),
-                (style.l("置顶剪贴板图片", "Pin Clipboard Image"), #selector(pinClipboard)),
-                (style.l("置顶剪贴板文字", "Pin Clipboard Text"), #selector(pinText)),
-                (style.l("整理全部贴图", "Arrange Pins"), #selector(arrangePins)),
-                (style.l("全屏画板", "Whiteboard"), #selector(whiteboard)),
-                (style.l("框选录制 5 秒 GIF", "Record Selection · 5s GIF"), #selector(recordGIF)),
-                (style.l("框选录制 5 秒 APNG", "Record Selection · 5s APNG"), #selector(recordAPNG)),
-                (style.l("打开系统录屏工具…", "Open macOS Recording Controls…"), #selector(recordScreen))
-            ]
-            for (title, action) in imageActions {
-                images.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+            for action in LeftyCommand.captureTools {
+                add(action, to: images)
             }
-            menu.addItem(.separator())
-            menu.addItem(withTitle: style.l("快捷键…", "Keyboard Shortcuts…"), action: #selector(changeKeys), keyEquivalent: "").target = self
-            menu.addItem(withTitle: style.l("外观与形状", "Appearance & Shape"), action: #selector(customize), keyEquivalent: "").target = self
-            menu.addItem(withTitle: style.l("离线听写…", "Offline Dictation…"), action: #selector(voicePacks), keyEquivalent: "").target = self
-            menu.addItem(withTitle: style.l("恢复默认外观", "Reset Appearance"), action: #selector(restore), keyEquivalent: "").target = self
-            menu.addItem(withTitle: style.l("新手教程", "Getting Started"), action: #selector(showTutorial), keyEquivalent: "").target = self
-            menu.addItem(withTitle: style.l("检查更新…", "Check for Updates…"), action: #selector(checkUpdates), keyEquivalent: "").target = self
+            if !images.items.isEmpty { menu.addItem(withTitle: images.title, action: nil, keyEquivalent: "").submenu = images }
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for action in [LeftyCommand.settings, .appearance, .voicePacks, .restore, .tutorial, .updates] {
+                add(action, to: menu)
+            }
             menu.addItem(.separator())
             menu.addItem(withTitle: style.l("退出并清除内容", "Quit and Clear Notes"), action: #selector(NSApplication.terminate(_:)),
                          keyEquivalent: "q").target = NSApp
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
         } else {
-            showQuick()
+            workspace()
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showQuick()
-        return true
+        workspace()
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if quick.launching { quick.hide() }
-        guard quick.hasDraft || loadedDesk?.editor.string.isEmpty == false else {
+        if desk.launching { desk.hide() }
+        guard quick?.hasDraft == true || !desk.editor.string.isEmpty || !notes.history.isEmpty else {
             return VoicePacks.finishBeforeQuit() ? .terminateNow : .terminateCancel
         }
         let alert = NSAlert()
-        alert.window.appearance = quick.panel.appearance
+        alert.window.appearance = desk.panel.appearance
         alert.messageText = style.l("退出并清除全部内容？", "Quit and clear all notes?")
-        alert.informativeText = style.l("未保存的快写、最近记录和工作台草稿只保留在内存中，退出后无法恢复。",
-                                        "Unfinished text, recent notes and the workspace draft exist only in memory and will be lost.")
+        alert.informativeText = style.l("草稿和最近记录退出后无法恢复。系统剪贴板不会清空。",
+                                        "Drafts and recent notes will be lost. The system clipboard will not be cleared.")
         alert.addButton(withTitle: style.l("继续写", "Keep Writing"))
         alert.addButton(withTitle: style.l("退出并清除", "Quit and Clear"))
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
@@ -193,14 +175,25 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
 
     private func open(_ mode: Quick.Mode) {
         tutorial?.close()
-        loadedDesk?.selection?.cancel()
-        loadedDesk?.hide()
-        quick.show(mode)
+        desk.selection?.cancel()
+        desk.hide()
+        if quick == nil {
+            let note = Quick(style: style, shortcuts: shortcuts, notes: notes)
+            note.openStudio = { [weak self] in self?.customize() }
+            note.openWorkspace = { [weak self] in self?.workspace() }
+            quick = note
+        }
+        quick?.show(mode)
     }
     @objc private func showQuick() { open(.write) }
     @objc private func showRecent() { open(.recent) }
-    @objc private func workspace() { tutorial?.close(); quick.hide(); desk.show() }
-    @objc private func scan() { tutorial?.close(); quick.hide(); desk.scan() }
+    @objc private func workspace() {
+        tutorial?.close()
+        quick?.hide()
+        desk.cancelLaunch()
+        desk.show()
+    }
+    @objc private func scan() { tutorial?.close(); quick?.hide(); desk.scan() }
     @objc private func editClipboard() { clipboardImage(pin: false) }
     @objc private func pinClipboard() { clipboardImage(pin: true) }
     @objc private func pinText() {
@@ -223,7 +216,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         if pin { desk.tools.pinImage(NSImage(cgImage: image, size: .zero)) }
         else { desk.editImage(image, scale: 1) }
     }
-    @objc private func arrangePins() { loadedDesk?.tools.arrangePins() }
+    @objc private func arrangePins() { desk.tools.arrangePins() }
     @objc private func whiteboard() {
         workspace()
         guard let frame = NSScreen.main?.visibleFrame,
@@ -233,46 +226,76 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         }
         desk.editImage(image, scale: 1, board: true)
     }
-    @objc private func recordGIF() { tutorial?.close(); quick.hide(); desk.chooseCapture(animation: .gif) }
-    @objc private func recordAPNG() { tutorial?.close(); quick.hide(); desk.chooseCapture(animation: .apng) }
+    @objc private func recordGIF() { tutorial?.close(); quick?.hide(); desk.chooseCapture(animation: .gif) }
+    @objc private func recordAPNG() { tutorial?.close(); quick?.hide(); desk.chooseCapture(animation: .apng) }
     @objc private func recordScreen() {
         tutorial?.close()
-        quick.hide()
-        loadedDesk?.selection?.cancel()
-        loadedDesk?.hide()
+        quick?.hide()
+        desk.selection?.cancel()
+        desk.hide()
         let utility = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app")
         NSWorkspace.shared.openApplication(at: utility, configuration: .init()) { [weak self] _, error in
             guard error != nil else { return }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.desk.show()
-                self.desk.inform(self.style.l("请按 ⇧⌘5 打开系统录屏工具。", "Press ⇧⌘5 to open macOS recording controls."))
+                self.desk.inform(self.style.l("无法启动录屏工具。请手动打开 macOS「截屏」。",
+                                              "Could not start recording controls. Open the macOS Screenshot app manually."))
             }
         }
     }
-    @objc private func customize() { tutorial?.close(); quick.hide(); desk.customize() }
-    @objc private func restore() { tutorial?.close(); quick.hide(); desk.restore() }
+    @objc private func customize() { tutorial?.close(); quick?.hide(); desk.customize() }
+    @objc private func restore() { tutorial?.close(); quick?.hide(); desk.restore() }
     @objc private func checkUpdates() {
-        loadedDesk?.simulatedTyping.cancel()
+        desk.simulatedTyping.cancel()
         UpdatePanel.present(style)
     }
     @objc private func voicePacks() {
         tutorial?.close()
-        loadedDesk?.simulatedTyping.cancel()
-        quick.voice.cancel()
-        loadedDesk?.voice.cancel()
+        desk.simulatedTyping.cancel()
+        quick?.voice.cancel()
+        desk.voice.cancel()
         VoicePacks.present(style)
     }
 
-    private func shortcut(_ id: UInt32) {
-        guard NSApp.modalWindow == nil, configuration?.window?.isVisible != true,
-              registry.active[id] != nil else { return }
-        if id == shortcuts.write.id { showQuick() }
-        else if id == shortcuts.recent.id { showRecent() }
-        else if id == shortcuts.workspace.id {
-            if tutorial != nil { workspace() } else { quick.hide(); desk.toggle() }
+    @objc private func menuCommand(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let action = LeftyCommand(rawValue: id),
+              shortcuts.enabled(action) else { return }
+        if action == .workspace { workspace() }
+        else { run(action) }
+    }
+
+    private func run(_ action: LeftyCommand) {
+        guard shortcuts.enabled(action), NSApp.modalWindow == nil, desk.panel.attachedSheet == nil else { return }
+        switch action {
+        case .write: showQuick()
+        case .recent: showRecent()
+        case .workspace:
+            if tutorial != nil || desk.launching { workspace() } else { quick?.hide(); desk.toggle() }
+        case .scan: scan()
+        case .editClipboard: editClipboard()
+        case .pinClipboard: pinClipboard()
+        case .pinText: pinText()
+        case .arrangePins: arrangePins()
+        case .whiteboard: whiteboard()
+        case .recordGIF: recordGIF()
+        case .recordAPNG: recordAPNG()
+        case .recordScreen: recordScreen()
+        case .settings: changeKeys()
+        case .tutorial: showTutorial()
+        case .voicePacks: voicePacks()
+        case .updates: checkUpdates()
+        case .appearance: customize()
+        case .restore: restore()
+        default: break
         }
-        else if id == shortcuts.scan.id { scan() }
+    }
+
+    private func shortcut(_ id: UInt32) {
+        guard configuration?.window?.isVisible != true, registry.active[id] != nil,
+              let action = shortcuts.globalCommand(id) else { return }
+        desk.cancelLaunch()
+        run(action)
     }
 
     // Carbon receives only registered chords. No global key monitor.
@@ -306,34 +329,43 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func changeKeys() {
         tutorial?.close()
-        loadedDesk?.simulatedTyping.cancel()
+        desk.simulatedTyping.cancel()
         if #available(macOS 14, *) { NSApp.activate() }
         else { NSApp.activate(ignoringOtherApps: true) }
         if configuration?.window?.isVisible != true {
             configuration = ShortcutEditor(style: style, current: shortcuts) { [weak self] value in
                 guard let self = self else { return nil }
-                guard self.handler != nil else { return self.conflict }
-                if let failed = self.registry.change(value, register: Self.register, release: Self.releaseKey) {
+                let sameKeys = LeftyCommand.allCases.allSatisfy { value[$0] == self.shortcuts[$0] }
+                guard self.handler != nil || value.global.isEmpty || sameKeys else { return self.conflict }
+                if self.handler != nil,
+                   let failed = self.registry.change(value, startup: sameKeys, register: Self.register, release: Self.releaseKey) {
                     return self.style.l("\(failed.label) 已被占用，已保留原快捷键。",
                                         "\(failed.label) is unavailable. Your previous shortcuts were kept.")
                 }
+                if value.favoritesOnly {
+                    self.desk.selection?.cancel()
+                    self.desk.scanGeneration += 1
+                    if let note = self.quick, !value.enabled(note.mode == .recent ? .recent : .write) { note.hide() }
+                }
                 self.shortcuts = value
-                self.quick.shortcuts = value
-                self.loadedDesk?.shortcuts = value
+                self.quick?.shortcuts = value
+                self.desk.shortcuts = value
                 value.persist()
                 self.updateLanguage()
                 return nil
             }
+            configuration?.closed = { [weak self] in self?.configuration = nil }
+            configuration?.manageVoice = { [weak self] in self?.voicePacks() }
         }
         configuration?.showWindow(nil)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         UpdatePanel.stop()
-        if quick.launching { quick.hide() }
-        quick.voice.cancel()
-        loadedDesk?.voice.cancel()
-        loadedDesk?.simulatedTyping.cancel()
+        if desk.launching { desk.hide() }
+        quick?.voice.cancel()
+        desk.voice.cancel()
+        desk.simulatedTyping.cancel()
         for key in registry.active.values { UnregisterEventHotKey(key) }
         if let handler = handler { RemoveEventHandler(handler) }
         if let item = item { NSStatusBar.system.removeStatusItem(item) }

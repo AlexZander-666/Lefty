@@ -12,13 +12,17 @@ public sealed class WriteTarget : IDisposable
 {
     private const string Changed = "目标、焦点或选区已变，请重新选择输入框。";
     private const string Uncertain = "无法确认写入结果，请先检查目标，避免重复输入。";
-    private const string Unsupported = "无法安全写入这个控件，请换一个输入框或手动复制。";
+    private const string Unsupported = "此应用未提供可核验的文本写入接口。";
+    private const string NotEdit = "未检测到可编辑文本框，请点入文字输入区域。";
+    private const string Password = "不能向密码框写入。";
+    private const string ReadOnlyField = "该输入框为只读。";
     private readonly uint pid, thread;
     private readonly nint focus;
     private readonly string title, className;
     private readonly bool rich;
     private readonly AutomationElement? element;
     private readonly int[]? id;
+    private readonly string? fieldClass, framework;
     private readonly Snapshot snapshot;
     private readonly FocusWatch? watch;
     private bool attempted;
@@ -48,20 +52,21 @@ public sealed class WriteTarget : IDisposable
         if (kind == "EDIT" || rich) snapshot = ReadSnapshot();
         else
         {
-            // Only permit a known plain WPF TextBox. ValuePattern replaces the entire value.
-            if (!className.StartsWith("HwndWrapper[", StringComparison.Ordinal)
-                || pid == Environment.ProcessId) throw new Refusal(Unsupported);
-            (element, id) = OnMta(() =>
+            // A browser or custom widget may share its HWND with many fields.
+            // Require the focused UIA Edit itself to prove identity, ownership,
+            // password state and an empty, writable value. Never set a parent.
+            if (pid == Environment.ProcessId) throw new Refusal(Changed);
+            (element, id, fieldClass, framework) = OnMta(() =>
             {
                 var field = AutomationElement.FocusedElement ?? throw new Refusal(Changed);
-                CheckField(field, true);
-                return (field, field.GetRuntimeId());
+                var state = CheckField(field, true);
+                return (field, state.Id, state.Class, state.Framework);
             });
         }
         using var process = Process.GetProcessById((int)pid);
         string caption = title.Length == 0 ? "" : " · " + title;
-        Label = process.ProcessName + " · " + (element != null ? "WPF 文本框" : rich ? "富文本框" : "文本框") + caption;
-        EnglishLabel = process.ProcessName + " · " + (element != null ? "WPF text field" : rich ? "Rich text" : "Text field") + caption;
+        Label = process.ProcessName + " · " + (element != null ? "空白文本框 · 单行" : rich ? "富文本框" : "文本框") + caption;
+        EnglishLabel = process.ProcessName + " · " + (element != null ? "Empty field · One line" : rich ? "Rich text" : "Text field") + caption;
         if (element == null) watch = new FocusWatch(pid, thread, focus);
         try { VerifyWindow(true); }
         catch { Dispose(); throw; }
@@ -119,11 +124,15 @@ public sealed class WriteTarget : IDisposable
             if (string.IsNullOrEmpty(text) || text.Length > MaxLength || text.Contains('\0'))
                 throw new Refusal("草稿为空、过长或含有不支持的字符。");
             _ = new UnicodeEncoding(false, false, true).GetByteCount(text);
-            // A newly foreground WPF window can still be processing activation.
+            // A newly foreground UIA host can still be processing activation.
             // WM_NULL waits for its queue without sending input. A timeout fails
             // closed. Recheck every window and field invariant afterwards.
-            if (RequiresForeground && GetForegroundWindow() == WindowHandle)
+            if (RequiresForeground)
+            {
+                if (GetWindowThreadProcessId(WindowHandle, out uint owner) != thread || owner != pid)
+                    throw new Refusal(Changed);
                 Query(WindowHandle, 0);
+            }
             VerifyWindow(false);
             if (element != null) WriteField(text);
             else WriteNative(text);
@@ -153,8 +162,8 @@ public sealed class WriteTarget : IDisposable
     {
         int style = GetWindowLongW(focus, -16);
         if (!IsWindowUnicode(focus) || style == 0) throw new Refusal(Unsupported);
-        if ((style & 0x20) != 0 || Query(focus, 0x00D2) != 0) throw new Refusal("不能向密码框写入。");
-        if ((style & 0x800) != 0) throw new Refusal("该输入框为只读。");
+        if ((style & 0x20) != 0 || Query(focus, 0x00D2) != 0) throw new Refusal(Password);
+        if ((style & 0x800) != 0) throw new Refusal(ReadOnlyField);
         if ((style & 0x2018) != 0) throw new Refusal("不支持限制数字或强制转换大小写的输入框。");
         int limit = Query(focus, 0x00D5); // EM_GETLIMITTEXT
         string text = Text(focus);
@@ -186,25 +195,40 @@ public sealed class WriteTarget : IDisposable
 
     private static T OnMta<T>(Func<T> work) => Task.Run(work).GetAwaiter().GetResult();
 
-    private ValuePattern CheckField(AutomationElement field, bool requireEmpty)
+    private readonly record struct FieldState(ValuePattern Pattern, string Value, int[] Id, string Class, string Framework);
+
+    private FieldState CheckField(AutomationElement field, bool requireEmpty)
     {
         var info = field.Current;
-        if (info.IsPassword) throw new Refusal("不能向密码框写入。");
-        if (info.ProcessId != pid || info.ControlType != ControlType.Edit || info.FrameworkId != "WPF"
-            || info.ClassName != "TextBox" || !info.IsEnabled || info.IsOffscreen || !info.IsKeyboardFocusable
-            || !info.HasKeyboardFocus
-            || (id != null && !id.SequenceEqual(field.GetRuntimeId())))
+        if (info.ProcessId != pid) throw new Refusal(Changed);
+        if (info.IsPassword) throw new Refusal(Password);
+        if (info.ControlType != ControlType.Edit) throw new Refusal(element == null ? NotEdit : Changed);
+        // A missing provider property otherwise looks like the UIA default false.
+        if (field.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not false)
+            throw new Refusal("无法核实该输入框是否为密码框，已停止写入。");
+        var runtimeId = field.GetRuntimeId();
+        string kind = info.ClassName, provider = info.FrameworkId;
+        if (!info.IsEnabled || info.IsOffscreen || !info.IsKeyboardFocusable || !info.HasKeyboardFocus
+            || runtimeId is not { Length: > 0 } || info.BoundingRectangle.IsEmpty
+            || (element != null && (id == null || !id.SequenceEqual(runtimeId) || !Automation.Compare(element, field)
+                || fieldClass != kind || framework != provider)))
             throw new Refusal(Changed);
         var parent = field;
         for (int i = 0; i < 32 && parent.Current.NativeWindowHandle == 0; ++i)
+        {
             parent = TreeWalker.RawViewWalker.GetParent(parent) ?? throw new Refusal(Changed);
+            if (parent.Current.ProcessId != pid) throw new Refusal(Changed);
+        }
         if (parent.Current.NativeWindowHandle != focus) throw new Refusal(Changed);
         if (!field.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)
-            || pattern is not ValuePattern value || value.Current.IsReadOnly)
-            throw new Refusal("该输入框只读或不支持写入。");
-        if (requireEmpty && value.Current.Value != "")
+            || pattern is not ValuePattern value) throw new Refusal(Unsupported);
+        if (value.Current.IsReadOnly) throw new Refusal(ReadOnlyField);
+        if (field.GetCurrentPropertyValue(ValuePattern.IsReadOnlyProperty, true) is not false
+            || field.GetCurrentPropertyValue(ValuePattern.ValueProperty, true) is not string current)
+            throw new Refusal(Unsupported);
+        if (requireEmpty && current.Length != 0)
             throw new Refusal("此类输入框仅支持空白时写入，已有内容将保留。");
-        return value;
+        return new FieldState(value, current, runtimeId, kind, provider);
     }
 
     private void WriteField(string text)
@@ -213,11 +237,13 @@ public sealed class WriteTarget : IDisposable
             throw new Refusal("此类输入框仅支持单行文本，请手动复制。");
         OnMta(() =>
         {
-            var value = CheckField(element!, true);
+            var before = CheckField(AutomationElement.FocusedElement ?? throw new Refusal(Changed), true);
             VerifyWindow(false);
             attempted = true;
-            value.SetValue(text);
-            if (CheckField(element!, false).Current.Value != text) throw new Refusal(Uncertain);
+            before.Pattern.SetValue(text);
+            var after = CheckField(AutomationElement.FocusedElement ?? throw new Refusal(Uncertain), false);
+            if (after.Value != text) throw new Refusal(Uncertain);
+            VerifyWindow(false);
             return true;
         });
     }

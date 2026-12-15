@@ -11,7 +11,7 @@ namespace Luobi;
 
 internal static class PaddleReader
 {
-    private static string ProgramPath => Path.Combine(AppContext.BaseDirectory,"ZephyrOCR","zephyr-ocr.exe");
+    private static string ProgramPath => Path.Combine(AppContext.BaseDirectory,"LeftyOCR","lefty-ocr.exe");
     internal static bool Installed => File.Exists(ProgramPath);
 
     internal static Task<string> ReadAsync(BitmapSource image,CancellationToken cancel) => Task.Run(async () =>

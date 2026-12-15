@@ -8,17 +8,17 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>1.3.0</Version>
-    <AssemblyName>ZBW</AssemblyName>
-    <Product>纸波纹 · Zephyr</Product>
-    <Description>纸波纹 · 先写，再决定写到哪里</Description>
+    <AssemblyName>Lefty</AssemblyName>
+    <Product>左助 · Lefty</Product>
+    <Description>左助 · Lefty 双语桌面快写助手</Description>
     <ApplicationIcon>Luobi.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en;en-US;zh-Hans;zh-Hant</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Luobi.ico" />
-    <Content Include="../../artifacts/zephyr-ocr/**/*" Link="ZephyrOCR/%(RecursiveDir)%(Filename)%(Extension)"
+    <Content Include="../../artifacts/lefty-ocr/**/*" Link="LeftyOCR/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
-             Condition="Exists('../../artifacts/zephyr-ocr/zephyr-ocr.exe')" />
+             Condition="Exists('../../artifacts/lefty-ocr/lefty-ocr.exe')" />
     <Resource Include="../../assets/Mark.png" Link="Mark.png" />
     <EmbeddedResource Include="../../assets/voice.json" LogicalName="Luobi.voice.json" />
     <PackageReference Include="GregsStack.InputSimulatorStandard" Version="1.3.5" />
@@ -28,5 +28,30 @@
     <ProjectReference Include="../Screen/Screen.csproj" />
     <ProjectReference Include="../Thought/Thought.csproj" />
     <ProjectReference Include="../Delivery/Delivery.csproj" />
+    <ProjectReference Include="../Translation/Translation.csproj" />
+    <TranslationAsset Include="source.spm;vocab.json;config.json;encoder_model_quantized.onnx" />
+    <Content Include="../../artifacts/translation-check/shared/zh-en/decoder_model_merged_quantized.onnx"
+             Link="Translation/zh-en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../artifacts/translation-check/shared/en-zh/decoder_model_merged_quantized.onnx"
+             Link="Translation/en-zh/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="@(TranslationAsset->'../../artifacts/translation-check/zh-en/%(Identity)')"
+             Link="Translation/zh-en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="@(TranslationAsset->'../../artifacts/translation-check/en-zh/%(Identity)')"
+             Link="Translation/en-zh/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The WPF host and its native OCR bridge support Windows x64 only. -->
+  <Target Name="SelectWindowsOnnxRuntime" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+        Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime' And ('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win-x64' Or '%(RuntimeTargetsCopyLocalItems.Extension)' == '.lib')" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+        Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime' And '%(NativeCopyLocalItems.Extension)' == '.lib'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ExcludeOnnxImportLibraries" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="'%(ResolvedFileToPublish.Extension)' == '.lib' And '%(ResolvedFileToPublish.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime'" />
+    </ItemGroup>
+  </Target>
 </Project>

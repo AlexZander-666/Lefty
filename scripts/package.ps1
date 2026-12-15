@@ -1,4 +1,4 @@
-param([switch]$Lite, [switch]$LocalTrial)
+param([switch]$Lite, [switch]$LocalTrial, [switch]$SideBySide)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\dotnet.ps1"
@@ -91,7 +91,7 @@ function Install-LuobiBundle([string]$Stage, [string]$Dist, [string[]]$Items) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$name = 'ZBW-v1.3-win-x64'
+$name = 'Lefty-v1.3-win-x64'
 $checksum = "$name.sha256"
 if ($Lite) {
     $name += '-lite'
@@ -100,6 +100,11 @@ if ($Lite) {
 $selfContained = (!$Lite).ToString().ToLowerInvariant()
 $oldRoot = $env:DOTNET_ROOT_X64
 $dist = Join-Path $root 'dist'
+if ($SideBySide) {
+    if ($LocalTrial) { throw 'LocalTrial already publishes to a separate directory.' }
+    # Preserve the directory of a running copy and its in-memory drafts.
+    $dist = Join-Path $dist ('build-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+}
 $stage = Join-Path $dist ('.build-' + [Guid]::NewGuid().ToString('N'))
 $publish = Join-Path $stage $name
 $archive = Join-Path $stage "$name.zip"
@@ -107,13 +112,14 @@ $check = Join-Path $stage 'unpacked'
 $stageCreated = $false
 if ($LocalTrial) {
     if ($Lite) { throw 'LocalTrial includes its own runtime.' }
-    $name = 'Zephyr-Capture-Windows-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $name = 'Lefty-Capture-Windows-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
     $publish = Join-Path $root "artifacts\$name"
 }
 
 Push-Location -LiteralPath $root
 try {
     $dotnet = Find-LuobiDotnet
+    & "$PSScriptRoot/prepare-translation.ps1"
     if ($Lite) { $env:DOTNET_ROOT_X64 = Find-LuobiDesktopRuntime $dotnet }
     $guides = @('README.md', 'mac/README.md')
     foreach ($guide in $guides) {
@@ -135,12 +141,24 @@ try {
         '--self-contained', $selfContained, '-o', $publish, '-p:PublishSingleFile=false',
         '-p:DebugType=None', '-p:DebugSymbols=false', '-p:CopyOutputSymbolsToPublishDirectory=false'
     )
-    foreach ($file in 'ZBW.exe', 'ZBW.dll', 'ZBW.runtimeconfig.json', 'ZBW.deps.json', 'Zephyr.Windows.dll') {
+    foreach ($file in 'Lefty.exe', 'Lefty.dll', 'Lefty.runtimeconfig.json', 'Lefty.deps.json', 'Lefty.Windows.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $publish $file) -PathType Leaf)) {
             throw "Incomplete publish. Missing $file."
         }
     }
     $bundled = Test-Path -LiteralPath (Join-Path $publish 'coreclr.dll') -PathType Leaf
+    # A stale decoder can still translate correctly but doubles the embedding storage.
+    foreach ($direction in 'zh-en', 'en-zh') {
+        foreach ($part in 'encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx') {
+            $cache = if ($part.StartsWith('decoder')) { 'translation-check/shared' } else { 'translation-check' }
+            $expected = Join-Path $root "artifacts/$cache/$direction/$part"
+            $actual = Join-Path $publish "Translation/$direction/$part"
+            if ((Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash) {
+                throw "Unexpected translation model: $direction/$part"
+            }
+        }
+    }
     if ($bundled -eq [bool]$Lite) { throw "Incorrect runtime packaging for $name." }
     foreach ($projection in 'Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll') {
         if (Test-Path -LiteralPath (Join-Path $publish $projection)) { throw "Unexpected Windows SDK projection: $projection" }
@@ -169,20 +187,20 @@ try {
             ')'
             ':launch'
             'if /i "%~1"=="--self-test" goto check'
-            'start "" "%~dp0ZBW.exe"'
+            'start "" "%~dp0Lefty.exe"'
             'exit /b %ERRORLEVEL%'
             ':check'
-            '"%~dp0ZBW.exe" --self-test --startup-only'
+            '"%~dp0Lefty.exe" --self-test --startup-only'
             'exit /b %ERRORLEVEL%'
-        ) | Set-Content -LiteralPath (Join-Path $publish 'Start-ZBW.cmd') -Encoding Ascii
+        ) | Set-Content -LiteralPath (Join-Path $publish 'Start-Lefty.cmd') -Encoding Ascii
         @(
-            'Zephyr Lite - Windows x64'
+            'Lefty Lite - Windows x64'
             'Requires the Microsoft .NET 8 Desktop Runtime (x64).'
             'https://dotnet.microsoft.com/en-us/download/dotnet/8.0'
-            'Extract the entire ZIP, keep all files together and double-click Start-ZBW.cmd.'
+            'Extract the entire ZIP, keep all files together and double-click Start-Lefty.cmd.'
             'The launcher can also use a local .NET 8 Desktop runtime in %USERPROFILE%\.dotnet.'
-            'With a system-wide Desktop Runtime installation, you can open ZBW.exe directly.'
-            'For a portable edition with the runtime included, use ZBW-v1.3-win-x64.zip.'
+            'With a system-wide Desktop Runtime installation, you can open Lefty.exe directly.'
+            'For a portable edition with the runtime included, use Lefty-v1.3-win-x64.zip.'
         ) | Set-Content -LiteralPath (Join-Path $publish 'README-LITE.txt') -Encoding Ascii
     }
     $docs = New-Item -Path (Join-Path $publish 'docs') -ItemType Directory -Force
@@ -194,14 +212,15 @@ try {
     if ($embeddedPacks) { throw 'Optional voice files or the retired input dictionary entered the application package.' }
     if (!(Test-Path -LiteralPath (Join-Path $publish 'docs/licenses/Voice.md'))) { throw 'Missing optional voice guide.' }
     if (!(Test-Path -LiteralPath (Join-Path $publish 'docs/licenses/CppWinRT.txt'))) { throw 'Missing C++/WinRT notice.' }
+    if (!(Test-Path -LiteralPath (Join-Path $publish 'docs/licenses/Lertaro.txt'))) { throw 'Missing Lertaro MIT notice.' }
 
     if ($LocalTrial) {
-        $ocr = Join-Path $root 'artifacts\zephyr-ocr'
-        if (!(Test-Path -LiteralPath "$ocr\zephyr-ocr.exe" -PathType Leaf)) {
+        $ocr = Join-Path $root 'artifacts\lefty-ocr'
+        if (!(Test-Path -LiteralPath "$ocr\lefty-ocr.exe" -PathType Leaf)) {
             throw 'Build the optional local OCR reader with scripts/build-paddle.ps1 first.'
         }
-        $target = New-Item -ItemType Directory -Path "$publish\ZephyrOCR"
-        foreach ($part in 'zephyr-ocr.exe','models','LICENSE','NOTICE','licenses') {
+        $target = New-Item -ItemType Directory -Path "$publish\LeftyOCR"
+        foreach ($part in 'lefty-ocr.exe','models','LICENSE','NOTICE','licenses') {
             Copy-Item -LiteralPath (Join-Path $ocr $part) -Destination $target.FullName -Recurse
         }
         Write-Host '==> 2/3 Compact local binaries and verify their contents'
@@ -218,11 +237,11 @@ try {
                 $_.Hash + '  ' + $_.Path.Substring($publish.Length + 1)
             } | Set-Content -LiteralPath "$publish.sha256" -Encoding UTF8
             Write-Host '==> 3/3 Run local integration and startup tests'
-            & '.\ZBW.exe' --self-test | Write-Output
+            & '.\Lefty.exe' --self-test | Write-Output
             if ($LASTEXITCODE -ne 0) { throw "Local self-test failed (exit $LASTEXITCODE)." }
-            & '.\ZBW.exe' --self-test --startup-only | Write-Output
+            & '.\Lefty.exe' --self-test --startup-only | Write-Output
             if ($LASTEXITCODE -ne 0) { throw "Local startup failed (exit $LASTEXITCODE)." }
-            Write-Host "Verified $publish\ZBW.exe"
+            Write-Host "Verified $publish\Lefty.exe"
         }
         finally { Pop-Location }
         return
@@ -238,15 +257,15 @@ try {
             !(Get-ChildItem -LiteralPath 'docs/licenses' -Recurse -File)) {
             throw 'The extracted ZIP is missing the README or third-party notices.'
         }
-        $options = (Get-Content -LiteralPath 'ZBW.runtimeconfig.json' -Raw -Encoding UTF8 | ConvertFrom-Json).runtimeOptions
-        $deps = Get-Content -LiteralPath 'ZBW.deps.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+        $options = (Get-Content -LiteralPath 'Lefty.runtimeconfig.json' -Raw -Encoding UTF8 | ConvertFrom-Json).runtimeOptions
+        $deps = Get-Content -LiteralPath 'Lefty.deps.json' -Raw -Encoding UTF8 | ConvertFrom-Json
         $frameworks = if ($Lite) { $options.frameworks } else { $options.includedFrameworks }
         if (!($frameworks | Where-Object { $_.name -eq 'Microsoft.WindowsDesktop.App' -and $_.version -match '^8\.0\.' }) -or
             $deps.runtimeTarget.name -notmatch '/win-x64$') {
             throw 'Unexpected framework or architecture in the extracted application metadata.'
         }
         # Piping the GUI executable waits for it and forwards its test output.
-        & '.\ZBW.exe' --self-test | Write-Output
+        & '.\Lefty.exe' --self-test | Write-Output
         if ($LASTEXITCODE -ne 0) { throw "Packaged self-test failed (exit $LASTEXITCODE)." }
     }
     finally { Pop-Location }
@@ -255,7 +274,7 @@ try {
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath (Join-Path $stage $checksum) -Encoding Ascii -Value "$hash  $name.zip"
     Install-LuobiBundle $stage $dist @($name, "$name.zip", $checksum)
-    Write-Host "Verified dist/$name.zip  SHA256 $hash"
+    Write-Host "Verified $dist/$name.zip  SHA256 $hash"
 }
 finally {
     if ($Lite) { $env:DOTNET_ROOT_X64 = $oldRoot }

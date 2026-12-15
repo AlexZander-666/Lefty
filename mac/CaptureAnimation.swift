@@ -93,7 +93,7 @@ enum CaptureAnimation {
         guard current() else { return }
         let save = NSSavePanel()
         save.allowedContentTypes = [format == .gif ? .gif : .png]
-        save.nameFieldStringValue = format == .gif ? "Zephyr.gif" : "Zephyr.png"
+        save.nameFieldStringValue = format == .gif ? "Lefty.gif" : "Lefty.png"
         guard save.runModal() == .OK, let url = save.url, current() else { return }
         try await Task.detached { try data.write(to: url, options: .atomic) }.value
     }

@@ -43,7 +43,7 @@ internal static class CaptureFiles
         var dialog = new SaveFileDialog
         {
             AddToRecent = false, AddExtension = true, OverwritePrompt = true,
-            FileName = "Zephyr-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"),
+            FileName = "Lefty-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"),
             DefaultExt = zip ? ".zip" : ".png", Filter = zip ? "ZIP|*.zip" : "PNG|*.png"
         };
         if (dialog.ShowDialog(owner) != true) return false;

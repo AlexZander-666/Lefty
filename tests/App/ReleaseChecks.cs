@@ -16,8 +16,8 @@ internal static partial class Checks
         string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         string json = $$"""
             {"tag_name":"v1.10","draft":false,"prerelease":false,"assets":[
-              {"id":12,"name":"ZBW-v1.10-win-x64-lite.zip","size":{{bytes.Length}},"digest":"sha256:{{hash}}"},
-              {"id":13,"name":"ZBW-v1.10-win-x64.zip","size":{{bytes.Length}},"digest":"sha256:{{hash}}",
+              {"id":12,"name":"Lefty-v1.10-win-x64-lite.zip","size":{{bytes.Length}},"digest":"sha256:{{hash}}"},
+              {"id":13,"name":"Lefty-v1.10-win-x64.zip","size":{{bytes.Length}},"digest":"sha256:{{hash}}",
                "browser_download_url":"https://example.invalid/ignore"}
             ]}
             """;
@@ -29,7 +29,7 @@ internal static partial class Checks
             catch (InvalidDataException) { return true; }
         }
         var asset = Parse(json)!;
-        Expect(asset is { Version: "1.10", Id: 13, Name: "ZBW-v1.10-win-x64.zip" } &&
+        Expect(asset is { Version: "1.10", Id: 13, Name: "Lefty-v1.10-win-x64.zip" } &&
             Parse(json, true)?.Id == 12, "match newer standard and Lite updates numerically");
         Expect(Parse(json.Replace("v1.10", "v1.9")) == null &&
             Parse(json.Replace("v1.10", "v1.9.0")) == null &&
@@ -43,7 +43,7 @@ internal static partial class Checks
             Invalid(json.Replace("x64.zip", "x64.zip.exe")) && Invalid(json.Replace("-lite", "")) &&
             Invalid(json.Replace(":13,", ":0,")), "require unique exact ZIP, valid ID and SHA-256");
 
-        var folder = Directory.CreateTempSubdirectory("ZBW-update-test-");
+        var folder = Directory.CreateTempSubdirectory("Lefty-update-test-");
         try
         {
             string path = Path.Combine(folder.FullName, asset.Name);

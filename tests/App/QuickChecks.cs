@@ -20,13 +20,12 @@ internal static partial class Checks
     private static async Task QuickChecks()
     {
         string? copied = null;
-        bool blocked = false, opened = false;
+        bool blocked = false;
         var quick = new Quick(value =>
         {
             if (blocked) throw new InvalidOperationException();
             copied = value;
         }) { ShowActivated = false, Opacity = 0, Topmost = false };
-        quick.OpenDesk += () => opened = true;
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         async Task Render(string name)
         {
@@ -77,8 +76,8 @@ internal static partial class Checks
             quick.ShowEntry();
             await Render("quick");
             if (snapshots != null) SaveLaunchFrames();
-            Console.WriteLine("Zephyr Quick Note backdrop: " + (quick.Acrylic ? "DWM request accepted" : "WPF fallback"));
-            Expect(quick.Title == "纸波纹 · 快写" && quick.Entry.IsVisible && !quick.Recent.IsVisible &&
+            Console.WriteLine("Lefty Quick Note backdrop: " + (quick.Acrylic ? "DWM request accepted" : "WPF fallback"));
+            Expect(quick.Title == "左助 · 快写" && quick.Entry.IsVisible && !quick.Recent.IsVisible &&
                 quick.ActualHeight < 100 && !quick.HasDraft,
                 "quick entry consists of one compact text field");
             Expect(quick.ActualWidth is >= 589 and <= 591 && quick.ActualHeight is >= 59 and <= 62 &&
@@ -87,7 +86,7 @@ internal static partial class Checks
                 "compact single-line entry with embedded pen mark and no shortcut label");
             quick.Configure(light with { Dark = true, English = true });
             await Render("quick-dark-entry");
-            Expect(quick.Title == "Zephyr · Quick Note" && quick.Prompt.Text == "What’s on your mind?" &&
+            Expect(quick.Title == "Lefty · Quick Note" && quick.Prompt.Text == "What’s on your mind?" &&
                 quick.Sheen.IsVisible, "English prompt and dark highlight");
             Expect(quick.Glass.Opacity == (SystemParameters.HighContrast ? 1 : quick.Acrylic ? .61 : .90),
                 "quick entry uses readable transparency or high contrast");
@@ -97,6 +96,9 @@ internal static partial class Checks
             await Render("quick-lines");
             var beforeVoice = quick.Entry.Text;
             quick.Voice.ShowLevel(TimeSpan.FromSeconds(8), 0.25);
+            Expect(quick.HandleKey(Key.S, ModifierKeys.Control) && quick.Voice.Active &&
+                quick.Entry.Text == beforeVoice && quick.Count == 0 && copied == null,
+                "save cannot discard a pending dictation");
             await Render("quick-voice");
             Expect(quick.Mic.IsVisible && quick.Voice.IsVisible && quick.Voice.State.Text.Contains("00:08") &&
                 quick.HandleKey(Key.Escape, ModifierKeys.None) && !quick.Voice.Active &&
@@ -119,21 +121,26 @@ internal static partial class Checks
             Expect(!quick.HandleKey(Key.S, ModifierKeys.Control, true) &&
                 !quick.HandleKey(Key.E, ModifierKeys.Control, true) &&
                 !quick.HandleKey(Key.Enter, ModifierKeys.Control) && !quick.HandleKey(Key.Enter, ModifierKeys.None) &&
-                quick.Count == 0 && quick.IsVisible && !opened, "IME composition and return keys untouched");
+                quick.Count == 0 && quick.IsVisible, "IME composition and return keys untouched");
             quick.HandleKey(Key.Escape, ModifierKeys.None);
             Expect(!quick.IsVisible && quick.HasDraft, "Escape hides but retains pending text");
             quick.ShowEntry();
-            quick.HandleKey(Key.E, ModifierKeys.Control);
-            Expect(opened && !quick.IsVisible && quick.Entry.Text == "未存", "open workspace without losing quick text");
+            Expect(!quick.HandleKey(Key.E, ModifierKeys.Control) && quick.IsVisible && quick.Entry.Text == "未存",
+                "the old workspace shortcut leaves the quick note intact");
             quick.ShowEntry();
             quick.Entry.Text = new string('x', 32768);
             quick.HandleKey(Key.S, ModifierKeys.Control);
             Expect(quick.IsVisible && quick.Entry.Text.Length == 32768 && quick.Count == 0, "oversized note retained for correction");
             quick.Entry.Text = "第一行\r\nSecond line ✨";
             string exact = quick.Entry.Text;
+            blocked = true;
+            quick.HandleKey(Key.S, ModifierKeys.Control);
+            Expect(quick.IsVisible && quick.Entry.Text == exact && quick.Count == 0 && copied == null &&
+                quick.Failure.Text.Contains("剪贴板"), "clipboard contention keeps the pending note ready for retry");
+            blocked = false;
             quick.HandleKey(Key.S, ModifierKeys.Control);
             Expect(!quick.IsVisible && quick.Count == 1 && quick.Entry.Text.Length == 0 && !quick.Entry.CanUndo &&
-                quick.HasDraft && copied == null, "save clears entry and undo without changing clipboard");
+                quick.HasDraft && copied == exact, "save prepares exact Unicode and multiline content for paste");
             quick.ShowEntry();
             quick.Entry.Text = "仍在写";
             quick.Configure(light with { English = true });
@@ -143,7 +150,7 @@ internal static partial class Checks
                 "English UI preserves Chinese drafts and original note summaries");
             blocked = true;
             quick.HandleKey(Key.Enter, ModifierKeys.None);
-            Expect(quick.IsVisible && quick.Count == 1 && copied == null && quick.Failure.Text.Contains("Clipboard"),
+            Expect(quick.IsVisible && quick.Count == 1 && copied == exact && quick.Failure.Text.Contains("Clipboard"),
                 "English clipboard warning keeps the original note visible");
             blocked = false;
             quick.HandleKey(Key.Enter, ModifierKeys.None);
@@ -205,26 +212,34 @@ internal static partial class Checks
             Expect(quick.Count == 50, "new notes replace only the oldest items after switching language");
             quick.ShowRecent();
             await Render("quick-ivory");
-            Expect(quick.Heading.Text == "Recent notes" && quick.Guide.Text.Contains("Scroll") &&
+            Expect(quick.Heading.Text == "Recent notes" && !quick.Guide.IsVisible &&
                 (string)quick.ClearRecent.Content == "Clear" &&
                 ((TextBlock)((Button)quick.Rows.Children[0]).Content).Text == examples[^1],
                 "English history shows original English fixtures and localized controls");
             Click(quick.ClearRecent);
             Expect(quick.Count == 50 && (string)quick.ClearRecent.Content == "Clear all notes?",
                 "confirm before clearing history in English");
+            quick.ShowRecent(confirmClear: true);
+            Expect(quick.Count == 50 && (string)quick.ClearRecent.Content == "Clear all notes?",
+                "reopening the clear command never confirms a pending deletion");
+            quick.ShowRecent();
+            Expect(quick.Count == 50 && (string)quick.ClearRecent.Content == "Clear", "ordinary history resets the prompt");
+            quick.ShowRecent(confirmClear: true);
+            Expect(quick.Count == 50 && (string)quick.ClearRecent.Content == "Clear all notes?",
+                "the workspace clear command asks for confirmation");
             Click(quick.ClearRecent);
-            Expect(!quick.HasDraft && quick.Count == 0 && copied == "快写 47", "clear removes notes without touching clipboard");
+            Expect(!quick.HasDraft && quick.Count == 0 && copied == examples[^1], "clear removes notes without touching clipboard");
             quick.ShowEntry();
             quick.Entry.Text = "单手快写";
-            Expect(quick.HandleKey(Key.S, ModifierKeys.Control) && !quick.IsVisible && quick.Count == 1,
-                "Ctrl+S saves and hides without copying");
+            Expect(quick.HandleKey(Key.S, ModifierKeys.Control) && !quick.IsVisible && quick.Count == 1 && copied == "单手快写",
+                "Ctrl+S saves, copies and hides");
             quick.IsSaveShortcut = (key, mods) => key == Key.D && mods == (ModifierKeys.Control | ModifierKeys.Shift);
             quick.SaveShortcutLabel = "Ctrl+Shift+D";
             quick.ShowEntry();
             Expect(AutomationProperties.GetHelpText(quick.Entry).Contains("Ctrl+Shift+D") &&
                 !quick.HandleKey(Key.S, ModifierKeys.Control), "custom quick shortcut updates accessibility help");
             quick.Entry.Text = "自定义快捷键";
-            Expect(quick.HandleKey(Key.D, ModifierKeys.Control | ModifierKeys.Shift) && quick.Count == 2,
+            Expect(quick.HandleKey(Key.D, ModifierKeys.Control | ModifierKeys.Shift) && quick.Count == 2 && copied == "自定义快捷键",
                 "save with custom shortcut");
             quick.ShowEntry();
             quick.Entry.Text = new string('x', 32767);

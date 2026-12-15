@@ -11,7 +11,7 @@ namespace Luobi.Screen;
 
 public static class ScreenReader
 {
-    [DllImport("Zephyr.Windows.dll", ExactSpelling = true)]
+    [DllImport("Lefty.Windows.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
     private static extern int Recognize([In] byte[] input, int length, int width, int height, int options,
         out uint limit, [MarshalAs(UnmanagedType.BStr)] out string? text);

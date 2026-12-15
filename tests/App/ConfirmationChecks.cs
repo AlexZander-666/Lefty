@@ -32,7 +32,7 @@ internal static partial class Checks
                 root.Measure(new Size(prompt.Width, double.PositiveInfinity));
                 root.Arrange(new Rect(0, 0, prompt.Width, root.DesiredSize.Height));
                 root.UpdateLayout();
-                Expect(prompt.Title == (style.English ? "Zephyr" : "纸波纹") && prompt.Message.Text == text &&
+                Expect(prompt.Title == (style.English ? "Lefty" : "左助") && prompt.Message.Text == text &&
                     AutomationProperties.GetName(prompt.CancelAction) == (style.English ? "Cancel" : "取消") &&
                     AutomationProperties.GetName(prompt.AcceptAction) == action, name + " localized title, warning and actions");
                 Expect(!prompt.Accepted && prompt.CancelAction.IsDefault && prompt.CancelAction.IsCancel &&

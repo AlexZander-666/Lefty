@@ -7,12 +7,12 @@ using Forms = System.Windows.Forms;
 
 namespace Luobi;
 
-// The actual editor (or tour) keeps focus throughout. This window contains
+// The workbench editor keeps focus throughout. This window contains
 // only the brand mark and never intercepts the pointer or keyboard.
 internal sealed class LaunchSplash : Window
 {
     private const int ExStyle = -20, ClickThrough = 0x20, NoActivate = 0x8000000;
-    private readonly Window entry;
+    private readonly Desk entry;
     private readonly DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(4) };
     private bool finished;
     internal LaunchLight Light { get; } = new();
@@ -20,7 +20,7 @@ internal sealed class LaunchSplash : Window
     internal double EntryOpacity { get; private set; }
     internal static bool Enabled => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
 
-    internal LaunchSplash(Window entry)
+    internal LaunchSplash(Desk entry)
     {
         this.entry = entry;
         WindowStyle = WindowStyle.None;
@@ -50,14 +50,10 @@ internal sealed class LaunchSplash : Window
         Native.SetWindowPos(hwnd, 0, x, y, 0, 0, 0x15);
     }
 
-    internal void Present(Action showEntry)
+    internal void Present()
     {
-        // Acrylic is behind the WPF visual, so fading the content alone
-        // would still reveal a blank rectangle during the logo sequence.
-        if (entry is Tour tour) tour.DeferDemo = true;
-        if (entry is Quick quick) quick.MaskBackdrop(true);
         SetEntryOpacity(0);
-        showEntry();
+        entry.Reveal();
         if (!entry.IsVisible) { Close(); return; }
         entry.PreviewKeyDown += Interrupt;
         entry.PreviewTextInput += Interrupt;
@@ -88,7 +84,6 @@ internal sealed class LaunchSplash : Window
 
     private void SetEntryOpacity(double value)
     {
-        if (value > 0 && EntryOpacity == 0 && entry is Quick quick) quick.MaskBackdrop(false);
         entry.Opacity = EntryOpacity = value;
     }
 
@@ -116,7 +111,6 @@ internal sealed class LaunchSplash : Window
         entry.Deactivated -= Interrupt;
         entry.IsVisibleChanged -= VisibilityChanged;
         SetEntryOpacity(1);
-        if (entry is Tour tour) tour.ResumeDemo();
         base.OnClosed(e);
     }
 

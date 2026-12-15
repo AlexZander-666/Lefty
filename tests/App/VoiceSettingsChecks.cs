@@ -29,7 +29,7 @@ internal static partial class Checks
             BitConverter.ToInt16(wave, 44) == short.MinValue && BitConverter.ToInt16(wave, wave.Length - 2) == 16384,
             "16 kHz mono WAV envelope and signed meter extrema");
 
-        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "Zephyr Voice");
+        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "Lefty Voice");
         var initial = new VoiceOptions(folder, "qwen", "auto", false);
         foreach (bool english in new[] { false, true })
         foreach (var theme in new[] { "light", "ivory", "dark" })
@@ -46,11 +46,25 @@ internal static partial class Checks
                 view.Arrange(new Rect(size));
                 view.UpdateLayout();
                 Expect(window.Title == (english ? "Offline dictation" : "离线语音输入") &&
-                    window.Rows.Children.Count == 5 && window.Rows.ActualWidth > 240 &&
+                    window.FolderHint.Text.Contains(english ? "immediately" : "立即生效") &&
+                    ((string)window.Download.ToolTip).Contains("GitHub") && window.Message.Text.Contains("MB") &&
+                    window.Rows.Children.Count == 3 && window.Rows.ActualWidth > 240 &&
                     window.Apply.ActualWidth > 50 && window.Apply.TranslatePoint(new Point(), view).Y < size.Height - 30 &&
                     window.Value == initial && window.Download.IsEnabled && window.Meter.Visibility == Visibility.Collapsed &&
                     window.Missing().Select(f => f.Id).SequenceEqual(new[] { VoiceStore.Engine.Id, "qwen" }),
                     "voice setup and download plan " + name);
+                foreach (var model in VoiceStore.Models)
+                {
+                    var rowPanel = (DockPanel)window.Rows.Children[1 + Array.IndexOf(VoiceStore.Models, model)];
+                    var radio = rowPanel.Children.OfType<RadioButton>().Single();
+                    var info = (StackPanel)radio.Content;
+                    var link = ((TextBlock)info.Children[2]).Inlines.OfType<System.Windows.Documents.Hyperlink>().Single();
+                    string recommendation = model.Id == "qwen" ? (english ? "Recommended for Chinese" : "中文推荐")
+                        : (english ? "Recommended for English" : "英文推荐");
+                    Expect(((TextBlock)info.Children[0]).Text.Contains(recommendation) &&
+                        link.NavigateUri.AbsoluteUri == model.Url + "?download=true" && link.Focusable,
+                        "model recommendation and direct download " + name);
+                }
                 if (snapshots != null)
                 {
                     var image = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
@@ -68,7 +82,7 @@ internal static partial class Checks
                 window.Chinese.IsChecked = true;
                 var row = (DockPanel)window.Rows.Children[2];
                 row.Children.OfType<RadioButton>().Single().IsChecked = true;
-                Expect(!window.Value.Dual && window.Value.Language == "zh" && window.Value.Model == "nano5" &&
+                Expect(!window.Value.Dual && window.Value.Language == "zh" && window.Value.Model == "nano8" &&
                     !Directory.Exists(folder), "selecting a model performs no download or write " + name);
             }
             finally { window.Close(); }

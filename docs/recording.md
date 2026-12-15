@@ -9,7 +9,7 @@
 
 ## 可选依赖
 
-需要独立安装[完整 FFmpeg](https://ffmpeg.org/download.html)，将可信的本地安装目录加入 PATH，重启纸波纹。无需网络服务或账号。纸波纹依次检查 PATH 下本机磁盘上的 ffmpeg.exe，使用第一个提供 [gdigrab](https://ffmpeg.org/ffmpeg-devices.html#gdigrab) 的版本。若系统安装了多个精简版，请确认支持所需的编码器。可在 PowerShell 中执行以下只读检查。
+需要独立安装[完整 FFmpeg](https://ffmpeg.org/download.html)，将可信的本地安装目录加入 PATH，重启左助。无需网络服务或账号。左助依次检查 PATH 下本机磁盘上的 ffmpeg.exe，使用第一个提供 [gdigrab](https://ffmpeg.org/ffmpeg-devices.html#gdigrab) 的版本。若系统安装了多个精简版，请确认支持所需的编码器。可在 PowerShell 中执行以下只读检查。
 
 ```powershell
 Get-Command ffmpeg.exe -All | ForEach-Object {
@@ -31,7 +31,7 @@ Gyan 9.0.1 遇到已有文件时即使拒绝写入也可能返回 0，现同时�
 
 ## Recording a region
 
-Install a trusted FFmpeg build with gdigrab on the local PATH and restart Zephyr. Check your selected area and choose a new local file. Cancel during the three-second countdown or select **Stop and save** once recording starts. Pressing Esc in the control window also stops recording. MP4 uses H.264 at 24 fps for up to 10 minutes. System output and microphone audio are opt-in. GIF, APNG and animated WebP are silent, looping, 12 fps and limited to 30 seconds. Everything shown in the selected region, including notifications, may be captured. Avoid synced folders. An interrupted recording can leave a partial file at the chosen location.
+Install a trusted FFmpeg build with gdigrab on the local PATH and restart Lefty. Check your selected area and choose a new local file. Cancel during the three-second countdown or select **Stop and save** once recording starts. Pressing Esc in the control window also stops recording. MP4 uses H.264 at 24 fps for up to 10 minutes. System output and microphone audio are opt-in. GIF, APNG and animated WebP are silent, looping, 12 fps and limited to 30 seconds. Everything shown in the selected region, including notifications, may be captured. Avoid synced folders. An interrupted recording can leave a partial file at the chosen location.
 
 ## NAudio.Wasapi and NAudio.Core · MIT
 

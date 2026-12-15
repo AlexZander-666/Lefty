@@ -1,0 +1,222 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Luobi;
+
+public partial class Desk
+{
+    // The shell has a 14 DIP shadow on each side. Sizes kept here include it.
+    private const double Shadow = 28;
+    private const double MinDraftHeight = 48;
+    private ShapeLayout? baseShape;
+    private Size? manualSize;
+    private bool sizingQueued, clayDirty;
+    private sealed record ResizeDrag(string Edges, Point Start, Rect Window, Size? Previous, DpiScale Dpi);
+    private ResizeDrag? resizeDrag;
+
+    // Coalesce text changes, toolbar rebuilds and drawer measurements. Don't
+    // reapply the palette, reset the IME or rebuild clay geometry per keystroke.
+    private void FitEditor()
+    {
+        if (sizingQueued || quitting || hwnd == 0) return;
+        sizingQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            sizingQueued = false;
+            if (!quitting && IsVisible) SizeWorkspace(ShapeLayout.WorkArea(this));
+        }));
+    }
+
+    internal void ConstrainLayout(double available)
+    {
+        var area = ShapeLayout.WorkArea(this);
+        SizeWorkspace(new Size(area.Width, Math.Min(area.Height, available)));
+    }
+
+    private double ChromeHeight(double width, bool excludeToolbar = false)
+    {
+        var margin = Body.Margin;
+        var limit = new Size(Math.Max(1, width - margin.Left - margin.Right), double.PositiveInfinity);
+        double height = margin.Top + margin.Bottom + DraftBox.Margin.Top + DraftBox.Margin.Bottom;
+        foreach (UIElement element in Body.Children)
+        {
+            if (element == DraftBox || element.Visibility == Visibility.Collapsed || (excludeToolbar && element == DefaultBar)) continue;
+            element.Measure(limit);
+            height += element.DesiredSize.Height;
+        }
+        return Math.Ceiling(height) + 2;
+    }
+
+    private double TextHeight(double width, double limit)
+    {
+        var margin = Body.Margin;
+        double lineWidth = width - margin.Left - margin.Right - DraftBox.Margin.Left - DraftBox.Margin.Right;
+        Editor.Measure(new Size(Math.Max(1, lineWidth), Math.Max(32, limit)));
+        return Math.Ceiling(Editor.DesiredSize.Height) + 2;
+    }
+
+    private void SizeWorkspace(Size area)
+    {
+        double maxWidth = Math.Floor(Math.Min(area.Width, MaxWidth)) - Shadow;
+        double maxHeight = Math.Floor(Math.Min(area.Height, MaxHeight)) - Shadow;
+        if (!double.IsFinite(maxWidth) || !double.IsFinite(maxHeight) || maxWidth < 1 || maxHeight < 1) return;
+        ResultScroll.MaxHeight = Math.Clamp(maxHeight * .26, 58, 176);
+        // Let several rows wrap before scrolling only the toolbar on very
+        // small monitors. Normally it has no scroll bar at all.
+        FavoriteScroll.MaxHeight = Math.Max(36, Math.Floor(maxHeight * .36 / 36) * 36);
+        // Balance the full toolbar across two rows before widening the workspace.
+        double preferred = Math.Min(820, Math.Ceiling(Favorites.Children.Count / 2d) * 37 + 48);
+        double w, h, overhead;
+        ShapeLayout? shape = null;
+        if (baseShape is { } basis)
+        {
+            double maxScale = Math.Min(maxWidth / basis.Width, maxHeight / basis.Height);
+            double minScale = Math.Min(maxScale, Math.Max(320 / basis.Content.Width, 148 / basis.Content.Height));
+            double scale;
+            if (manualSize is { } chosen)
+                scale = Math.Clamp((chosen.Width - Shadow) / basis.Width, minScale, maxScale);
+            else
+            {
+                // Start each pass at the same natural size, so wrapping cannot
+                // make the window alternate between two different sizes.
+                double desired = appearance.ClayActive ? 1 + Math.Max(0, ClayLayout.Actions(Shortcuts).Length - 8) * .025
+                    : preferred / basis.Content.Width;
+                scale = Math.Min(maxScale, Math.Max(1, desired));
+                double need = ChromeHeight(basis.Content.Width * scale, appearance.ClayActive) +
+                    TextHeight(basis.Content.Width * scale, maxHeight);
+                scale = Math.Min(maxScale, Math.Max(scale, need / basis.Content.Height));
+            }
+            var safe = basis.Content;
+            safe.Scale(scale, scale);
+            w = Math.Floor(basis.Width * scale);
+            h = Math.Floor(basis.Height * scale);
+            shape = new ShapeLayout(w, h, safe);
+            UpdateShell(shape);
+            overhead = ChromeHeight(safe.Width);
+            if (overhead + 32 > safe.Height)
+            {
+                double rows = Math.Max(36, DefaultBar.DesiredSize.Height - (overhead + 34 - safe.Height));
+                FavoriteScroll.MaxHeight = Math.Floor(rows);
+                overhead = ChromeHeight(safe.Width);
+            }
+        }
+        else
+        {
+            UpdateShell(null);
+            w = manualSize is { } size ? Math.Max(328, size.Width - Shadow) : Math.Max(492, preferred);
+            w = Math.Min(maxWidth, w);
+            if (manualSize is { } chosen)
+            {
+                overhead = ChromeHeight(w);
+                h = Math.Max(overhead + MinDraftHeight, chosen.Height - Shadow);
+            }
+            else
+            {
+                double wide = Math.Min(maxWidth, 700);
+                // Keep a long draft at its current wrapping width. Once it fits,
+                // recheck the original threshold so shrinking behaves as before.
+                double? wideHeight = w < wide && Width == wide + Shadow ? TextHeight(wide, maxHeight) : null;
+                double text = wideHeight is > 340 ? wideHeight.Value : TextHeight(w, maxHeight);
+                if (text > 340 && w < wide)
+                {
+                    w = wide;
+                    text = wideHeight ?? TextHeight(wide, maxHeight);
+                }
+                overhead = ChromeHeight(w);
+                h = overhead + Math.Clamp(text, MinDraftHeight, Math.Max(MinDraftHeight, maxHeight * .8 - overhead));
+            }
+            h = Math.Min(Math.Ceiling(h), maxHeight);
+        }
+
+        var content = shape?.Content ?? new Rect(0, 0, w, h);
+        Viewport.MaxHeight = content.Height;
+        Viewport.Margin = SizeHandles.Margin = new Thickness(content.X, content.Y,
+            Math.Max(0, w - content.Right), Math.Max(0, h - content.Bottom));
+        DraftBox.Height = Math.Max(32, Math.Floor(content.Height - overhead));
+        Width = w + Shadow;
+        Height = h + Shadow;
+        if (Viewport.ScrollableHeight < 1 && Viewport.VerticalOffset > 0) Viewport.ScrollToTop();
+    }
+
+    private void UpdateShell(ShapeLayout? shape)
+    {
+        if (clayDirty || activeShape != shape)
+        {
+            clayDirty = false;
+            Shell.Clip = OutlineEdge.Data = shape == null ? null :
+                Silhouette.GeometryFor(appearance.Outline, shape.Value.Width, shape.Value.Height);
+            RenderClay(shape);
+        }
+    }
+
+    private void ResizeStarted(object sender, DragStartedEventArgs e)
+    {
+        if (sender is not Thumb { Tag: string edges } || !Native.GetCursorPos(out var p)) return;
+        resizeDrag = new(edges, new Point(p.X, p.Y), new Rect(Left, Top, ActualWidth, ActualHeight),
+            manualSize, VisualTreeHelper.GetDpi(this));
+        e.Handled = true;
+    }
+
+    private void ResizeMoved(object sender, DragDeltaEventArgs e)
+    {
+        if (resizeDrag is not { } drag || !Native.GetCursorPos(out var p)) return;
+        var delta = new Vector((p.X - drag.Start.X) / drag.Dpi.DpiScaleX, (p.Y - drag.Start.Y) / drag.Dpi.DpiScaleY);
+        ResizeFrom(drag.Window, drag.Edges, delta);
+        e.Handled = true;
+    }
+
+    internal void ResizeFrom(Rect origin, string edges, Vector delta)
+    {
+        var area = ShapeLayout.WorkArea(this);
+        bool left = edges.Contains('L'), top = edges.Contains('T');
+        double dw = left ? -delta.X : edges.Contains('R') ? delta.X : 0;
+        double dh = top ? -delta.Y : edges.Contains('B') ? delta.Y : 0;
+        if (baseShape is { } shape)
+        {
+            // The grip follows the bottom-right of the safe area, which can
+            // be well inside a concave outline. Project the drag onto its ray.
+            var ray = new Vector(shape.Content.Right, shape.Content.Bottom);
+            double scale = (origin.Width - Shadow) / shape.Width + delta * ray / ray.LengthSquared;
+            dw = shape.Width * scale + Shadow - origin.Width;
+        }
+        manualSize = new Size(Math.Clamp(origin.Width + dw, 1, area.Width),
+            Math.Clamp(origin.Height + dh, 1, area.Height));
+        SizeWorkspace(area);
+        if (left) Left = origin.Right - Width;
+        if (top) Top = origin.Bottom - Height;
+    }
+
+    private void ResizeFinished(object sender, DragCompletedEventArgs e)
+    {
+        if (resizeDrag is not { } drag) return;
+        resizeDrag = null;
+        if (e.Canceled)
+        {
+            manualSize = drag.Previous;
+            Left = drag.Window.Left;
+            Top = drag.Window.Top;
+            SizeWorkspace(ShapeLayout.WorkArea(this));
+        }
+        KeepOnScreen();
+        e.Handled = true;
+    }
+
+    private void ResetSize(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        e.Handled = true;
+        AutoSize();
+    }
+
+    internal void AutoSize()
+    {
+        manualSize = null;
+        SizeWorkspace(ShapeLayout.WorkArea(this));
+        KeepOnScreen();
+    }
+}
