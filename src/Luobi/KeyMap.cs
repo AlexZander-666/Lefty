@@ -26,13 +26,17 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
 {
     private const ModifierKeys Ctrl = ModifierKeys.Control;
     public static KeyMap Default { get; } = new(new(Key.D1, Ctrl), new(Key.D2, Ctrl),
-        new(Key.D3, Ctrl), new(Key.D4, Ctrl), new(Key.V, Ctrl | ModifierKeys.Alt),
-        new(Key.S, Ctrl | ModifierKeys.Alt), new(Key.S, Ctrl));
-    public static KeyMap Alternate { get; } = Default with
+        new(Key.D3, Ctrl), new(Key.D4, Ctrl), new(Key.D5, Ctrl), new(Key.G, Ctrl), new(Key.S, Ctrl));
+
+    // Existing custom maps remain readable. Prevent new global assignments from
+    // swallowing workspace commands before their window receives the keystroke.
+    internal static bool Reserved(Chord chord, int row) => chord.Modifiers == Ctrl &&
+        (chord.Key == Key.E || (row < 5 && chord.Key is Key.Q or Key.W or Key.R or Key.F or Key.D or Key.B));
+
+    internal KeyMap UpgradeDefaults() => this == (Default with
     {
-        Entry = new(Key.D4, Ctrl), Recent = new(Key.D5, Ctrl),
-        Desk = new(Key.Q, Ctrl | ModifierKeys.Alt), Scan = new(Key.E, Ctrl | ModifierKeys.Alt)
-    };
+        Pick = new(Key.V, Ctrl | ModifierKeys.Alt), Simulate = new(Key.S, Ctrl | ModifierKeys.Alt)
+    }) ? Default : this;
 
     [JsonIgnore]
     public bool Valid

@@ -135,13 +135,13 @@ internal partial class ShortcutEditor : Window
         }
         if (key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)
             return true;
-        if (key == Key.E && modifiers == ModifierKeys.Control)
+        var chord = new Chord(key, modifiers);
+        if (KeyMap.Reserved(chord, recording))
         {
-            Message.Text = L("Ctrl+E 已用于打开工作台和回改。请换一个组合键。",
-                "Ctrl+E opens the workspace or edits a draft. Choose another shortcut.");
+            Message.Text = L($"{chord} 已用于工作台，请换一个组合键。",
+                $"{chord} is used in the workspace. Choose another shortcut.");
             return true;
         }
-        var chord = new Chord(key, modifiers);
         if (!chord.Valid)
         {
             Message.Text = L("请使用 Ctrl 或 Alt 加字母或数字。", "Use Ctrl or Alt with a letter or number.");

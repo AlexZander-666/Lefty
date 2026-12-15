@@ -131,7 +131,7 @@ internal partial class Quick : Window
         if (Writing.IsVisible)
         {
             if (modifiers == ModifierKeys.Control && key == Key.E) { Workspace(); return true; }
-            if ((modifiers == ModifierKeys.Control && key == Key.Enter) || IsSaveShortcut(key, modifiers))
+            if (IsSaveShortcut(key, modifiers))
             {
                 SaveEntry();
                 return true;

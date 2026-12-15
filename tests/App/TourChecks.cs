@@ -50,14 +50,18 @@ internal static partial class Checks
         foreach (string theme in new[] { "light", "dark", "ivory" })
         {
             var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
-            var map = KeyMap.Alternate with { Save = new Chord(Key.B, ModifierKeys.Control | ModifierKeys.Shift) };
+            var map = KeyMap.Default with
+            {
+                Entry = new Chord(Key.D2, ModifierKeys.Control), Recent = new Chord(Key.D1, ModifierKeys.Control),
+                Save = new Chord(Key.B, ModifierKeys.Control | ModifierKeys.Shift)
+            };
             var tour = new Tour(style, map, id => id != 'O', motion: theme == "light")
                 { ShowActivated = false, Opacity = 0, Topmost = false };
             tour.Show();
             try
             {
                 await tour.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-                Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+4") &&
+                Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+2") &&
                     tour.Description.Text.Contains("Ctrl+Shift+B"), "tour uses active and customized keys");
                 Expect(tour.Scene.HasAnimatedProperties == (theme == "light"), "tour respects reduced motion");
                 if (theme == "dark" && !english)
@@ -78,8 +82,12 @@ internal static partial class Checks
                     Expect(tour.Step == i && tour.Description.DesiredSize.Height <= tour.CopyArea.ActualHeight &&
                         tour.Next.IsVisible && tour.Skip.IsVisible, "tour navigation and layout " + name);
                     if (english) EnglishSurface(tour, name);
-                    if (i == 3) Expect(!tour.Description.Text.Contains("Ctrl+Alt+E") &&
+                    if (i == 3) Expect(!tour.Description.Text.Contains("Ctrl+4") &&
                         tour.Description.Text.Contains(english ? "tray" : "托盘"), "unavailable capture shortcut uses menu");
+                    if (i == 4) Expect(tour.Description.Text.Contains("Ctrl+5") && tour.Description.Text.Contains("Ctrl+D"),
+                        "tour shows the separate pick and insert steps");
+                    if (i == 5) Expect(tour.Description.Text.Contains("Ctrl+G"), "tour shows temporary confirmation key");
+                    if (i == 6) Expect(tour.Description.Text.Contains("Ctrl+B"), "tour uses the local appearance shortcut");
                     if (snapshots != null)
                     {
                         var view = (FrameworkElement)tour.Content;

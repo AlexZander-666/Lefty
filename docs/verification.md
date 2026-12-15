@@ -1,4 +1,42 @@
-# 纸波纹 · Zephyr v1.1 验证报告
+# 纸波纹 · Zephyr v1.2 验证报告
+
+2026-12-15，Windows 11 x64 与 macOS 26 托管构建机。仅使用合成草稿和专用测试窗口。旧版本的功能限制与备用按键不适用于 1.2。
+
+| 环境 | 通过数 | 结果 |
+| --- | ---: | --- |
+| Windows 屏幕取词 | 27 | 本机 OCR、筛选和异常输入 |
+| Windows 编辑引擎 | 52 | 回改、中英标点和撤销 |
+| Windows 独立送达 | 60 | 写入校验、拒写、回读 |
+| Windows 桌面集成 | 439 | 版本迁移、50 条记录、双语动画、三主题、键位冲突、跨进程写入与模拟输入 |
+| Windows 合计 | 578 | .NET 8.0.423，Release 构建零警告、零错误，测试无跳过 |
+| macOS 通用程序 | 183 | [解压验签及自测](https://github.com/AlexZander-666/Luobi/actions/runs/49487323018)，双架构编译，含 AppKit 合成按键和离屏绘制 |
+
+### 功能与回归
+
+- 两端均移除版本选择及降级删除。旧版配置按当前语言和主题恢复暂存颜色与轮廓。新配置无版本字段。第 51 条只替换最早一条，切换外观保留记录。退出仍清除全部内存草稿。
+- Windows 七步，Mac 六步。两端演示均使用合成文字。检查中英文、明亮 / 暗黑 / 米白主题、前后翻页、跳过、重开和减少动态效果。Windows 另测真实计时推进、结束清理、只读偏好目录、前台焦点恢复和快捷键中断。Mac 检查各步起止画面差异和按钮对比度。Mac 托管环境使用减少动态效果，未验证实体设备连续动画与权限。
+- Windows 测试机的 Ctrl+1、Ctrl+2、Ctrl+3 已被占用。产品固定默认布局，在托盘提示冲突，教程显示菜单路径。已验证 Ctrl+4、Ctrl+5 能注册。早期自测固定的替代组合也被占用，导致跳过注册释放检查。现先实测默认键，遇冲突时单独探测六组空闲的测试组合，验证用户改键与释放，测试配置不落盘。Ctrl+D 必须在草稿获焦、有落点时确认，按住不重复，写入后解绑。
+- 首次英文教程渲染发现语言切换按钮混入中文，改用 English / Chinese，并复测英文界面。Mac 原生按钮离屏文字缺失的修复和复测见 [Mac 复核](mac-review.md)。Mac 的 Control+Q/W/R 在面板内生效，保留系统的 Control+B/E 文本导航和 Command 编辑键。全局组合仍可能与其他应用或自定义系统设置冲突。参见 [Windows 快捷键](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)和 [Mac 快捷键](https://support.apple.com/en-us/102650)。
+
+Mac 从快写按 Control+Q 进工作台，不保存或清除原文。继续按打开输入面板，并按拼音、英文、手写、符号的顺序轮换。测试覆盖完整循环、未提交拼音的保留和 Esc 返回草稿。英文界面初次打开输入面板仍从英文开始。
+
+### 动画实现与复测
+
+参考 [Microsoft WPF-Samples](https://github.com/microsoft/WPF-Samples) 的 Animation 示例（MIT）和 [WPF 动画时间线](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/graphics-multimedia/storyboards-overview)。Windows 使用 WPF 的 DoubleAnimation，Mac 使用 AppKit 的 NSView 和可取消的短时任务。也评估了 [Lottie](https://github.com/airbnb/lottie-ios)，原生绘制能直接复用现有主题及实时快捷键，无需另加播放器、动画文件或联网依赖。
+
+在仓库根目录依次执行。附加启动测试单独计 7 项，带实际取图的桌面测试共 440 项，均不叠加到 578 项。Mac 运行 `bash scripts/package-mac.sh`。Windows 未签名，Mac 只做临时签名，未做 Apple 公证、实体机录屏和辅助功能授权测试。实际使用请先保存重要文字。
+
+```powershell
+.\scripts\test.ps1
+.\scripts\package.ps1
+.\scripts\package-lite.ps1
+.\dist\ZBW-v1.2-win-x64\ZBW.exe --self-test --startup-only | Write-Output
+.\dist\ZBW-v1.2-win-x64\ZBW.exe --self-test --snapshots --capture-fixture | Write-Output
+```
+
+---
+
+## 历史记录 · v1.1
 
 2026-12-15，Windows 11 x64，.NET 8 SDK 8.0.423，macOS 26 GitHub 托管构建机。两个平台都使用合成草稿，未读取用户的个人窗口、剪贴板或历史。测试结果针对本次版本与环境。
 

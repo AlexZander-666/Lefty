@@ -24,8 +24,7 @@ internal sealed class DesktopSession : IDisposable
     private ShortcutEditor? editor;
     internal Tour? Tutorial { get; private set; }
     private Action? returnFromTour;
-    private KeyMap automatic = KeyMap.Default;
-    internal KeyMap Map => profile.Shortcuts ?? automatic;
+    internal KeyMap Map => profile.Shortcuts ?? KeyMap.Default;
     private string T(string zh, string en) => profile.Current.English ? en : zh;
 
     internal DesktopSession(AppearanceProfile settings, Desk? workbench = null)
@@ -50,28 +49,9 @@ internal sealed class DesktopSession : IDisposable
         tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowEntry(); };
         conflicts = Register(Map);
-        if (profile.Shortcuts == null && (!QuickKeysRegistered || !HasKey('L') || !HasKey('O')))
-        {
-            int registered = keys.Count;
-            ReleaseKeys();
-            var other = Register(KeyMap.Alternate);
-            if (keys.Count > registered && QuickKeysRegistered)
-            {
-                automatic = KeyMap.Alternate;
-                conflicts = other;
-            }
-            else
-            {
-                ReleaseKeys();
-                conflicts = Register(Map);
-            }
-        }
         RefreshMenu();
         tray.Visible = true;
         if (!Program.Testing) StartWelcome(Path.Combine(Path.GetDirectoryName(AppearanceStore.FilePath)!, "tour-seen"));
-        if (automatic == KeyMap.Alternate && !Program.Testing)
-            tray.ShowBalloonTip(4500, tray.Text, T("默认快捷键被占用。Ctrl+4 快写，Ctrl+5 最近记录。",
-                "Default keys in use. Ctrl+4 opens Quick Note, Ctrl+5 opens Recent."), Forms.ToolTipIcon.Info);
         if (conflicts.Length == 0) return;
         string warning = T("快捷键冲突，请使用托盘。", "Shortcut unavailable. Use the tray.") + " " + conflicts;
         if (desk != null) desk.Inform(warning, true);
@@ -136,7 +116,11 @@ internal sealed class DesktopSession : IDisposable
         finally
         {
             editor = null;
-            if (keys.Count == 0 && !disposed) conflicts = Register(Map);
+            if (keys.Count == 0 && !disposed)
+            {
+                conflicts = Register(Map);
+                RefreshMenu();
+            }
         }
     }
 
@@ -245,7 +229,8 @@ internal sealed class DesktopSession : IDisposable
     {
         var old = tray.ContextMenuStrip;
         var menu = new Forms.ContextMenuStrip();
-        string keysHint = Map.Entry + " / " + Map.Recent;
+        string Hint(int id, Chord chord) => HasKey(id) ? chord.ToString() : T("已占用 ", "Unavailable ") + chord;
+        string keysHint = QuickKeysRegistered ? Map.Entry + " / " + Map.Recent : T("右击查看快捷键", "Right-click for shortcuts");
         void Add(string label, Action action) => menu.Items.Add(label, null, (_, _) =>
         {
             if (confirming || disposed) return;
@@ -253,10 +238,10 @@ internal sealed class DesktopSession : IDisposable
             if (desk?.IsModal == true) { desk.Reveal(); return; }
             action();
         });
-        Add(T("快写", "Quick entry") + "    " + Map.Entry, ShowEntry);
-        Add(T("最近记录", "Recent") + "    " + Map.Recent, ShowRecent);
-        Add(T("工作台", "Workbench") + "    " + Map.Desk, ShowDesk);
-        Add(T("屏幕取词", "Capture text") + "    " + Map.Scan, () => { LeaveTour(); quick.Hide(); Workbench.DispatchShortcut('O'); });
+        Add(T("快写", "Quick entry") + "    " + Hint(Entry, Map.Entry), ShowEntry);
+        Add(T("最近记录", "Recent") + "    " + Hint(Recent, Map.Recent), ShowRecent);
+        Add(T("工作台", "Workbench") + "    " + Hint('L', Map.Desk), ShowDesk);
+        Add(T("屏幕取词", "Capture text") + "    " + Hint('O', Map.Scan), () => { LeaveTour(); quick.Hide(); Workbench.DispatchShortcut('O'); });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add(T("外观与语言", "Appearance and language"), () => { ShowDesk(); Workbench.OpenStudio(); });
         Add(T("恢复默认外观", "Restore default appearance"), () =>

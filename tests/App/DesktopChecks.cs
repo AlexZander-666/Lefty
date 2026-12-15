@@ -231,7 +231,10 @@ internal static partial class Checks
             Expect(panel.Bind(true, (nint)handle), "capture fixture: " + panel.Status.Text);
             panel.Reveal();
             Save(panel,"bound");
-            Expect(panel.Deliver(), "write to selected receiver: " + panel.Status.Text);
+            Expect(panel.HandleKey(System.Windows.Input.Key.D, System.Windows.Input.ModifierKeys.Control, repeat: true)
+                && panel.Write.IsVisible && panel.Write.IsEnabled, "holding Ctrl+D never consumes a binding");
+            Expect(panel.HandleKey(System.Windows.Input.Key.D, System.Windows.Input.ModifierKeys.Control),
+                "Ctrl+D confirms writing to the selected test receiver");
             child.StandardInput.WriteLine("read");
             var actual = await Receive();
             Expect(actual == "甲我推荐这个。乙", $"actual cross-process text (length {actual?.Length}, draft {panel.Editor.Text.Length})");

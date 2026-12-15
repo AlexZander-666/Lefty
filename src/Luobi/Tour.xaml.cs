@@ -82,8 +82,8 @@ internal partial class Tour : Window
                   $". Select with ↑ or ↓ and press Enter to copy. Paste it where you need it. Only the latest {Quick.HistoryLimit} notes are kept. Quitting clears them all.")),
             2 => (L("在工作台修改草稿", "Revise in the workspace"),
                 Open('L', map.Desk, "工作台", "Workbench") +
-                L("。这里有独立的草稿。点键盘图标切换输入方式，按 Ctrl+E 回改，点选预览应用修改。Ctrl+Z 可撤销。",
-                  ". Start a separate draft. Click the keyboard for input options. Press Ctrl+E to revise, then choose a preview to apply it. Ctrl+Z undoes the edit.")),
+                L("。按住 Ctrl，按 Q 用拼音、W 手写、R 选符号、F 输英文。按 Ctrl+E 回改，点选预览应用修改。Ctrl+Z 可撤销。",
+                  ". Hold Ctrl and press Q for Pinyin, W for ink, R for symbols or F for English. Press Ctrl+E to revise. Click a preview to apply it. Ctrl+Z undoes the edit.")),
             3 => (L("框选屏幕上的文字", "Capture text from your screen"),
                 Open('O', map.Scan, "屏幕取词", "Capture text") +
                 L("，拖动框选文字。本机识别后，输入原文或拼音首字母筛选，核对后点选候选插入工作台。",
@@ -91,14 +91,14 @@ internal partial class Tour : Window
             4 => (L("核对落点，再写入", "Check the target before inserting"),
                 (available('V') ? L($"在目标输入框按 {map.Pick}。", $"Press {map.Pick} in the target field. ")
                     : L("点「选择落点」，再点目标输入框。", "Click Pick target, then click the destination field. ")) +
-                L("回到工作台核对落点，点「写入」。不会代按回车，每次写入都要重新选定落点。也可复制或拖出文字。",
-                  "Verify it in the workspace and click Insert. Zephyr never presses Enter. Pick again for each insertion. You can also copy or drag text.")),
+                L("回到工作台核对落点，点「写入」或在草稿框按 Ctrl+D。不会代按回车，每次写入都要重新选定落点。",
+                  "Verify it in the workspace. Click Insert or press Ctrl+D in the draft. Zephyr never presses Enter. Pick again for each insertion.")),
             5 => (L("逐字输入一行文字", "Type one line into another app"),
                 L($"在工作台点「更多」→「模拟键盘输入」。30 秒内点选允许自动输入的普通文本框，按 {map.Simulate} 确认。切换焦点可停止，请核对结果。",
                   $"Choose More → Simulate typing. Within 30 seconds, focus a plain field that allows automation. Press {map.Simulate} to confirm. Change focus to stop. Check the result.")),
             _ => (L("调成喜欢的样子", "Make it yours"),
-                L("在工作台按 Ctrl + 逗号键。切换语言和主题、调色、手绘轮廓或导入素描后，点「应用」。右击托盘图标可改快捷键或重看教程。",
-                  "Press Ctrl+, in the workspace. Set a language, theme or color, draw a shape or import a sketch, then click Apply. Right-click the tray icon for shortcuts or this tour."))
+                L("在工作台按 Ctrl+B。切换语言和主题、调色、手绘轮廓或导入素描后，点「应用」。右击托盘图标可改快捷键或重看教程。",
+                  "Press Ctrl+B in the workspace. Set a language, theme or color, draw a shape or import a sketch, then click Apply. Right-click the tray icon for shortcuts or this tour."))
         };
         AutomationProperties.SetName(Heading, $"{Position.Text}  {Heading.Text}");
         AutomationProperties.SetHelpText(Heading, Description.Text);

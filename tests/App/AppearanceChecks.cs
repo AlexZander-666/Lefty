@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -86,16 +87,33 @@ internal static partial class Checks
             "notch excludes input outside silhouette");
         Expect(panel.Editor.IsVisible && panel.Editor.ActualWidth > 250 && panel.Viewport.ScrollableHeight < 1,
             "custom window fits core controls");
-        panel.ShowTools();
+        Expect(panel.HandleKey(Key.E, ModifierKeys.Control), "Ctrl+E opens revision tools");
         await Render();
         Save(panel, "custom-tools");
         Expect(panel.New.IsKeyboardFocused, "custom tools retain input focus");
+        Expect(!panel.HandleKey(Key.D, ModifierKeys.Control), "Ctrl+D never writes from a tool field");
         panel.Fold();
         panel.Reveal();
         panel.ApplyAppearance(Appearance.Default);
         await Render();
         Expect(panel.Shell.Clip == null && panel.Editor.Text == "保留草稿与选区" && panel.Editor.IsKeyboardFocused,
             "restore rectangular window without losing draft");
+        Expect(!panel.HandleKey(Key.D, ModifierKeys.Control) &&
+            !panel.HandleKey(Key.Enter, ModifierKeys.Control) && !panel.HandleKey(Key.Enter, ModifierKeys.None) &&
+            !panel.HandleKey(Key.OemComma, ModifierKeys.Control) &&
+            !panel.HandleKey(Key.D1, ModifierKeys.Control | ModifierKeys.Shift) &&
+            !panel.HandleKey(Key.Q, ModifierKeys.Control, imeActive: true) &&
+            !panel.HandleKey(Key.ImeProcessed, ModifierKeys.Control) &&
+            !panel.HandleKey(Key.C, ModifierKeys.Control) && !panel.Drawer.IsVisible,
+            "unbound insert, old shortcuts, IME and native editing keys are left alone");
+        bool sawStudio = false;
+        _ = panel.Dispatcher.InvokeAsync(() =>
+        {
+            var studio = panel.OwnedWindows.OfType<Studio>().FirstOrDefault();
+            sawStudio = studio?.IsVisible == true;
+            studio?.Close();
+        }, DispatcherPriority.ApplicationIdle);
+        Expect(panel.HandleKey(Key.B, ModifierKeys.Control) && sawStudio, "Ctrl+B opens appearance");
         panel.Editor.Select(2,2);
         panel.ApplyAppearance(Appearance.Default with { Ivory = true, English = true });
         await Render();
@@ -115,12 +133,13 @@ internal static partial class Checks
         panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await CheckEnglish("english");
         Expect(panel.LatinPad.IsVisible && panel.LatinPad.IsKeyboardFocusWithin, "English UI opens English input first");
-        panel.InkMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Expect(panel.HandleKey(Key.W, ModifierKeys.Control) && panel.InkPad.IsVisible, "Ctrl+W opens ink");
         await CheckEnglish("ink-en");
-        panel.SymbolMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Expect(panel.HandleKey(Key.R, ModifierKeys.Control) && panel.Symbols.IsVisible, "Ctrl+R opens symbols");
         await CheckEnglish("symbols-en");
         Expect(((Button)panel.Characters.Children[0]).Content is ",", "English punctuation palette");
-        panel.TypeMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Expect(panel.HandleKey(Key.F, ModifierKeys.Control) && panel.LatinPad.IsVisible, "Ctrl+F opens English");
+        Expect(panel.HandleKey(Key.Q, ModifierKeys.Control) && panel.PinyinPad.IsVisible, "Ctrl+Q opens Pinyin");
         await CheckEnglish("pinyin-en");
         var map = panel.Shortcuts;
         panel.Shortcuts = KeyMap.Default with
@@ -130,8 +149,10 @@ internal static partial class Checks
         panel.ShowHelp();
         var notes = panel.Results.Children.OfType<TextBlock>().Select(item => item.Text).ToArray();
         Expect(notes[0].Contains("Ctrl+Alt+K") && notes[0].Contains("50") &&
-            notes.Any(text => text.Contains("Simulate typing") && text.Contains("Ctrl+Alt+S")) &&
-            notes.All(text => !text.Contains("Pro")), "help uses each configured shortcut once and has no tier labels");
+            notes.Any(text => text.Contains("Simulate typing") && text.Contains("Ctrl+G")) &&
+            notes.Any(text => text.Contains("Ctrl+5") && text.Contains("Ctrl+D")) &&
+            notes.All(text => !text.Contains("Pro") && !text.Contains("Ctrl+Enter")),
+            "help uses configured shortcuts without obsolete keys or tier labels");
         panel.Shortcuts = map;
         panel.ShowHelp();
         await CheckEnglish("help-en");

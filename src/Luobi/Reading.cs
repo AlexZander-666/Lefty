@@ -155,7 +155,7 @@ public partial class Desk
         checking = false;
         if (!requested || Native.GetForegroundWindow() != hwnd)
         {
-            StopFollowing("已暂停。按 Ctrl+Alt+L 回到草稿。");
+            StopFollowing("已暂停。按 {desk} 回到草稿。");
             return false;
         }
         reference = window;

@@ -91,17 +91,17 @@ public partial class Desk
     {
         ShowDrawer("纸波纹   /   使用指南");
         AddNote(appearance.English
-            ? $"{Shortcuts.Entry} Quick entry. {Shortcuts.Save} or Ctrl+Enter saves and hides. {Shortcuts.Recent} shows up to {Quick.HistoryLimit} notes. Scroll to select, Enter copies. Quit clears all notes."
-            : $"{Shortcuts.Entry} 快写，{Shortcuts.Save} 或 Ctrl+Enter 保存并隐藏。{Shortcuts.Recent} 查看最近 {Quick.HistoryLimit} 条记录，滚轮选择，回车复制。退出清除记录。");
-        Note("Ctrl+Alt+L   唤起、续写或收起。拖动标题栏可挪开小窗。");
-        Note("Ctrl+,   外观与形状。可在托盘菜单恢复默认外观，不影响草稿。");
-        Note("Ctrl+Shift+1 拼音，Ctrl+Shift+2 手写，Ctrl+Shift+3 符号，Ctrl+Shift+4 英文。按 Esc 返回草稿。");
+            ? $"{Shortcuts.Entry} Quick entry. {Shortcuts.Save} saves and hides. Ctrl+E opens the workspace. {Shortcuts.Recent} shows up to {Quick.HistoryLimit} notes. Scroll to select, Enter copies. Quit clears all notes."
+            : $"{Shortcuts.Entry} 快写，{Shortcuts.Save} 保存并隐藏，Ctrl+E 打开工作台。{Shortcuts.Recent} 查看最近 {Quick.HistoryLimit} 条记录，滚轮选择，回车复制。退出清除记录。");
+        Note("{desk}   唤起、续写或收起。拖动标题栏可挪开小窗。");
+        Note("Ctrl+B   外观与形状。可在托盘菜单恢复默认外观，不影响草稿。");
+        Note("Ctrl+Q 拼音，Ctrl+W 手写，Ctrl+R 符号，Ctrl+F 英文。按 Esc 返回草稿。");
         Note("拼音支持全拼和首字母。空格选首项、数字选词，减号与等号翻页，回车输入原拼写。");
         Note("双光标   打开后在一个参考窗口浏览，鼠标松开时尝试把键盘交还草稿。进入其他编辑框时自动暂停。");
-        Note("Ctrl+Alt+V   在目标输入框按此键选定落点。回到纸波纹核对后按 Ctrl+Enter 写入。");
+        Note("{pick}   在目标输入框按此键选定落点。核对后在草稿框按 Ctrl+D 确认写入。");
         Note("拖出文字   按住此按钮拖进支持文字拖放的网页或文档。");
-        Note("模拟键盘输入   选择允许自动输入的普通文本框后按 Ctrl+Alt+K 确认。仅输入单行文字，切换焦点或按 Ctrl+Alt+L 停止。");
-        Note("Ctrl+Alt+O   框选取词，输入缩写筛选，点选插入。");
+        Note("模拟键盘输入   选择允许自动输入的普通文本框后按 {simulate} 确认。仅输入单行文字，切换焦点或按 {desk} 停止。");
+        Note("{scan}   框选取词，输入缩写筛选，点选插入。");
         Note("Ctrl+E   改词或给停顿补标点。Ctrl+Z 撤销。Esc 返回或收起。");
         Note("搜索会把选中文字或整份草稿交给必应。复制会替换系统剪贴板。退出请右击托盘图标。");
         if (Conflicts.Length > 0) AddNote((appearance.English ? "Unavailable shortcuts: " : "以下快捷键被占用：") + Conflicts);

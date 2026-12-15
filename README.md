@@ -20,17 +20,17 @@
 
 右击托盘图标或打开工作台「更多」→「新手教程」可随时重看。教程右上角可以临时切换中英文。切换整个软件的语言请打开「外观与语言」。
 
-以下使用 Windows 默认按键。首次启动时，若默认组合已被占用，纸波纹会尝试切换到下表的备用方案。右击托盘图标查看实际按键。手动设置的快捷键不会自动替换。
+以下是 Windows 的统一默认组合。全局操作用左手数字区，窗口内操作用字母区。快捷键被占用时，系统托盘会标明冲突。可点菜单打开相应功能，或在「快捷键…」改键。纸波纹不会自动切换布局，也不会改系统设置。
 
-| 功能 | 快写 | 最近记录 | 工作台 | 屏幕取词 |
-| --- | --- | --- | --- | --- |
-| 默认 | `Ctrl+1` | `Ctrl+2` | `Ctrl+3` | `Ctrl+4` |
-| 备用 | `Ctrl+4` | `Ctrl+5` | `Ctrl+Alt+Q` | `Ctrl+Alt+E` |
+| 全局操作 | 快写 | 最近记录 | 工作台 | 屏幕取词 | 选定落点 |
+| --- | --- | --- | --- | --- | --- |
+| 默认 | `Ctrl+1` | `Ctrl+2` | `Ctrl+3` | `Ctrl+4` | `Ctrl+5` |
+
 
 ## 快写与最近记录
 
 1. 启动、左击系统托盘图标或按 **Ctrl+1**，在快写框输入文字。回车换行，**Esc** 收起，重新打开可以续写。毛玻璃效果随 Windows 版本和透明度设置而变化。
-2. 按 **Ctrl+S** 或 **Ctrl+Enter** 将这一条存入本次运行的最近记录，清空并收起快写框。保存不改动剪贴板。每条最多 32,767 个 UTF-16 单元。
+2. 按 **Ctrl+S** 将这一条存入本次运行的最近记录，清空并收起快写框。保存不改动剪贴板。每条最多 32,767 个 UTF-16 单元。
 3. 按 **Ctrl+2**，用滚轮或 ↑ ↓ 选择，回车或单击记录即可复制全文并收起。到目标位置自行粘贴。点「清空」后需要再确认一次。
 
 最近记录保留最新 50 条，超出时移除最早的一条。**退出会清除所有快写、最近记录和工作台草稿。** 重要文字请先另存。快写和工作台各有一份草稿，切换时不会互相覆盖。要在工作台继续编辑快写，可从最近记录复制，再到工作台粘贴。
@@ -41,26 +41,26 @@
 
 | 操作 | 默认按键 | 用法 |
 | --- | --- | --- |
-| 拼音 | `Ctrl+Shift+1` | 输入 `nihao` 或 `nh`，空格取首项，1–6 选词，− / = 翻页，回车输入原拼音。用 v 表示 ü |
-| 手写 | `Ctrl+Shift+2` | 用鼠标或笔书写，停笔后点选候选字 |
-| 符号 | `Ctrl+Shift+3` | 选择标点、数学符号、箭头或表情 |
-| 英文 | `Ctrl+Shift+4` | 直接键入，或点屏幕键盘，⇧ 切换一次大写或上档符号 |
+| 拼音 | `Ctrl+Q` | 输入 `nihao` 或 `nh`，空格取首项，1–6 选词，− / = 翻页，回车输入原拼音。用 v 表示 ü |
+| 手写 | `Ctrl+W` | 用鼠标或笔书写，停笔后点选候选字 |
+| 符号 | `Ctrl+R` | 选择标点、数学符号、箭头或表情 |
+| 英文 | `Ctrl+F` | 直接键入，或点屏幕键盘，⇧ 切换一次大写或上档符号 |
 | 屏幕取词 | `Ctrl+4` | 框选屏幕区域，按原文、英文片段或拼音首字母筛选，点选插入或回车取首项 |
 | 回改 | `Ctrl+E` | 例如把「明天下午三点见」中的「三点」改成「四点」，先看预览再确认。也可以补逗号、加括号或撤去末段。用 `Ctrl+Z` 撤销 |
 
-- **直接写入**　在外部输入框按 `Ctrl+Alt+V` 选定落点，或在工作台点「选择落点」后于 15 秒内单击目标。用 `Ctrl+3` 唤起工作台时也可能自动选中当前输入框。核对窗口与控件后点「写入」，或在工作台草稿框按 `Ctrl+Enter`。只插入文字，不代按回车。每次尝试后重新选定落点。
+- **直接写入**　在外部输入框按 `Ctrl+5` 选定落点，或在工作台点「选择落点」后于 15 秒内单击目标。用 `Ctrl+3` 唤起工作台时也可能自动选中当前输入框。核对窗口与控件后点「写入」，或在工作台草稿框按 `Ctrl+D`。只插入文字，不代按回车。每次尝试后重新选定落点。
 - **兼容性**　支持可核实的标准 Unicode Edit 和部分 RichEdit。标准 WPF TextBox 仅在仍为空时接收单行文字。密码框、只读框、目标改变或无法核验时会拒写。微信、网页和 Office 等应用的控件各异，遇到不确定提示，先核对结果，再考虑「复制」或「拖出文字」。
 - **双光标**　浏览一个参考窗口后，纸波纹会尝试把键盘焦点交还草稿。遇到可编辑区域、切换窗口或系统拒绝时会暂停。确认焦点后再打字。
 - **识别**　取词和手写需要对应的 Windows 语言组件。缺少时在系统语言选项中安装光学字符识别或手写功能。小字、相似字和多音字可能识别有误，请核对候选。
 
 ## 外观、模拟输入与快捷键
 
-所有功能免费开放。右击托盘图标选「外观与语言」，或在工作台按 **Ctrl+,**。选择中文或 English、明亮 / 暗黑 / 米白主题、强调色及外形，再点「应用」。界面语言与输入方式独立。升级时会恢复旧版暂存的自定义强调色和外形，沿用当前语言、主题与快捷键。
+所有功能免费开放。右击托盘图标选「外观与语言」，或在工作台按 **Ctrl+B**。选择中文或 English、明亮 / 暗黑 / 米白主题、强调色及外形，再点「应用」。界面语言与输入方式独立。升级时会恢复旧版暂存的自定义强调色和外形，沿用当前语言、主题与自定义快捷键。
 
 - **工作台外形**　在预览区按住左键画轮廓，或导入 PNG、JPEG、BMP。请用纯色背景的清晰闭合线条或透明剪影，文件不超过 16 MB、最长边不超过 8,192 像素、总计不超过 2,400 万像素。纸波纹提取最大的外轮廓。凹陷过深、留不下输入区时，请画宽一些。可从托盘「恢复默认外观」。
-- **模拟键盘输入**　在「更多」中开启，30 秒内点选允许自动输入的普通文本框，按 `Ctrl+Alt+S` 确认。仅限单行，最多 4,096 个 UTF-16 单元。切换焦点、点「停止」或按 `Ctrl+3` 可中断。已输入的文字会保留，请检查目标。
-- **自定义按键**　右击托盘图标选「快捷键…」。选中一行，按 Ctrl 或 Alt 加字母或数字，可叠加 Shift。`Ctrl+E` 是保留键。修改或恢复默认后点「应用」。
-- **快捷键冲突**　`Ctrl+1` 至 `Ctrl+4` 和 `Ctrl+Alt+V` 是全局键，可能影响浏览器切换标签等操作。可从托盘打开功能并换键，建议避开工作台内置组合。`Ctrl+S` 仅在快写内保存，`Ctrl+Alt+S` 仅在等待模拟输入确认时启用。
+- **模拟键盘输入**　在「更多」中开启，30 秒内点选允许自动输入的普通文本框，按 `Ctrl+G` 确认。仅限单行，最多 4,096 个 UTF-16 单元。切换焦点、点「停止」或按 `Ctrl+3` 可中断。已输入的文字会保留，请检查目标。
+- **自定义按键**　右击托盘图标选「快捷键…」。选中一行，按 Ctrl 或 Alt 加字母或数字，可叠加 Shift。全局按键需避开工作台的 `Ctrl+Q/W/E/R/F/B/D`。修改或恢复默认后点「应用」。
+- **快捷键冲突**　`Ctrl+1` 至 `Ctrl+5` 是全局键，可能影响浏览器切换标签等操作。可从托盘打开功能并换键，建议避开工作台内置组合。`Ctrl+S` 仅在快写内保存，`Ctrl+G` 仅在等待模拟输入确认时启用。
 
 ## 隐私与退出
 
@@ -74,12 +74,12 @@ Extract the entire ZIP on Windows 11 x64. Open **`ZBW.exe`** for the standard ed
 
 The animated tour opens once, including after upgrading from 1.1. Select **English** for the tour, use the arrow keys to navigate and choose **Replay** to repeat a demo. **Skip** or Esc takes you straight to Quick Note. Reopen **Getting Started** from the tray menu or **More** in the workspace.
 
-If the default shortcuts are unavailable at first launch, Zephyr tries **Ctrl+4** for Quick Note, **Ctrl+5** for recent notes, **Ctrl+Alt+Q** for the workspace and **Ctrl+Alt+E** for text capture. Check the tray menu for active shortcuts. Custom shortcuts stay as configured.
+Zephyr uses the same default shortcuts on every Windows PC. The tray menu marks unavailable shortcuts. You can open each tool from the menu or choose **Shortcuts** to change a binding. Global shortcuts can override app-specific actions such as switching browser tabs.
 
-1. Open the workspace, press **Ctrl+,** and select **English**, then **Apply**. English input is selected by default in English mode. You can still choose another input method without changing your draft.
-2. **Ctrl+1** opens Quick Note. **Ctrl+S** or **Ctrl+Enter** saves the note in memory and hides the window. **Esc** keeps unfinished text. Press **Ctrl+2**, scroll or use the arrow keys, then press Enter or click a note to copy it. Paste it where you need it.
-3. **Ctrl+3** opens a separate workspace. Use **Ctrl+Shift+1 / 2 / 3 / 4** for Pinyin, handwriting, symbols or English. **Ctrl+4** captures text and **Ctrl+E** opens revision tools. To insert a draft, press **Ctrl+Alt+V** in the destination field, verify the target, then click **Insert**. If verification fails, check the field before using Copy or Drag text.
-4. Choose **Shortcuts** in the tray menu to change global hotkeys that conflict with other apps. **Ctrl+,** in the workspace opens themes, custom colors and drawn or imported outlines. For **More → Simulate typing**, choose a permitted text field, press **Ctrl+Alt+S** within 30 seconds and check the result.
+1. Open the workspace, press **Ctrl+B** and select **English**, then **Apply**. English input is selected by default in English mode. You can still choose another input method without changing your draft.
+2. **Ctrl+1** opens Quick Note. **Ctrl+S** saves the note in memory and hides the window. **Esc** keeps unfinished text. Press **Ctrl+2**, scroll or use the arrow keys, then press Enter or click a note to copy it. Paste it where you need it.
+3. **Ctrl+3** opens a separate workspace. Use **Ctrl+Q / W / R / F** for Pinyin, handwriting, symbols or English. **Ctrl+4** captures text and **Ctrl+E** opens revision tools. To insert a draft, press **Ctrl+5** in the destination field, verify the target, then click **Insert** or press **Ctrl+D** in the draft. If verification fails, check the field before using Copy or Drag text.
+4. Choose **Shortcuts** in the tray menu to change global hotkeys that conflict with other apps. **Ctrl+B** in the workspace opens themes, custom colors and drawn or imported outlines. For **More → Simulate typing**, choose a permitted text field, press **Ctrl+G** within 30 seconds and check the result.
 
 All features are free. Zephyr keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Only preferences and shape data persist. Copy updates the clipboard. Search sends the selection or draft to Bing.
 

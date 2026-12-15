@@ -28,7 +28,7 @@ public partial class Desk : Window
         }
     }
     private nint hwnd;
-    private bool quitting, busy, waiting, clicked;
+    private bool quitting, busy, waiting, clicked, composing;
     private long deadline;
     private System.Drawing.Point clickOrigin;
     private int pickVersion;
@@ -46,6 +46,11 @@ public partial class Desk : Window
         profile = initial;
         InitializeComponent();
         Palette.Apply(this, profile.Current);
+        TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => composing = true);
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(this, (_, e) =>
+            composing = e.TextComposition.CompositionText.Length != 0);
+        TextCompositionManager.AddPreviewTextInputHandler(this, (_, _) => composing = false);
+        LostKeyboardFocus += (_, _) => composing = false;
         PinyinPad.Accepted += CommitCandidate;
         InkPad.Accepted += CommitCandidate;
         LatinPad.Accepted += CommitCandidate;
@@ -161,37 +166,46 @@ public partial class Desk : Window
         EndPick();
     }
 
-    private void WindowKey(object sender, KeyEventArgs e)
+    private void WindowKey(object sender, KeyEventArgs e) =>
+        e.Handled = HandleKey(e.Key, Keyboard.Modifiers, composing, e.IsRepeat);
+
+    internal bool HandleKey(Key key, ModifierKeys modifiers, bool imeActive = false, bool repeat = false)
     {
-        if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+        if (imeActive || key is Key.ImeProcessed or Key.DeadCharProcessed) return false;
+        if (key == Key.Escape && modifiers == ModifierKeys.None)
         {
-            if (CancelTyping()) { e.Handled = true; return; }
-            if (PinyinPad.IsVisible && PinyinPad.ClearComposition()) { e.Handled = true; return; }
+            if (CancelTyping() || (PinyinPad.IsVisible && PinyinPad.ClearComposition())) return true;
             if (waiting) { EndPick(); Inform("已取消选择。"); }
             else if (Drawer.IsVisible) { CloseDrawer(); Editor.Focus(); }
             else Fold();
-            e.Handled = true;
+            return true;
         }
-        if (Keyboard.Modifiers == ModifierKeys.Control)
+        if (modifiers == ModifierKeys.Control)
         {
-            if (e.Key == Key.E) { ShowTools(); e.Handled = true; }
-            if (e.Key == Key.OemComma) { OpenStudio(); e.Handled = true; }
-            if (e.Key == Key.Enter && Editor.IsKeyboardFocused) { Deliver(); e.Handled = true; }
+            switch (key)
+            {
+                case Key.Q: ShowInput(TypeMode); break;
+                case Key.W: ShowInput(InkMode); break;
+                case Key.R: ShowInput(SymbolMode); break;
+                case Key.F: ShowInput(EnglishMode); break;
+                case Key.E: ShowTools(); break;
+                case Key.B: if (!repeat) OpenStudio(); break;
+                case Key.D when Editor.IsKeyboardFocused && target != null && Write.IsEnabled:
+                    if (!repeat) Deliver();
+                    break;
+                default: return false;
+            }
+            return true;
         }
-        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) &&
-            e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4)
-        {
-            ShowInput(e.Key == Key.D1 ? TypeMode : e.Key == Key.D2 ? InkMode : e.Key == Key.D3 ? SymbolMode : EnglishMode);
-            e.Handled = true;
-        }
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
+        if (key == Key.Enter && modifiers == ModifierKeys.None &&
             (Query.IsKeyboardFocused || New.IsKeyboardFocused || Old.IsKeyboardFocused) &&
             Results.Children.Count > 0 && Results.Children[0] is Button first &&
             (Query.IsKeyboardFocused || Results.Children.Count == 1))
         {
             first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            e.Handled = true;
+            return true;
         }
+        return false;
     }
 
     private void HeaderDrag(object sender, MouseButtonEventArgs e)
@@ -277,16 +291,16 @@ public partial class Desk : Window
         UpdateShortcutHints();
     }
 
-    private string HintKeys(string text) => System.Text.RegularExpressions.Regex.Replace(text,
-        @"Ctrl\+Alt\+[LOKV]", match => (match.Value[^1] switch
-        {
-            'L' => Shortcuts.Desk, 'O' => Shortcuts.Scan, 'K' => Shortcuts.Simulate, _ => Shortcuts.Pick
-        }).ToString());
+    private string HintKeys(string text) => text
+        .Replace("{desk}", Shortcuts.Desk.ToString())
+        .Replace("{scan}", Shortcuts.Scan.ToString())
+        .Replace("{simulate}", Shortcuts.Simulate.ToString())
+        .Replace("{pick}", Shortcuts.Pick.ToString());
 
     internal void UpdateShortcutHints()
     {
-        Pick.ToolTip = HintKeys(this.T("选择输入框  Ctrl+Alt+V"));
-        Scan.ToolTip = HintKeys(this.T("屏幕取词  Ctrl+Alt+O"));
+        Pick.ToolTip = HintKeys(this.T("选择输入框  {pick}"));
+        Scan.ToolTip = HintKeys(this.T("屏幕取词  {scan}"));
     }
 
     internal void Inform(string message, bool error = false)
@@ -335,7 +349,7 @@ public partial class Desk : Window
         clicked = false;
         deadline = Environment.TickCount64 + 15000;
         RefreshTarget();
-        Inform("15 秒内选择，Ctrl+Alt+L 取消。");
+        Inform("15 秒内选择，{desk} 取消。");
         pick.Start();
     }
     private void EndPick()
@@ -375,7 +389,7 @@ public partial class Desk : Window
             {
                 target = null;
                 RefreshTarget();
-                Inform("请点击文本框内部，或在框内按 Ctrl+Alt+V。", true);
+                Inform("请点击文本框内部，或在框内按 {pick}。", true);
             }
         }
         else Inform("目标窗口已切换，请重新选择。", true);

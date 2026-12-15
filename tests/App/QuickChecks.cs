@@ -101,11 +101,13 @@ internal static partial class Checks
                 "rounded frame includes the last line after resizing");
             quick.Entry.Clear();
             quick.Configure(light);
-            quick.HandleKey(Key.Enter, ModifierKeys.Control);
+            quick.HandleKey(Key.S, ModifierKeys.Control);
             Expect(quick.IsVisible && !quick.HasDraft, "empty quick note stays open");
             quick.Entry.Text = "未存";
-            Expect(!quick.HandleKey(Key.Enter, ModifierKeys.Control, true) && quick.IsVisible &&
-                !quick.HandleKey(Key.Enter, ModifierKeys.None), "IME composition and plain return untouched");
+            Expect(!quick.HandleKey(Key.S, ModifierKeys.Control, true) &&
+                !quick.HandleKey(Key.E, ModifierKeys.Control, true) &&
+                !quick.HandleKey(Key.Enter, ModifierKeys.Control) && !quick.HandleKey(Key.Enter, ModifierKeys.None) &&
+                quick.Count == 0 && quick.IsVisible && !opened, "IME composition and return keys untouched");
             quick.HandleKey(Key.Escape, ModifierKeys.None);
             Expect(!quick.IsVisible && quick.HasDraft, "Escape hides but retains pending text");
             quick.ShowEntry();
@@ -113,11 +115,11 @@ internal static partial class Checks
             Expect(opened && !quick.IsVisible && quick.Entry.Text == "未存", "open workspace without losing quick text");
             quick.ShowEntry();
             quick.Entry.Text = new string('x', 32768);
-            quick.HandleKey(Key.Enter, ModifierKeys.Control);
+            quick.HandleKey(Key.S, ModifierKeys.Control);
             Expect(quick.IsVisible && quick.Entry.Text.Length == 32768 && quick.Count == 0, "oversized note retained for correction");
             quick.Entry.Text = "第一行\r\nSecond line ✨";
             string exact = quick.Entry.Text;
-            quick.HandleKey(Key.Enter, ModifierKeys.Control);
+            quick.HandleKey(Key.S, ModifierKeys.Control);
             Expect(!quick.IsVisible && quick.Count == 1 && quick.Entry.Text.Length == 0 && !quick.Entry.CanUndo &&
                 quick.HasDraft && copied == null, "save clears entry and undo without changing clipboard");
             quick.ShowEntry();
@@ -209,8 +211,9 @@ internal static partial class Checks
                 "save with custom shortcut");
             quick.ShowEntry();
             quick.Entry.Text = new string('x', 32767);
-            Expect(quick.HandleKey(Key.Enter, ModifierKeys.Control) && quick.Count == 3 && !quick.IsVisible,
-                "Ctrl+Enter fallback still saves the maximum size");
+            Expect(!quick.HandleKey(Key.Enter, ModifierKeys.Control) &&
+                quick.HandleKey(Key.D, ModifierKeys.Control | ModifierKeys.Shift) &&
+                quick.Count == 3 && !quick.IsVisible, "only the configured shortcut saves a maximum-size note");
             quick.ShowEntry();
             quick.Entry.Text = "临时内容";
         }

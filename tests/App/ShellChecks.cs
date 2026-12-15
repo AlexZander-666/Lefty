@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace Luobi;
 
@@ -113,20 +115,36 @@ internal static partial class Checks
         using var session = new DesktopSession(AppearanceProfile.Default, panel);
         session.Start();
         defaults = session.Map;
+        Expect(defaults == KeyMap.Default, "occupied keys keep the same default layout");
         Console.WriteLine($"Active map: {defaults.Entry}, {defaults.Recent}, {defaults.Desk}, {defaults.Scan}");
         Expect(session.HasTray, "tray created with app icon");
         Expect(!session.HasKey('V') && panel.Status.Text.Contains("冲突"), "hotkey conflict visible");
         Console.WriteLine($"Hotkey availability: entry/history={session.QuickKeysRegistered}, workspace={session.HasKey('L')}, capture={session.HasKey('O')}, pick={reserved}");
         Expect(session.TryKeys(defaults) != null, "conflicting map not saved");
         if (reserved) Native.UnregisterHotKey(testWindow, 77);
-        string? error = session.TryKeys(defaults);
+        // Exercise a complete registration even where another program owns Ctrl+1 to Ctrl+3.
+        var probe = defaults;
+        string? error = session.TryKeys(probe);
+        if (error != null)
+        {
+            Console.WriteLine("Default registration conflict verified: " + error);
+            const ModifierKeys testMods = ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift;
+            var free = Enumerable.Range((int)Key.A, 26).Select(k => new Chord((Key)k, testMods))
+                .Where(chord => chord.Register(testWindow, 79) && Native.UnregisterHotKey(testWindow, 79))
+                .Take(6).ToArray();
+            if (free.Length == 6)
+            {
+                probe = new(free[0], free[1], free[2], free[3], free[4], free[5], defaults.Save);
+                error = session.TryKeys(probe);
+            }
+        }
         if (error != null) Console.WriteLine("SKIP hotkeys already in use: " + error);
         else Expect(session.QuickKeysRegistered && session.HasKey('V'), "complete map restored");
         session.Dispose();
         Expect(!session.HasTray, "tray removed");
         if (error == null)
         {
-            foreach (var (id, key) in defaults.Global())
+            foreach (var (id, key) in probe.Global())
             {
                 Expect(key.Register(testWindow, 78), "released hotkey " + key);
                 Native.UnregisterHotKey(testWindow, 78);

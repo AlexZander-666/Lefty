@@ -83,7 +83,7 @@ public partial class Desk
         if (typing != null || busy || Program.Testing) return;
         if (!Shortcuts.Simulate.Register(hwnd, 'K'))
         {
-            Inform("Ctrl+Alt+K 已被占用，未开始模拟输入。", true);
+            Inform("{simulate} 已被占用，未开始模拟输入。", true);
             return;
         }
         armed = true;
@@ -93,7 +93,7 @@ public partial class Desk
         var request = typing = new CancellationTokenSource();
         TypingRow.Visibility = Visibility.Visible;
         FitEditor();
-        TypingGuide.Text = HintKeys(this.T("30 秒内点选允许模拟输入的文本框，按 Ctrl+Alt+K 确认。"));
+        TypingGuide.Text = HintKeys(this.T("30 秒内点选允许模拟输入的文本框，按 {simulate} 确认。"));
         TypingRow.BringIntoView();
         try { await Task.Delay(TimeSpan.FromSeconds(30), request.Token); }
         catch (OperationCanceledException) { return; }
@@ -107,7 +107,7 @@ public partial class Desk
         Native.UnregisterHotKey(hwnd, 'K');
         var window = Native.GetForegroundWindow();
         string text = Editor.Text;
-        TypingGuide.Text = HintKeys(this.T("正在逐字输入，按 Ctrl+Alt+L 停止。"));
+        TypingGuide.Text = HintKeys(this.T("正在逐字输入，按 {desk} 停止。"));
         var token = request.Token;
         var result = await Task.Run(() => SimulatedTyping.Run(text, window, token));
         if (typing != request) return;

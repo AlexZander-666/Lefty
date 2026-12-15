@@ -125,7 +125,7 @@ internal static class AppearanceStore
             var current = stored.Current;
             if (stored.ProPreview == false && stored.SavedPro is { } saved)
                 current = current with { Accent = saved.Accent, Outline = saved.Outline, Aspect = saved.Aspect };
-            var style = new AppearanceProfile(current, stored.Shortcuts);
+            var style = new AppearanceProfile(current, stored.Shortcuts?.UpgradeDefaults());
             style.Validate();
             return style;
         }

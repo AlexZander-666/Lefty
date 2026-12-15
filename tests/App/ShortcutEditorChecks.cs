@@ -33,6 +33,19 @@ internal static partial class Checks
         }
 
         int calls = 0;
+        var defaults = KeyMap.Default;
+        Expect(defaults.Valid && defaults.Entry.ToString() == "Ctrl+1" && defaults.Recent.ToString() == "Ctrl+2" &&
+            defaults.Desk.ToString() == "Ctrl+3" && defaults.Scan.ToString() == "Ctrl+4" &&
+            defaults.Pick.ToString() == "Ctrl+5" && defaults.Save.ToString() == "Ctrl+S" &&
+            defaults.Simulate.ToString() == "Ctrl+G", "all defaults use Control and one left-hand key");
+        var old = defaults with
+        {
+            Pick = new(Key.V, ModifierKeys.Control | ModifierKeys.Alt),
+            Simulate = new(Key.S, ModifierKeys.Control | ModifierKeys.Alt)
+        };
+        var customized = old with { Entry = new(Key.W, ModifierKeys.Control) };
+        Expect(old.UpgradeDefaults() == defaults && customized.UpgradeDefaults() == customized && customized.Valid,
+            "upgrade the exact old defaults without replacing custom assignments");
         KeyMap? submitted = null;
         var initial = KeyMap.Default with { Entry = new Chord(Key.K, ModifierKeys.Alt) };
         var editor = new ShortcutEditor(Appearance.Default, initial, value =>
@@ -56,6 +69,12 @@ internal static partial class Checks
             editor.Record(Key.E, ModifierKeys.Control);
             Expect(editor.Value == initial && editor.Message.Text.Contains("Ctrl+E") && !editor.Apply.IsEnabled,
                 "reserved workspace shortcut explains why it cannot be assigned");
+            foreach (var key in new[] { Key.Q, Key.W, Key.R, Key.F, Key.D, Key.B })
+            {
+                editor.Record(key, ModifierKeys.Control);
+                Expect(editor.Value == initial && editor.Message.Text.Contains("Ctrl+" + key) && !editor.Apply.IsEnabled,
+                    "workspace shortcut cannot be replaced by a new global key " + key);
+            }
             Expect(editor.Record(Key.Escape, ModifierKeys.None) && editor.Apply.IsEnabled && editor.Value == initial,
                 "escape cancels one recording");
             Start(0);
