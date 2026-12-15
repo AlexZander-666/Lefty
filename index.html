@@ -83,7 +83,15 @@
         </details>
       </div>
       <div id="preview" hidden>
-        <p class="notice" data-en="Lefty v1.3 adds capture tools inspired by Snow Shot. This preview covers the development build. The v1.1 download on the home page predates the rename and these features.">左助 v1.3 开发版参考 Snow Shot 扩展了截图工具。首页提供的是更名前发布的 v1.1，尚未包含下列新功能。</p>
+        <p class="notice" data-en="v1.3 is in development. The current download is v1.1.">v1.3 仍在开发中，首页提供 v1.1 下载。</p>
+        <details>
+          <summary><span data-en="Save and copy in one step">保存时同时复制</span><kbd>Ctrl + S</kbd></summary>
+          <p data-en="Lefty opens in the workspace. Press Ctrl+1 for Quick Note. Saving now replaces the clipboard and keeps up to 50 notes until you quit.">启动后进入工作台，按 Ctrl+1 打开快写。保存时会覆盖剪贴板，最近记录最多保留 50 条，退出即清空。</p>
+        </details>
+        <details>
+          <summary><span data-en="Arrange your favorite tools">把常用工具放到顺手的位置</span></summary>
+          <p data-en="Choose and reorder your favorite tools, change their shortcuts, or draw a window outline and arrange the buttons around your draft.">挑选常用功能，调整顺序和快捷键。也可以手绘窗口轮廓，把按钮排在书写区周围。</p>
+        </details>
         <details open>
           <summary><span data-en="Capture an area, window or display">截取区域、窗口或整屏</span><kbd>Ctrl + 4</kbd></summary>
           <p data-en="On Windows, drag to select an area, press W for a window, F for a display or D for a three-second delay. Press H to hide the toolbar. On Mac, use Control+4, then Option-click a window, Command-click a display or hold Shift as you release for a delay.">Windows 上直接拖动框选，按 W 选窗口、F 选显示器、D 延时 3 秒、H 隐藏工具栏。Mac 上按 Control+4，再按住 Option 点窗口、Command 点显示器，或在松开鼠标时按住 Shift 延时截图。</p>
@@ -109,7 +117,7 @@
           <p data-en="Windows requires a full FFmpeg installation. Press Ctrl+4, then R, to select an area for MP4, GIF, APNG or animated WebP. MP4 audio is off by default. Device audio was tested with synthetic sources only. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 需另装完整 FFmpeg。按 Ctrl+4 后选 R，框选区域录制 MP4、GIF、APNG 或动态 WebP。MP4 默认静音，音频编码仅用合成素材验证。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
         </details>
         <details>
-          <summary><span data-en="Dictate offline">离线听写</span><kbd>Ctrl + Shift + A</kbd></summary>
+          <summary><span data-en="Dictate offline">离线听写</span><kbd>Ctrl + W</kbd></summary>
           <p data-en="Install a speech pack, then press the shortcut in Quick Note or the workspace to start and stop recording. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device. Undo the insertion if needed.">安装语音包后，在快写或工作台按快捷键开始，再按一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿，可一次撤销。</p>
         </details>
       </div>
@@ -117,10 +125,18 @@
 
     <section id="alex" class="inner" hidden>
       <h1 id="alex-title" tabindex="-1" data-en="About Alex">关于 Alex</h1>
-      <p data-en="AlexZander is from East China University of Science and Technology. His research covers algebraic combinatorics and Fourier analysis on finite fields. He uses Lean 4 to check proofs, including work on the roots of counting polynomials.">AlexZander 来自华东理工大学，研究代数组合和有限域上的傅里叶分析。他关心计数多项式的根如何随规模变化，也用 Lean 4 逐步核验数学证明。</p>
-      <p data-en="His machine learning projects use wearable sensors to detect falls and Wi-Fi signals to estimate 3D poses.">在机器学习项目中，他用可穿戴设备的信号检测跌倒，用 Wi-Fi 信号估计人体三维姿态。</p>
-      <p data-en="Alex’s surname, Zuo, means “left” in Chinese. He named his first writing assistant Lefty, your write-hand man. Press Ctrl+1 to jot down a thought without leaving the paper you’re reading.">Alex 姓左，给自己做的第一个小助手就叫「左助」，读起来和「佐助」一样。读论文时冒出一个想法，按 Ctrl+1 就能随手记下来。</p>
-      <p data-en="The stars here come from Alex’s repository galaxy. On the original map, select a star to explore the project behind it.">本站的星空源自 Alex 的仓库星系。在原始星图上，点击一颗亮星，就能看到它所代表的项目。</p>
+      <p data-en="I’m Alex. My surname means “left” in Chinese. I built Lefty to jot down a thought halfway through a paper without losing my place.">我是 Alex。读论文时，我想随手记下一行推导，又不想切走眼前的页面。于是做了这个小助手。我姓左，就叫它「左助」，和「佐助」同音。</p>
+      <h2 data-en="Selected work on GitHub">GitHub 代表作</h2>
+      <ul class="projects">
+        <li><a href="https://github.com/AlexZander-666/solved-math-problems" target="_blank" rel="noopener noreferrer"><strong data-en="Mathematical results">数学成果索引</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="18 projects and 29 public versions. Browse papers, DOIs and Lean proofs by problem.">18 个项目，29 个公开版本。按问题查阅论文、版本 DOI 和 Lean 证明。</span></li>
+        <li><a href="https://github.com/AlexZander-666/ordered-partition-threshold-two" target="_blank" rel="noopener noreferrer"><strong data-en="Interlacing in ordered partitions">有序集合划分的根交错</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="At threshold two, the roots of any three consecutive rows strictly interlace pairwise. Why does this fail for four?">阈值为 2 时，任意连续三行的根两两严格交错。为什么四行就不行？</span></li>
+        <li><a href="https://github.com/AlexZander-666/nature-paper-polishing-codex-skill" target="_blank" rel="noopener noreferrer"><strong data-en="Academic writing for Codex">论文润色工具</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="Turn Chinese drafts into academic English and check whether the evidence supports each claim.">把中文草稿改成学术英语，逐句检查结论有没有超出证据。</span></li>
+        <li><a href="https://github.com/AlexZander-666/phycl-net-data-availability" target="_blank" rel="noopener noreferrer"><strong data-en="PhyCL-Net · Fall detection">PhyCL-Net · 跌倒检测</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
+          <span data-en="Detect falls from wearable sensor signals. Explore the code, results and reproduction guide.">用可穿戴设备的信号识别跌倒。这里有实验代码、结果和复现步骤。</span></li>
+      </ul>
       <div class="links">
         <a href="https://alexzander-666.github.io/AlexZander-666/" target="_blank" rel="noopener noreferrer"><span data-en="Explore the galaxy">探索仓库星系</span><svg class="external"><use href="#external"/></svg></a>
         <a href="https://github.com/AlexZander-666" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>AlexZander-666</a>

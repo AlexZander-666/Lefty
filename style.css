@@ -199,6 +199,10 @@ dialog form button { float: right; width: 36px; height: 36px; }
 dialog a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .inner h1 { font-size: clamp(28px, 4vw, 46px); line-height: 1.2; margin-bottom: 32px; letter-spacing: -.035em; }
 .inner p { color: #d8e6ec; font-size: 18px; line-height: 1.95; margin: 22px 0; }
+.projects { padding: 0; list-style: none; }
+.projects li { border-top: 1px solid #bed1dc40; padding: 10px 0 14px; margin: 0; }
+.projects a { min-height: 40px; text-align: left; }
+.projects span { display: block; color: var(--muted); line-height: 1.65; }
 .links { gap: 24px; margin-top: 36px; flex-wrap: wrap; }
 .links a { min-height: 46px; }
 .editions {
