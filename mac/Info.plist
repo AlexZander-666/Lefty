@@ -4,7 +4,7 @@
 <dict>
     <key>CFBundleIdentifier</key><string>com.alexzander666.Luobi</string>
     <key>CFBundleName</key><string>纸波纹</string>
-    <key>CFBundleDisplayName</key><string>纸波纹</string>
+    <key>CFBundleDisplayName</key><string>纸波纹 · Zephyr</string>
     <key>CFBundleExecutable</key><string>ZBW</string>
     <key>CFBundleIconFile</key><string>ZBW.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

@@ -1,4 +1,4 @@
-# 纸波纹 · ZBW · macOS 预览版
+# 纸波纹 · Zephyr · macOS 预览版
 
 支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 ZBW.app。开发包使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
@@ -24,9 +24,9 @@
 
 Open Quick Note with Control+1 or click the menu bar icon. Control+S, Control+Return or Command+Return saves up to 32,767 UTF-16 units to memory and hides the editor. Esc hides unfinished text. Press Control+2 for recent notes, then scroll or use ↑ and ↓. Click a note or press Return to copy it. Paste it yourself.
 
-Right-click the menu bar icon and choose Keyboard Shortcuts to change any of the four global shortcuts or the local Save key. Combine Ctrl, Option or Cmd with a letter or number. Shift is optional. Click Apply to save changes or confirm restored defaults. Check for conflicts with macOS desktop shortcuts. ZBW leaves system shortcuts unchanged and keeps your previous bindings if registration fails.
+Right-click the menu bar icon and choose Keyboard Shortcuts to change any of the four global shortcuts or the local Save key. Combine Ctrl, Option or Cmd with a letter or number. Shift is optional. Click Apply to save changes or confirm restored defaults. Check for conflicts with macOS desktop shortcuts. Zephyr leaves system shortcuts unchanged and keeps your previous bindings if registration fails.
 
-The free tier keeps five notes. Pro Preview keeps 50. Before switching to Free, ZBW shows how many older notes would be removed. Cancel to keep them all. Confirming permanently deletes all but the five newest notes. Clearing the list or quitting also removes the notes. The separate workspace draft is lost when you quit.
+The free tier keeps five notes. Pro Preview keeps 50. Before switching to Free, Zephyr shows how many older notes would be removed. Cancel to keep them all. Confirming permanently deletes all but the five newest notes. Clearing the list or quitting also removes the notes. The separate workspace draft is lost when you quit.
 
 Press Command+, and select English to change the interface. Control+3 opens the workspace. Command+1 opens Pinyin, direct English input, handwriting and symbols. Use Control+4 for local OCR. Copy or drag your draft into the destination. Pro Preview is free to try. Simulated typing requires Accessibility permission and an editable non-password field.
 

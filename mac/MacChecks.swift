@@ -90,8 +90,8 @@ func macChecks(arguments: [String]) throws {
     editor.commit()
     try check(applied == defaults, "shortcut editor commits only after Apply")
     let quick = Quick(style: .standard)
-    try check(LuobiMark.installed && LuobiMark.template(21, label: "ZBW")?.isTemplate == true,
-              "bundled ZBW template for the input and status bar")
+    try check(LuobiMark.installed && LuobiMark.template(21, label: "Zephyr")?.isTemplate == true,
+              "bundled Zephyr template for the input and status bar")
     try check(!quick.hasDraft && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
               "quick launch uses a native glass editor")
     try snapshot("quick", view: quick.panel.contentView)
@@ -224,7 +224,7 @@ func macChecks(arguments: [String]) throws {
     english.english = true
     english.ivory = true
     desk.applyAppearance(english)
-    try check(desk.panel.title == "ZBW" && desk.editor.string == saved && desk.editor.selectedRange() == selected &&
+    try check(desk.panel.title == "Zephyr" && desk.editor.string == saved && desk.editor.selectedRange() == selected &&
               desk.style.paper != Appearance.standard.paper && !desk.style.dark, "English and ivory preserve the selected draft")
     try snapshot("ivory")
     desk.present(.correction)
@@ -280,7 +280,7 @@ func macChecks(arguments: [String]) throws {
     try check(lines.joined().localizedCaseInsensitiveContains("Resolve"), "local Vision OCR on synthetic text")
     try appearanceChecks()
     try inputChecks()
-    try check(Pinyin.find("zhibowen").first?.text == "纸波纹", "ZBW appears in the local pinyin dictionary")
+    try check(Pinyin.find("zhibowen").first?.text == "纸波纹", "Zephyr appears in the local pinyin dictionary")
     try simulationChecks()
-    print("ZBW macOS self-test passed.")
+    print("Zephyr macOS self-test passed.")
 }

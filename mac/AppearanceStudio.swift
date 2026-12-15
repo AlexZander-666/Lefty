@@ -137,7 +137,7 @@ final class AppearanceStudio: NSWindowController {
 
     private func localize() {
         let l = style.l
-        window?.title = l("纸波纹", "ZBW")
+        window?.title = l("纸波纹", "Zephyr")
         heading.stringValue = l("外观", "Appearance")
         func labels(_ control: NSSegmentedControl, _ text: [String], _ name: String) {
             for (i, value) in text.enumerated() { control.setLabel(value, forSegment: i) }
@@ -378,7 +378,7 @@ private final class ShapeBoard: NSView {
                 .font: NSFont.systemFont(ofSize: size * scale), .foregroundColor: ink
             ])
         }
-        label(style.l("纸波纹", "ZBW"), 21, 187, 16, style.ink)
+        label(style.l("纸波纹", "Zephyr"), 21, 187, 16, style.ink)
         label("•••     —", 414, 187, 16, style.secondary)
         label(style.l("写下此刻的想法…", "Write down a thought…"), 21, 138, 18, style.secondary)
         let button = CGRect(x: rect.minX + 400 * scale, y: rect.minY + 14 * scale, width: 72 * scale, height: 32 * scale)

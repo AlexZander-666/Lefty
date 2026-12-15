@@ -65,7 +65,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateLanguage() {
-        let name = style.l("纸波纹", "ZBW")
+        let name = style.l("纸波纹", "Zephyr")
         item?.button?.image = LuobiMark.template(18, label: name)
         item?.button?.setAccessibilityLabel(name)
         item?.button?.toolTip = registry.active.count < 4 ? conflict :

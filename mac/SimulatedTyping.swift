@@ -41,7 +41,7 @@ final class SimulatedTyping: NSObject {
         if let error = Self.rejection(text, pro: style.proPreview, style: style) { status(error); return }
         guard AXIsProcessTrusted() else {
             status(style.l("请先在系统设置的「隐私与安全性 → 辅助功能」中允许纸波纹。",
-                           "Allow ZBW in System Settings → Privacy & Security → Accessibility."))
+                           "Allow Zephyr in System Settings → Privacy & Security → Accessibility."))
             return
         }
         draft = text

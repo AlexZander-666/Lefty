@@ -134,7 +134,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         amount.font = .systemFont(ofSize: 12)
         message.font = .systemFont(ofSize: 12)
         message.maximumNumberOfLines = 3
-        mark.image = LuobiMark.template(18, label: "ZBW")
+        mark.image = LuobiMark.template(18, label: "Zephyr")
         for item in [mark, brand, amount, scroll, hint, message] as [NSView] { paper.addSubview(item) }
         for button in [more, fold, inputButton, scanButton, editButton] { paper.addSubview(button) }
         drag.isBordered = false
@@ -154,7 +154,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         let changed = style.english != value.english
         style = value
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
-        panel.title = style.l("纸波纹", "ZBW")
+        panel.title = style.l("纸波纹", "Zephyr")
         brand.stringValue = panel.title
         brand.textColor = style.ink
         mark.contentTintColor = style.ink
@@ -219,7 +219,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         panel.invalidateShadow()
         let body = style.content(in: paper.bounds).insetBy(dx: 17, dy: 13)
         let top = body.maxY - 30, left = body.minX, right = body.maxX
-        let brandWidth: CGFloat = style.english ? 52 : 60
+        let brandWidth: CGFloat = style.english ? 70 : 60
         mark.frame = NSRect(x: left + 4, y: top + 6, width: 18, height: 18)
         brand.frame = NSRect(x: left + 29, y: top + 3, width: brandWidth, height: 23)
         amount.frame = NSRect(x: left + 30 + brandWidth, y: top + 5, width: body.width - brandWidth - 101, height: 18)

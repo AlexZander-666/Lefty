@@ -96,7 +96,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         highlight.startPoint = CGPoint(x: 0.5, y: 1)
         highlight.endPoint = CGPoint(x: 0.5, y: 0)
         tint.layer?.addSublayer(highlight)
-        mark.image = LuobiMark.template(21, label: "ZBW")
+        mark.image = LuobiMark.template(21, label: "Zephyr")
         glass.addSubview(mark)
 
         editor.delegate = self
@@ -130,7 +130,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         style = value
         trim()
         window.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
-        window.title = style.l("纸波纹快写", "ZBW Quick Note")
+        window.title = style.l("纸波纹快写", "Zephyr Quick Note")
         let opacity: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.60
         tint.layer?.backgroundColor = style.paper.withAlphaComponent(opacity).cgColor
         glass.layer?.borderColor = style.edge.withAlphaComponent(0.72).cgColor

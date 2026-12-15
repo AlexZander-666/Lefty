@@ -223,7 +223,7 @@ final class ShortcutEditor: NSWindowController {
             groups[i].needsDisplay = true
         }
         note.stringValue = style.l("前四项为全局快捷键。Ctrl 加数字可能与切换桌面冲突。纸波纹不会修改系统快捷键。保存也可用 ⌃↩ 或 ⌘↩。",
-                                   "The first four are global. Ctrl + number may switch desktops. ZBW leaves system settings unchanged. You can also save with ⌃↩ or ⌘↩.")
+                                   "The first four are global. Ctrl + number may switch desktops. Zephyr leaves system settings unchanged. You can also save with ⌃↩ or ⌘↩.")
     }
     func read() -> Shortcuts {
         let keys: [KeyChord] = groups.enumerated().map { i, group in
