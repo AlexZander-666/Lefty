@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.alexzander666.Luobi</string>
-    <key>CFBundleName</key><string>落笔</string>
-    <key>CFBundleDisplayName</key><string>落笔</string>
-    <key>CFBundleExecutable</key><string>Luobi</string>
-    <key>CFBundleIconFile</key><string>Luobi.icns</string>
+    <key>CFBundleName</key><string>纸波纹</string>
+    <key>CFBundleDisplayName</key><string>纸波纹</string>
+    <key>CFBundleExecutable</key><string>ZBW</string>
+    <key>CFBundleIconFile</key><string>ZBW.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.1.0</string>

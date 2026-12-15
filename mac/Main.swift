@@ -32,6 +32,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         if let existing = loadedDesk { return existing }
         let workspace = Desk(style: style)
         workspace.shortcuts = shortcuts
+        workspace.recentCount = { [weak self] in self?.quick.history.count ?? 0 }
         workspace.appearanceChanged = { [weak self] value in
             self?.quick.apply(value)
             self?.updateLanguage()
@@ -64,7 +65,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateLanguage() {
-        let name = style.l("落笔", "Luobi")
+        let name = style.l("纸波纹", "ZBW")
         item?.button?.image = LuobiMark.template(18, label: name)
         item?.button?.setAccessibilityLabel(name)
         item?.button?.toolTip = registry.active.count < 4 ? conflict :

@@ -83,6 +83,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     private var studio: AppearanceStudio?
     private var notice: DispatchWorkItem?
     var appearanceChanged: ((Appearance) -> Void)?
+    var recentCount: () -> Int = { 0 }
     var shortcuts = Shortcuts() { didSet { configureScan() } }
     private var located = false
     private(set) var revision = 0
@@ -133,7 +134,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         amount.font = .systemFont(ofSize: 12)
         message.font = .systemFont(ofSize: 12)
         message.maximumNumberOfLines = 3
-        mark.image = LuobiMark.template(18, label: "Luobi")
+        mark.image = LuobiMark.template(18, label: "ZBW")
         for item in [mark, brand, amount, scroll, hint, message] as [NSView] { paper.addSubview(item) }
         for button in [more, fold, inputButton, scanButton, editButton] { paper.addSubview(button) }
         drag.isBordered = false
@@ -153,7 +154,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         let changed = style.english != value.english
         style = value
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
-        panel.title = style.l("落笔", "Luobi")
+        panel.title = style.l("纸波纹", "ZBW")
         brand.stringValue = panel.title
         brand.textColor = style.ink
         mark.contentTintColor = style.ink
@@ -218,7 +219,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         panel.invalidateShadow()
         let body = style.content(in: paper.bounds).insetBy(dx: 17, dy: 13)
         let top = body.maxY - 30, left = body.minX, right = body.maxX
-        let brandWidth: CGFloat = style.english ? 55 : 44
+        let brandWidth: CGFloat = style.english ? 52 : 60
         mark.frame = NSRect(x: left + 4, y: top + 6, width: 18, height: 18)
         brand.frame = NSRect(x: left + 29, y: top + 3, width: brandWidth, height: 23)
         amount.frame = NSRect(x: left + 30 + brandWidth, y: top + 5, width: body.width - brandWidth - 101, height: 18)
@@ -288,6 +289,7 @@ final class Desk: NSObject, NSTextViewDelegate {
             self.applyAppearance(value)
             self.style.save()
         }
+        studio?.recentCount = recentCount
         studio?.window?.level = .floating
         studio?.showWindow(nil)
     }
@@ -317,7 +319,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         help.messageText = panel.title
         help.informativeText = style.l("""
         \(shortcuts.write.label)  打开快写。按 \(shortcuts.save.label)、⌃↩ 或 ⌘↩ 暂存，Esc 收起并保留未存内容。
-        \(shortcuts.recent.label)  查看最近记录。右击菜单栏笔尖可自定义快捷键。
+        \(shortcuts.recent.label)  查看最近记录。右击菜单栏图标可自定义快捷键。
         \(shortcuts.workspace.label)  唤起或收起工作台。拖动空白处移动窗口。
         \(shortcuts.scan.label)  框选取词。⌘E  回改。⌘1  打开输入工具。
         ⌘,  外观与形状。Esc  关闭工具或收起窗口。
@@ -327,7 +329,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         「更多」中的模拟键盘输入仅限 Pro 预览，需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """, """
         \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label), ⌃↩ or ⌘↩. Esc hides unfinished text.
-        \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar pen to customize shortcuts.
+        \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar icon to customize shortcuts.
         \(shortcuts.workspace.label)   Show or hide the workspace. Drag the empty space to move the window.
         \(shortcuts.scan.label)   Capture text. ⌘E   Revise. ⌘1   Input tools.
         ⌘,   Appearance and shape. Esc   Close tools or hide the window.

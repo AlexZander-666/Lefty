@@ -58,6 +58,8 @@ private final class StudioSegments: NSSegmentedControl {
 
 @MainActor
 final class AppearanceStudio: NSWindowController {
+    var recentCount: () -> Int = { 0 }
+    var confirmRemoval: ((Int) -> Bool)?
     private var style: Appearance
     private let apply: (Appearance) -> Void
     private var history: [DraftLook] = []
@@ -135,7 +137,7 @@ final class AppearanceStudio: NSWindowController {
 
     private func localize() {
         let l = style.l
-        window?.title = l("落笔", "Luobi")
+        window?.title = l("纸波纹", "ZBW")
         heading.stringValue = l("外观", "Appearance")
         func labels(_ control: NSSegmentedControl, _ text: [String], _ name: String) {
             for (i, value) in text.enumerated() { control.setLabel(value, forSegment: i) }
@@ -151,8 +153,8 @@ final class AppearanceStudio: NSWindowController {
         guide.stringValue = style.proPreview
             ? l("在上方一笔画出外形，松开时自动闭合。也可以拖入素描图片。",
                 "Draw one continuous outline above or drop in a sketch. Release to close the shape.")
-            : l("免费版可选三种外形和主题。切换到 Pro 预览可手绘、导入素描和自定义颜色。",
-                "Free includes three shapes and themes. Try Pro Preview to draw, import or pick a custom accent.")
+            : l("免费版可选三种外形和主题。应用后只保留最新 5 条记录，第 6 条起的旧记录将永久删除。",
+                "Free includes three shapes and themes. Applying Free keeps the newest five notes and permanently deletes older ones.")
         accentLabel.stringValue = l("强调色", "Accent")
         code.toolTip = l("输入六位颜色值，留空跟随主题。", "Enter six hex digits. Leave blank to follow the theme.")
         code.setAccessibilityLabel(l("强调色 HEX", "Accent hex code"))
@@ -296,7 +298,25 @@ final class AppearanceStudio: NSWindowController {
 
     @objc private func dismiss() { color.deactivate(); close() }
 
-    @objc private func commit() {
+    private func confirmDowngrade() -> Bool {
+        guard !style.proPreview else { return true }
+        let count = recentCount() - 5
+        guard count > 0 else { return true }
+        if let confirmRemoval = confirmRemoval { return confirmRemoval(count) }
+        let alert = NSAlert()
+        alert.window.appearance = window?.appearance
+        alert.alertStyle = .warning
+        let unit = count == 1 ? "note" : "notes"
+        alert.messageText = style.l("切换到免费版并删除 \(count) 条旧记录？",
+                                    "Switch to Free and delete \(count) older \(unit)?")
+        alert.informativeText = style.l("只保留最新 5 条。第 6 条起的记录将永久删除，切回 Pro 预览也无法恢复。取消可保留所有记录。",
+                                       "Only the newest five notes will remain. Returning to Pro Preview won’t restore deleted notes. Cancel to keep them all.")
+        alert.addButton(withTitle: style.l("取消", "Cancel"))
+        alert.addButton(withTitle: style.l("删除并切换", "Delete and Switch"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    @objc func commit() {
         guard !importing else { return }
         window?.makeFirstResponder(nil)
         editColor()
@@ -306,6 +326,7 @@ final class AppearanceStudio: NSWindowController {
             message.stringValue = OutlineError.cramped.message(style)
             return
         }
+        guard confirmDowngrade() else { return }
         apply(style)
         dismiss()
     }
@@ -357,7 +378,7 @@ private final class ShapeBoard: NSView {
                 .font: NSFont.systemFont(ofSize: size * scale), .foregroundColor: ink
             ])
         }
-        label(style.l("落笔", "Luobi"), 21, 187, 16, style.ink)
+        label(style.l("纸波纹", "ZBW"), 21, 187, 16, style.ink)
         label("•••     —", 414, 187, 16, style.secondary)
         label(style.l("写下此刻的想法…", "Write down a thought…"), 21, 138, 18, style.secondary)
         let button = CGRect(x: rect.minX + 400 * scale, y: rect.minY + 14 * scale, width: 72 * scale, height: 32 * scale)

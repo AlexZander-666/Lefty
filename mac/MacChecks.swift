@@ -69,12 +69,29 @@ func macChecks(arguments: [String]) throws {
     try check(applied == nil, "shortcut editor blocks duplicate assignments")
     editor.resetKeys()
     try check(editor.read() == defaults, "restore left-hand defaults")
+    func verifyShortcutSurface(_ controller: ShortcutEditor) throws {
+        guard let view = controller.window?.contentView,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        view.layoutSubtreeIfNeeded()
+        view.cacheDisplay(in: view.bounds, to: image)
+        func pixel(_ x: Int, _ y: Int) -> NSColor? {
+            image.colorAt(x: x * image.pixelsWide / 540, y: y * image.pixelsHigh / 404)?.usingColorSpace(.sRGB)
+        }
+        let differences = [80, 324].map { y in
+            abs((pixel(161, y)?.brightnessComponent ?? 0) - (pixel(230, y)?.brightnessComponent ?? 0))
+        }
+        try check((pixel(5, 5)?.alphaComponent ?? 0) > 0.98 &&
+                  (differences.max() ?? 0) > 0.5, "opaque shortcut panel with contrasting modifier states")
+    }
+    try verifyShortcutSurface(editor)
     try snapshot("shortcuts", view: editor.window?.contentView)
     editor.commit()
     try check(applied == defaults, "shortcut editor commits only after Apply")
     let quick = Quick(style: .standard)
-    try check(LuobiMark.installed && LuobiMark.template(21, label: "Luobi")?.isTemplate == true,
-              "bundled nib template for the input and status bar")
+    try check(LuobiMark.installed && LuobiMark.template(21, label: "ZBW")?.isTemplate == true,
+              "bundled ZBW template for the input and status bar")
     try check(!quick.hasDraft && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
               "quick launch uses a native glass editor")
     try snapshot("quick", view: quick.panel.contentView)
@@ -124,6 +141,21 @@ func macChecks(arguments: [String]) throws {
     _ = quick.key(126, modifiers: [])
     _ = quick.key(36, modifiers: [])
     try check(copied == "记录 4" && quick.history.count == 50, "Return copies selected text only")
+    let downgrade = AppearanceStudio(style: quick.style) { quick.apply($0) }
+    downgrade.recentCount = { quick.history.count }
+    var removalCount = 0
+    downgrade.confirmRemoval = { removalCount = $0; return false }
+    guard let selector = downgrade.window?.contentView?.subviews.compactMap({ $0 as? NSSegmentedControl })
+            .first(where: { $0.label(forSegment: 0) == "免费版" }) else { throw OutlineError.invalid }
+    selector.selectedSegment = 0
+    selector.sendAction(selector.action, to: selector.target)
+    downgrade.commit()
+    try check(removalCount == 45 && quick.history.count == 50 && quick.style.proPreview,
+              "canceling downgrade keeps the plan and all recent notes")
+    downgrade.confirmRemoval = { $0 == 45 }
+    downgrade.commit()
+    try check(!quick.style.proPreview && quick.history.count == 5 && quick.history.last == "记录 48",
+              "confirmed downgrade removes only the older notes")
     var free = Appearance.standard
     free.switchPlan(pro: false)
     free.ivory = true
@@ -132,7 +164,7 @@ func macChecks(arguments: [String]) throws {
     try snapshot("shortcuts-en", view: keysEnglish.window?.contentView)
     keysEnglish.close()
     quick.apply(free)
-    try check(quick.history.count == 5 && quick.history.last == "记录 48", "downgrade immediately discards older records")
+    try check(quick.history.count == 5 && quick.history.last == "记录 48", "changing theme retains remaining notes")
     quick.prepare(.write)
     try snapshot("quick-ivory", view: quick.panel.contentView)
     for line in ["Check print layout", "周五下午四点开会", "Pick up the studio keys", "确认下周行程", "Call Alex"] {
@@ -145,6 +177,10 @@ func macChecks(arguments: [String]) throws {
     try snapshot("recent-ivory", view: quick.panel.contentView)
     var night = Appearance.standard
     night.dark = true
+    let nightKeys = ShortcutEditor(style: night, current: defaults) { _ in nil }
+    try verifyShortcutSurface(nightKeys)
+    try snapshot("shortcuts-dark", view: nightKeys.window?.contentView)
+    nightKeys.close()
     quick.apply(night)
     try snapshot("recent-dark", view: quick.panel.contentView)
     quick.clear()
@@ -188,7 +224,7 @@ func macChecks(arguments: [String]) throws {
     english.english = true
     english.ivory = true
     desk.applyAppearance(english)
-    try check(desk.panel.title == "Luobi" && desk.editor.string == saved && desk.editor.selectedRange() == selected &&
+    try check(desk.panel.title == "ZBW" && desk.editor.string == saved && desk.editor.selectedRange() == selected &&
               desk.style.paper != Appearance.standard.paper && !desk.style.dark, "English and ivory preserve the selected draft")
     try snapshot("ivory")
     desk.present(.correction)
@@ -206,7 +242,7 @@ func macChecks(arguments: [String]) throws {
     dark.dark = true
     dark.current.shape = .bubble
     desk.applyAppearance(dark)
-    try check(desk.panel.title == "落笔" && desk.style.dark && !desk.style.ivory &&
+    try check(desk.panel.title == "纸波纹" && desk.style.dark && !desk.style.ivory &&
               desk.style.paper != english.paper && desk.editor.string == saved, "switch back to Chinese and dark")
     try snapshot("bubble")
     for pro in [false, true] {
@@ -244,6 +280,7 @@ func macChecks(arguments: [String]) throws {
     try check(lines.joined().localizedCaseInsensitiveContains("Resolve"), "local Vision OCR on synthetic text")
     try appearanceChecks()
     try inputChecks()
+    try check(Pinyin.find("zhibowen").first?.text == "纸波纹", "ZBW appears in the local pinyin dictionary")
     try simulationChecks()
-    print("Luobi macOS self-test passed.")
+    print("ZBW macOS self-test passed.")
 }

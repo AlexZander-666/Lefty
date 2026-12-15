@@ -95,6 +95,50 @@ struct RegisteredKeys<Handle> {
     }
 }
 
+// Draw both the live and offscreen surfaces. On macOS 26 the native glass
+// controls can depend on a window-server backdrop absent from cached views.
+private final class ShortcutPaper: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+        dirtyRect.fill()
+    }
+}
+
+@MainActor
+private func drawKeyLabel(_ name: String, box: CGRect, ink: NSColor) {
+    let attributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink
+    ]
+    let text = name as NSString
+    let size = text.size(withAttributes: attributes)
+    text.draw(at: CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2), withAttributes: attributes)
+}
+
+private final class ModifierGroup: NSSegmentedControl {
+    var style = Appearance.standard
+    override func draw(_ dirtyRect: NSRect) {
+        guard segmentCount != 0 else { return }
+        let width = bounds.width / CGFloat(segmentCount)
+        for i in 0..<segmentCount {
+            let box = CGRect(x: CGFloat(i) * width, y: 0, width: width, height: bounds.height).insetBy(dx: 2, dy: 0)
+            let selected = isSelected(forSegment: i)
+            (selected ? style.ink : style.layer).setFill()
+            NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill()
+            drawKeyLabel(label(forSegment: i) ?? "", box: box, ink: selected ? style.paper : style.ink)
+        }
+    }
+}
+
+private final class KeyMenu: NSPopUpButton {
+    var style = Appearance.standard
+    override func draw(_ dirtyRect: NSRect) {
+        style.layer.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        drawKeyLabel(titleOfSelectedItem ?? "", box: bounds.offsetBy(dx: -9, dy: 0), ink: style.ink)
+        drawKeyLabel("⌄", box: bounds.offsetBy(dx: 20, dy: -1), ink: style.secondary)
+    }
+}
+
 @MainActor
 final class ShortcutEditor: NSWindowController {
     private let style: Appearance
@@ -116,7 +160,8 @@ final class ShortcutEditor: NSWindowController {
         panel.titlebarAppearsTransparent = true
         panel.backgroundColor = style.paper
         panel.center()
-        guard let view = panel.contentView else { return }
+        let view = ShortcutPaper(frame: NSRect(x: 0, y: 0, width: 540, height: 404))
+        panel.contentView = view
         let heading = NSTextField(labelWithString: panel.title)
         heading.font = .systemFont(ofSize: 21, weight: .semibold)
         heading.textColor = style.ink
@@ -130,14 +175,16 @@ final class ShortcutEditor: NSWindowController {
             label.textColor = style.ink
             label.frame = NSRect(x: 24, y: y + 2, width: 126, height: 22)
             view.addSubview(label)
-            let group = NSSegmentedControl(labels: ["Ctrl", "Option", "Cmd", "Shift"], trackingMode: .selectAny,
-                                           target: nil, action: nil)
+            let group = ModifierGroup(labels: ["Ctrl", "Option", "Cmd", "Shift"], trackingMode: .selectAny,
+                                      target: nil, action: nil)
+            group.style = style
             group.frame = NSRect(x: 151, y: y, width: 276, height: 28)
             group.segmentDistribution = .fillEqually
             group.setAccessibilityLabel(name)
             view.addSubview(group)
             groups.append(group)
-            let menu = NSPopUpButton(frame: NSRect(x: 439, y: y, width: 79, height: 28), pullsDown: false)
+            let menu = KeyMenu(frame: NSRect(x: 439, y: y, width: 79, height: 28), pullsDown: false)
+            menu.style = style
             menu.addItems(withTitles: KeyChord.names)
             menu.setAccessibilityLabel(name)
             view.addSubview(menu)
@@ -169,12 +216,14 @@ final class ShortcutEditor: NSWindowController {
     func display(_ value: Shortcuts) {
         for (i, key) in value.all.enumerated() {
             menus[i].selectItem(withTitle: key.name)
+            menus[i].needsDisplay = true
             for (j, mask) in KeyChord.modifiers.enumerated() {
                 groups[i].setSelected(key.mask & mask != 0, forSegment: j)
             }
+            groups[i].needsDisplay = true
         }
-        note.stringValue = style.l("前四项为全局快捷键。Ctrl 加数字可能与切换桌面冲突。落笔不会修改系统快捷键。保存也可用 ⌃↩ 或 ⌘↩。",
-                                   "The first four are global. Ctrl + number may switch desktops. Luobi leaves system settings unchanged. You can also save with ⌃↩ or ⌘↩.")
+        note.stringValue = style.l("前四项为全局快捷键。Ctrl 加数字可能与切换桌面冲突。纸波纹不会修改系统快捷键。保存也可用 ⌃↩ 或 ⌘↩。",
+                                   "The first four are global. Ctrl + number may switch desktops. ZBW leaves system settings unchanged. You can also save with ⌃↩ or ⌘↩.")
     }
     func read() -> Shortcuts {
         let keys: [KeyChord] = groups.enumerated().map { i, group in

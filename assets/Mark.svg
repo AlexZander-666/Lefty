@@ -1,4 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>落笔 · Luobi</title>
-  <path fill="#000" d="M39 8 L43 4 Q48 -1 53 4 L60 11 Q65 16 60 21 L56 25 Z M35 12 L52 29 L44 46 Q43 48 40 49 L15 54 L29 40 A7 7 0 1 0 24 35 L10 49 L15 24 Q16 21 18 20 Z M12 57 A5 5 0 1 1 2 57 A5 5 0 1 1 12 57 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1280">
+  <title>纸波纹 · ZBW</title>
+  <defs>
+    <linearGradient id="return" x1="0.4" y1="0.37" x2="0.52" y2="0.98">
+      <stop offset="0" stop-color="#9fa0a5"/><stop offset="1" stop-color="#fbfbfc"/>
+    </linearGradient>
+    <linearGradient id="tail" x1="0.4" y1="0.1" x2="0.8" y2="0.67">
+      <stop offset="0" stop-color="#f9f9fa"/><stop offset="0.7" stop-color="#a0a1a6"/><stop offset="1" stop-color="#66676c"/>
+    </linearGradient>
+    <linearGradient id="slash" x1="0.34" y1="0.37" x2="0.56" y2="0.59">
+      <stop offset="0" stop-color="#b3b4ba"/><stop offset="0.44" stop-color="#fefeff"/><stop offset="0.82" stop-color="#eaeaec"/><stop offset="1" stop-color="#999a9f"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0.06" y1="0.12" x2="0.81" y2="0.88">
+      <stop offset="0" stop-color="#c1c2c7"/><stop offset="0.45" stop-color="#fff"/><stop offset="1" stop-color="#f3f3f6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#return)" d="M72 597 Q228 469 485 496 Q610 505 580 537 L1195 94 L390 348 Z"/>
+  <path fill="url(#tail)" d="M70 1200 Q320 996 621 829 L385 788 Z"/>
+  <path fill="url(#slash)" d="M1195 94 L554 730 Q513 774 290 935 L70 1200 C228 980 311 790 580 533 Q850 280 1195 94 Z"/>
+  <path fill="url(#wing)" d="M72 597 C212 182 550 348 1195 94 C716 516 302 395 72 597 Z"/>
+  <path fill="url(#wing)" d="M70 1200 C263 892 442 727 594 728 C837 730 1015 706 1140 618 C732 1100 421 596 70 1200 Z"/>
 </svg>

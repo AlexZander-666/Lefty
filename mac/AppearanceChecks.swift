@@ -106,10 +106,10 @@ func appearanceChecks() throws {
     try check(readable(apply) && readable(lang), "dark studio button and segment labels contrast with their backgrounds")
     lang.selectedSegment = 1
     lang.sendAction(lang.action, to: lang.target)
-    try check(editor.window?.title == "Luobi" && apply.title == "Apply" && !restored.english, "instant local language preview")
+    try check(editor.window?.title == "ZBW" && apply.title == "Apply" && !restored.english, "instant local language preview")
     editor.close()
     let englishStudio = AppearanceStudio(style: style) { _ in }
-    try check(englishStudio.window?.title == "Luobi" && englishStudio.window?.backgroundColor == style.paper,
+    try check(englishStudio.window?.title == "ZBW" && englishStudio.window?.backgroundColor == style.paper,
               "English Ivory editor renders without applying or saving preferences")
     let fields = englishStudio.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
     try check(fields.contains(where: { $0.stringValue == "#302D26" }), "Ivory accent field matches the visible swatch")

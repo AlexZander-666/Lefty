@@ -38,7 +38,7 @@ enum Pinyin {
     private static let words: [UInt8: [Word]] = {
         guard let url = Bundle.main.url(forResource: "pinyin", withExtension: nil),
               let data = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
-        var buckets: [UInt8: [Word]] = [108: [Word("落笔", "luo'bi", 1000)]]
+        var buckets: [UInt8: [Word]] = [122: [Word("纸波纹", "zhi'bo'wen", 1000)]]
         for line in data.split(separator: "\n") where !line.hasPrefix("#") {
             let fields = line.split(separator: " ")
             guard fields.count == 3, let key = fields[1].utf8.first,

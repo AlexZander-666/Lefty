@@ -1,24 +1,38 @@
-# Render the shared pen mark directly from its SVG path. No design tools required.
+# Render the folded planes from their shared SVG geometry.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore,WindowsBase
 $root = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $root 'assets'
 $svg = [xml](Get-Content -LiteralPath (Join-Path $assets 'Mark.svg') -Raw -Encoding UTF8)
-$mark = [Windows.Media.Geometry]::Parse($svg.svg.path.d)
-function ConvertTo-LuobiPng([int]$Size, [bool]$Tile) {
+$planes = foreach ($path in $svg.svg.path) {
+    $id = $path.fill.Substring(5, $path.fill.Length - 6)
+    $gradient = $svg.svg.defs.linearGradient | Where-Object { $_.id -eq $id }
+    $fold = [Windows.Media.LinearGradientBrush]::new()
+    $fold.StartPoint = [Windows.Point]::new([double]$gradient.x1, [double]$gradient.y1)
+    $fold.EndPoint = [Windows.Point]::new([double]$gradient.x2, [double]$gradient.y2)
+    foreach ($stop in $gradient.stop) {
+        $color = [Windows.Media.ColorConverter]::ConvertFromString($stop.'stop-color')
+        $fold.GradientStops.Add([Windows.Media.GradientStop]::new($color, [double]$stop.offset))
+    }
+    [pscustomobject]@{ Brush = $fold; Geometry = [Windows.Media.Geometry]::Parse($path.d) }
+}
+function ConvertTo-ZBWPng([int]$Size, [bool]$Tile) {
     $visual = [Windows.Media.DrawingVisual]::new()
     $context = $visual.RenderOpen()
     $ink = [Windows.Media.Brushes]::Black
     $margin = 0
     if ($Tile) {
-        $brush = [Windows.Media.SolidColorBrush]::new([Windows.Media.Color]::FromRgb(30,30,30))
+        $brush = [Windows.Media.LinearGradientBrush]::new([Windows.Media.Color]::FromRgb(48,49,51), [Windows.Media.Color]::FromRgb(11,11,12), 90)
         $context.DrawRoundedRectangle($brush, $null, [Windows.Rect]::new(0,0,$Size,$Size), $Size*.225, $Size*.225)
         $ink = [Windows.Media.Brushes]::White
-        $margin = $Size * .155
+        $margin = $Size * .085
     }
-    $scale = ($Size - 2*$margin) / 64
+    $scale = ($Size - 2*$margin) / 1280
     $context.PushTransform([Windows.Media.MatrixTransform]::new($scale,0,0,$scale,$margin,$margin))
-    $context.DrawGeometry($ink, $null, $mark)
+    foreach ($plane in $planes) {
+        $fill = if ($Tile -and $Size -ge 32) { $plane.Brush } else { $ink }
+        $context.DrawGeometry($fill, $null, $plane.Geometry)
+    }
     $context.Pop()
     $context.Close()
     $target = [Windows.Media.Imaging.RenderTargetBitmap]::new($Size,$Size,96,96,[Windows.Media.PixelFormats]::Pbgra32)
@@ -28,10 +42,10 @@ function ConvertTo-LuobiPng([int]$Size, [bool]$Tile) {
     $buffer = [IO.MemoryStream]::new()
     try { $encoder.Save($buffer); return ,$buffer.ToArray() } finally { $buffer.Dispose() }
 }
-[IO.File]::WriteAllBytes((Join-Path $assets 'Mark.png'), (ConvertTo-LuobiPng 256 $false))
-[IO.File]::WriteAllBytes((Join-Path $assets 'Luobi.png'), (ConvertTo-LuobiPng 1024 $true))
+[IO.File]::WriteAllBytes((Join-Path $assets 'Mark.png'), (ConvertTo-ZBWPng 256 $false))
+[IO.File]::WriteAllBytes((Join-Path $assets 'ZBW.png'), (ConvertTo-ZBWPng 1024 $true))
 $sizes = 16,24,32,48,64,128,256
-$frames = foreach ($size in $sizes) { ,(ConvertTo-LuobiPng $size $true) }
+$frames = foreach ($size in $sizes) { ,(ConvertTo-ZBWPng $size $true) }
 $stream = [IO.MemoryStream]::new()
 $writer = [IO.BinaryWriter]::new($stream)
 try {
