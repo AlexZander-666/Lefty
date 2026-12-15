@@ -23,11 +23,11 @@
 
   <canvas id="galaxy" aria-hidden="true"></canvas>
   <nav aria-label="星系导航">
-    <a class="star" href="#features" aria-haspopup="dialog"><span data-en="Features">功能介绍</span></a>
+    <span class="star" aria-hidden="true"></span>
     <a class="star" href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><span>GitHub</span></a>
+    <span class="star" aria-hidden="true"></span>
     <a class="star" href="#alex" aria-haspopup="dialog"><span data-en="About Alex">关于 Alex</span></a>
-    <button class="star" type="button" id="help" aria-haspopup="dialog"><span data-en="Guide">下载指南</span></button>
-    <button class="star" type="button" id="motion" data-play="播放动画" data-pause="暂停动画"><span>暂停动画</span></button>
+    <span class="star" aria-hidden="true"></span>
     <button class="star" type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
   </nav>
   <main>
@@ -48,11 +48,10 @@
         </div>
       </div>
       <div class="access">
-        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer"><span data-en="Latest">最新版</span><svg class="external"><use href="#external"/></svg></a>
-        <span data-en="Open the link to download without signing in">点击左侧链接即可免登录下载</span>
+        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" aria-haspopup="dialog"><span data-en="Download latest">下载最新版</span> ↓</a>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
-      <noscript>请启用 JavaScript 以切换平台、复制命令和浏览功能介绍。</noscript>
+      <noscript>请启用 JavaScript 以切换平台和复制命令。</noscript>
     </section>
 
   </main>
@@ -144,7 +143,7 @@
   </dialog>
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
-    <h2 id="help-title" data-en="Download guide">下载指南</h2>
+    <h2 id="help-title" data-en="Download latest">下载最新版</h2>
     <div class="downloads" aria-live="polite">
       <a id="release-link" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest release on GitHub">在 GitHub 查看最新版</a>
       <a hidden data-package="win-x64"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small></small></a>

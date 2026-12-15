@@ -2,10 +2,7 @@
 (() => {
   const canvas = document.querySelector('#galaxy');
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    document.querySelector('#motion').hidden = true;
-    return;
-  }
+  if (!ctx) return;
 
   let seed = 666;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -111,7 +108,6 @@
   const stars = [...document.querySelectorAll('nav .star')];
   const home = document.querySelector('#home');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const motion = document.querySelector('#motion');
   let w, h, rx, ry, tilt, density, trackX, trackY, clearance, bend, shade;
   let pending = false, paused = reduced.matches, held = false;
   let yaw = -.3, pitch = .86, time = 0, phase = 0, last = 0, velocity = 0;
@@ -285,29 +281,24 @@
   function setPaused(value) {
     paused = value;
     velocity = 0;
-    motion.setAttribute('aria-pressed', String(paused));
-    motion.title = paused ? motion.dataset.play : motion.dataset.pause;
-    motion.setAttribute('aria-label', motion.title);
-    motion.querySelector('span').textContent = motion.title;
     requestFrame();
   }
   function burst(x, y) {
     if (!paused) ripple = {x, y, start:time};
   }
 
-  motion.onclick = () => setPaused(!paused);
   reduced.addEventListener('change', e => setPaused(e.matches));
-  document.addEventListener('languagechange', () => setPaused(paused));
   document.addEventListener('copied', () => burst(w/2,h/2));
   document.addEventListener('visibilitychange', requestFrame);
   for (const popup of document.querySelectorAll('dialog')) popup.addEventListener('close', requestFrame);
   window.addEventListener('resize', resize);
   new ResizeObserver(resize).observe(home);
   for (const star of stars) {
+    if (!star.matches('a, button')) continue;
     star.onpointerenter = () => { held = true; };
     star.onfocus = () => { held = held || star.matches(':focus-visible'); };
     star.onpointerleave = star.onblur = e => {
-      held = e.pointerType !== 'touch' && !!document.querySelector('.star:hover, .star:focus-visible');
+      held = e.pointerType !== 'touch' && !!document.querySelector('.star:is(a, button):is(:hover, :focus-visible)');
     };
   }
   canvas.onpointerdown = e => {

@@ -54,7 +54,9 @@
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
   let request;
-  $('#help').onclick = async () => {
+  $('#version').onclick = async event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
     request?.abort();
     const controller = new AbortController();
     request = controller;
@@ -158,9 +160,6 @@
     $('.platforms').setAttribute('aria-label', t('下载选项','Download options'));
     $('nav').setAttribute('aria-label', t('星系导航', 'Galaxy navigation'));
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
-    $('#motion').dataset.play = t('播放动画','Play');
-    $('#motion').dataset.pause = t('暂停动画','Pause');
-    document.dispatchEvent(new Event('languagechange'));
     selectPlatform(platform);
     showPage();
   }
