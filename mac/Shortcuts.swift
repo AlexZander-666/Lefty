@@ -451,7 +451,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         view.addSubview(followShape)
         button(l("重排按钮", "Reset Positions"), 534, 111, 148, #selector(resetPositions))
         text(note, NSRect(x: 278, y: 54, width: 398, height: 55), 13, secondary: true)
-        button("", 12, 16, 157, #selector(changeMode), mode)
+        button("", 12, 16, 157, #selector(toggleFavoritesOnly), mode)
         button(l("恢复默认", "Restore Defaults"), 172, 16, 150, #selector(resetKeys))
         button(l("管理语音包…", "Speech Files…"), 325, 16, 151, #selector(voiceFiles))
         button(l("取消", "Cancel"), 480, 16, 96, #selector(dismiss))
@@ -624,7 +624,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         alert.addButton(withTitle: style.l("确认移除", "Remove"))
         return alert.runModal() == .alertSecondButtonReturn
     }
-    @objc private func changeMode() {
+    @objc private func toggleFavoritesOnly() {
         var value = read()
         value.favoritesOnly.toggle()
         save(value, confirm: value.favoritesOnly)
