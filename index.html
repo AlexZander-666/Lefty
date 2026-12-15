@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#02070c">
-  <meta name="description" content="左助（Lefty）是 Windows 和 macOS 上的双语快写助手。按 Ctrl+1 随手记下想法，还能从屏幕取词，在本机整理草稿。">
+  <meta name="description" content="左助（Lefty）是 Windows 和 macOS 上的双语快写助手。随手记下想法，还能从屏幕取词，在本机整理草稿。">
   <title>左助 · Lefty</title>
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
@@ -66,39 +66,39 @@
       </div>
       <div id="guide">
         <details open>
-          <summary><span data-en="Catch a thought">随手快写</span><kbd>Ctrl + 1</kbd></summary>
-          <p data-en="Open Quick Note over the app you’re using. Press Esc to hide it and pick up where you left off. Press Ctrl+S to keep a note for this session without changing your clipboard. On Mac, use Control.">读到一半有了想法，按 Ctrl+1 唤起快写。Esc 收起，下次打开还能接着写。Ctrl+S 暂存这一条，不影响剪贴板。Mac 上也用 Control 键。</p>
+          <summary><span data-en="Catch a thought">随手快写</span></summary>
+          <p data-en="Open Quick Note over the app you’re using. Hide it to resume later, or save the note for this session without changing your clipboard.">读到一半有了想法，打开快写随手记下。收起后可以接着写，也可以暂存到最近记录，不影响剪贴板。</p>
         </details>
         <details>
-          <summary><span data-en="Find a recent note">找回最近记录</span><kbd>Ctrl + 2</kbd></summary>
-          <p data-en="Select a note with the arrow keys and press Enter to copy it. Free keeps five notes and Pro preview keeps fifty. Quitting clears notes and drafts, so save important text elsewhere first.">用方向键选择记录，回车复制全文。免费版保留最近 5 条，Pro 预览可保留 50 条。退出程序会清空记录和草稿，重要内容请先另存。</p>
+          <summary><span data-en="Find a recent note">找回最近记录</span></summary>
+          <p data-en="Choose a recent note to copy its full text. Free keeps five notes and Pro preview keeps fifty. Quitting clears notes and drafts, so save important text elsewhere first.">在最近记录中点选一条即可复制全文。免费版保留最近 5 条，Pro 预览可保留 50 条。退出程序会清空记录和草稿，重要内容请先另存。</p>
         </details>
         <details>
-          <summary><span data-en="Revise a draft before pasting">在工作台改好再用</span><kbd>Ctrl + 3</kbd></summary>
-          <p data-en="Paste a note into the independent workspace and preview a change, such as moving a meeting from 3 to 4. Copy or drag the result. On Windows you can also confirm a supported text field and insert the text without pressing Enter.">工作台有独立草稿。粘贴一条记录，把「明天下午三点见」改为「明天下午四点见」，预览后确认。可以复制或拖出文字。Windows 还支持向已核实的输入框写入，需本人确认，程序不会代按回车。</p>
+          <summary><span data-en="Revise a draft before pasting">在工作台改好再用</span></summary>
+          <p data-en="Paste a note into the independent workspace and preview a change, such as moving a meeting from 3 to 4. Copy or drag the result. On Windows you can also confirm a supported text field and insert the text without sending it.">工作台有独立草稿。粘贴一条记录，把「明天下午三点见」改为「明天下午四点见」，预览后确认。可以复制或拖出文字。Windows 还支持向已核实的输入框写入，需本人确认，程序不会自动发送。</p>
         </details>
         <details>
-          <summary><span data-en="Read text from an image">从屏幕取词</span><kbd>Ctrl + 4</kbd></summary>
+          <summary><span data-en="Read text from an image">从屏幕取词</span></summary>
           <p data-en="Select an area of an image or document. Review the text recognized on your device before inserting it. Windows uses the installed OCR language components. On macOS, allow Screen Recording for capture.">在图片或文档上框选一段文字，本机识别后核对候选，再插入草稿。Windows 需安装对应语言的 OCR 组件，Mac 需要屏幕录制权限。</p>
         </details>
       </div>
       <div id="preview" hidden>
         <p class="notice" data-en="v1.3 is in development. The current download is v1.1.">v1.3 仍在开发中，首页提供 v1.1 下载。</p>
         <details>
-          <summary><span data-en="Save and copy in one step">保存时同时复制</span><kbd>Ctrl + S</kbd></summary>
-          <p data-en="Lefty opens in the workspace. Press Ctrl+1 for Quick Note. Saving now replaces the clipboard and keeps up to 50 notes until you quit.">启动后进入工作台，按 Ctrl+1 打开快写。保存时会覆盖剪贴板，最近记录最多保留 50 条，退出即清空。</p>
+          <summary><span data-en="Save and copy in one step">保存时同时复制</span></summary>
+          <p data-en="Lefty opens in the workspace. Saving now replaces the clipboard and keeps up to 50 notes until you quit.">启动后进入工作台，随时可以切换到快写。保存时会覆盖剪贴板，最近记录最多保留 50 条，退出即清空。</p>
         </details>
         <details>
           <summary><span data-en="Arrange your favorite tools">把常用工具放到顺手的位置</span></summary>
           <p data-en="Choose and reorder your favorite tools, change their shortcuts, or draw a window outline and arrange the buttons around your draft.">挑选常用功能，调整顺序和快捷键。也可以手绘窗口轮廓，把按钮排在书写区周围。</p>
         </details>
         <details open>
-          <summary><span data-en="Capture an area, window or display">截取区域、窗口或整屏</span><kbd>Ctrl + 4</kbd></summary>
-          <p data-en="On Windows, drag to select an area, press W for a window, F for a display or D for a three-second delay. Press H to hide the toolbar. On Mac, use Control+4, then Option-click a window, Command-click a display or hold Shift as you release for a delay.">Windows 上直接拖动框选，按 W 选窗口、F 选显示器、D 延时 3 秒、H 隐藏工具栏。Mac 上按 Control+4，再按住 Option 点窗口、Command 点显示器，或在松开鼠标时按住 Shift 延时截图。</p>
+          <summary><span data-en="Capture an area, window or display">截取区域、窗口或整屏</span></summary>
+          <p data-en="Drag to select an area, or capture a window or an entire display. Use the three-second delay to open a menu before the capture.">拖动框选区域，也可以截取单个窗口或整块屏幕。想截下展开的菜单，可以先设置 3 秒延时，再打开菜单。</p>
         </details>
         <details>
           <summary><span data-en="Stitch a scrolling page">把多屏内容拼成长图</span></summary>
-          <p data-en="On Windows, press S after Ctrl+4 and select the page body. Capture the first view, scroll manually and leave about a third of the previous view visible. Add each view once it settles. On Mac, choose the three-second scroll option in Edit and scroll within that interval.">Windows 上按 Ctrl+4 后选 S，避开固定栏框选正文。拍下首屏，手动向下滚动，保留约三分之一重叠，停稳后点「接图」。Mac 在「编辑」中选择「向下滚动，3 秒后续接」，在倒计时内滚动。</p>
+          <p data-en="On Windows, choose scrolling capture and select the page body. Capture the first view, scroll manually and leave about a third of the previous view visible. Add each view once it settles. On Mac, choose the three-second scroll option in Edit and scroll within that interval.">Windows 上选择滚动截图，避开固定栏框选正文。拍下首屏，手动向下滚动，保留约三分之一重叠，停稳后点「接图」。Mac 在「编辑」中选择「向下滚动，3 秒后续接」，在倒计时内滚动。</p>
         </details>
         <details>
           <summary><span data-en="Annotate, crop and redact">标注、裁切与遮挡</span></summary>
@@ -114,11 +114,11 @@
         </details>
         <details>
           <summary><span data-en="Record a video or animation">录制视频和动图</span></summary>
-          <p data-en="Windows requires a full FFmpeg installation. Press Ctrl+4, then R, to select an area for MP4, GIF, APNG or animated WebP. MP4 audio is off by default. Device audio was tested with synthetic sources only. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 需另装完整 FFmpeg。按 Ctrl+4 后选 R，框选区域录制 MP4、GIF、APNG 或动态 WebP。MP4 默认静音，音频编码仅用合成素材验证。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
+          <p data-en="Windows requires a full FFmpeg installation. Choose screen recording and select an area for MP4, GIF, APNG or animated WebP. MP4 audio is off by default. Device audio was tested with synthetic sources only. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 需另装完整 FFmpeg。选择录屏，框选区域录制 MP4、GIF、APNG 或动态 WebP。MP4 默认静音，音频编码仅用合成素材验证。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
         </details>
         <details>
-          <summary><span data-en="Dictate offline">离线听写</span><kbd>Ctrl + W</kbd></summary>
-          <p data-en="Install a speech pack, then press the shortcut in Quick Note or the workspace to start and stop recording. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device. Undo the insertion if needed.">安装语音包后，在快写或工作台按快捷键开始，再按一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿，可一次撤销。</p>
+          <summary><span data-en="Dictate offline">离线听写</span></summary>
+          <p data-en="Install a speech pack, then use the microphone button in Quick Note or the workspace to start and stop recording. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device. Undo the insertion if needed.">安装语音包后，在快写或工作台点麦克风开始录音，再点一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿，可一次撤销。</p>
         </details>
       </div>
     </section>
@@ -135,7 +135,7 @@
         <li><a href="https://github.com/AlexZander-666/nature-paper-polishing-codex-skill" target="_blank" rel="noopener noreferrer"><strong data-en="Academic writing for Codex">论文润色工具</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
           <span data-en="Turn Chinese drafts into academic English and check whether the evidence supports each claim.">把中文草稿改成学术英语，逐句检查结论有没有超出证据。</span></li>
         <li><a href="https://github.com/AlexZander-666/phycl-net-data-availability" target="_blank" rel="noopener noreferrer"><strong data-en="PhyCL-Net · Fall detection">PhyCL-Net · 跌倒检测</strong><svg class="external" aria-hidden="true"><use href="#external"/></svg></a>
-          <span data-en="Detect falls from wearable sensor signals. Explore the code, results and reproduction guide.">用可穿戴设备的信号识别跌倒。这里有实验代码、结果和复现步骤。</span></li>
+          <span data-en="Browse the experiment code, results and reproduction guide.">查看实验代码、结果和复现步骤。</span></li>
       </ul>
       <div class="links">
         <a href="https://alexzander-666.github.io/AlexZander-666/" target="_blank" rel="noopener noreferrer"><span data-en="Explore the galaxy">探索仓库星系</span><svg class="external"><use href="#external"/></svg></a>

@@ -247,14 +247,6 @@ summary::after {
 details[open] summary::after { transform: rotate(225deg); margin: 4px 6px 0; }
 summary:hover, details[open] summary { color: var(--accent); }
 summary span { margin-right: auto; }
-kbd {
-  background: #9ed6f310;
-  border: 1px solid #bdddee40;
-  border-radius: 7px;
-  font: 14px/1.8 Consolas, monospace;
-  padding: 0 9px;
-  white-space: nowrap;
-}
 
 @media (max-width: 880px) {
   #command { font-size: 14px; }
@@ -276,7 +268,6 @@ kbd {
   .inner p { font-size: 16px; }
   .links { gap: 16px; font-size: 14px; }
   dialog { padding: 20px; font-size: 15px; }
-  kbd { font-size: 12px; }
 }
 @media (max-width: 360px) {
   h1 img, .access svg { display: none; }

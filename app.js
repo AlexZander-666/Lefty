@@ -129,7 +129,7 @@
   for (const node of all('[data-en]')) node.dataset.zh = node.textContent;
   function translate() {
     for (const node of all('[data-en]')) node.textContent = t(node.dataset.zh, node.dataset.en);
-    description.content = t(chineseDescription, 'Lefty is a bilingual writing assistant for Windows and macOS. Jot down ideas with Ctrl+1, capture text from your screen and edit drafts on your device.');
+    description.content = t(chineseDescription, 'Lefty is a bilingual writing assistant for Windows and macOS. Jot down ideas, capture text from your screen and edit drafts on your device.');
     $('#home h1 a').setAttribute('aria-label', t('左助 · Lefty', 'Lefty'));
     language.lang = t('en', 'zh-CN');
     $('#language span').textContent = t('English', '中文');
