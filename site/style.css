@@ -89,7 +89,11 @@ svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.8; }
   border: 1px solid color-mix(in srgb, var(--glow) 62%, transparent);
   transition: scale .22s ease, border-color .22s ease;
 }
-.star span { text-shadow: 0 1px 3px #000, 0 0 6px #000, 0 0 12px #000; }
+.star span { text-shadow: 0 1px 3px #000, 0 0 5px #000, 0 0 8px #000, 0 0 14px #000; }
+.star:not([style]) { top: 18%; left: 50%; }
+.star:nth-child(n+4):not([style]) { top: 80%; }
+.star:is(:first-child, :last-child):not([style]) { left: 17%; }
+.star:is(:nth-child(3), :nth-child(4)):not([style]) { left: 83%; }
 .star:is(:hover, :focus-visible) span::before { scale: 1.36; border-color: white; }
 .star:is(:hover, :focus-visible) { color: var(--glow); }
 main { display: grid; place-items: center; }
@@ -106,6 +110,7 @@ main { display: grid; place-items: center; }
   text-shadow: 0 1px 4px #000, 0 0 12px #000;
 }
 .bar { bottom: calc(100% + 8px); justify-content: space-between; }
+#home h1 { display: flex; }
 h1 a { gap: 8px; min-height: 44px; font: 600 22px/1.2 "Segoe UI", sans-serif; letter-spacing: -.03em; }
 h1 a span { color: var(--muted); font-size: 14px; font-weight: 400; letter-spacing: .08em; }
 .platforms { gap: 24px; }

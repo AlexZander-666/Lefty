@@ -2,7 +2,10 @@
 (() => {
   const canvas = document.querySelector('#galaxy');
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) {
+    document.querySelector('#motion').hidden = true;
+    return;
+  }
 
   let seed = 666;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -37,7 +40,7 @@
       const a = arm(r,i) + jitter()*.34;
       const x = r * Math.cos(a), y = r * Math.sin(a);
       const color = r < 265 || random() < .12 ? '255,179,112' : '69,147,212';
-      glow(c, x, y, 18 + random()*144, color, .067 * (1 - (r/900)**3));
+      glow(c, x, y, 18 + random()*144, color, .078 * (1 - (r/900)**3));
     }
     const inks = colors.map(rgb => 'rgb(' + rgb + ')');
     for (let i = 0; i < 174000; i++) {
@@ -59,7 +62,7 @@
     for (let i = 0; i < 1900; i++) {
       const r = 126 + random()*690;
       const a = arm(r,i) + .19 + jitter()*.09 + .045*Math.sin(r*.049);
-      glow(c, r*Math.cos(a), r*Math.sin(a), 10 + random()*55, '0,0,0', .22);
+      glow(c, r*Math.cos(a), r*Math.sin(a), 10 + random()*46, '0,0,0', .095);
     }
     return image;
   }
@@ -109,7 +112,7 @@
   const home = document.querySelector('#home');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const motion = document.querySelector('#motion');
-  let w, h, rx, ry, tilt, density, trackX, trackY, clearance, fullOrbit, shade;
+  let w, h, rx, ry, tilt, density, trackX, trackY, clearance, bend, shade;
   let pending = false, paused = reduced.matches, held = false;
   let yaw = -.3, pitch = .86, time = 0, phase = 0, last = 0, velocity = 0;
   let pointer, ripple;
@@ -129,10 +132,11 @@
     stars.forEach((star, i) => {
       const base = Math.PI + (i+.5)*tau/6;
       let x, y;
-      if (fullOrbit) {
+      if (bend) {
         const a = base + phase + .055*Math.sin(phase*2 + i);
         x = Math.cos(a)*trackX;
-        y = Math.sin(a)*trackY - .055*h*Math.cos(a);
+        const rise = Math.sin(a);
+        y = trackY*rise/Math.sqrt(bend + (1-bend)*rise*rise) - .05*h*Math.cos(a);
       } else {
         const a = base + (w <= 365 ? .045 : .13)*Math.sin(phase*3 + i*2);
         x = Math.cos(a)*trackX;
@@ -144,7 +148,7 @@
   }
 
   function requestFrame() {
-    if (!pending && !document.hidden && !document.querySelector('dialog[open]')) {
+    if (!pending && !document.hidden) {
       pending = true;
       requestAnimationFrame(draw);
     }
@@ -175,7 +179,7 @@
         yaw += dt*(.032 + velocity);
         velocity *= Math.exp(-dt*3);
       }
-      if (!held) phase += dt * .029;
+      if (!held && !pointer) phase += dt * (.029 + velocity);
     }
     positionStars();
     ctx.setTransform(density, 0, 0, density, 0, 0);
@@ -214,7 +218,7 @@
     // Keep the platform controls and status line legible through every rotation.
     ctx.globalCompositeOperation = 'source-over';
     ctx.drawImage(shade, 0, 0, w, h);
-    if (!paused) requestFrame();
+    if (!paused && !document.querySelector('dialog[open]')) requestFrame();
   }
 
   function makeShade(terminal) {
@@ -235,9 +239,9 @@
     const fade = c.createLinearGradient(0, -band-55, 0, band+55);
     const stop = 55/(2*band+110);
     fade.addColorStop(0, '#02060900');
-    fade.addColorStop(stop, '#020609c9');
-    fade.addColorStop(.5, '#02060999');
-    fade.addColorStop(1-stop, '#020609c9');
+    fade.addColorStop(stop, '#02060996');
+    fade.addColorStop(.5, '#02060977');
+    fade.addColorStop(1-stop, '#02060996');
     fade.addColorStop(1, '#02060900');
     c.fillStyle = fade;
     c.fillRect(-w/2,-band-55,w,2*band+110);
@@ -266,11 +270,15 @@
     const terminal = home.getBoundingClientRect();
     shade = makeShade(terminal);
     clearance = terminal.height/2 + 102;
-    trackX = Math.min(w*.4, w/2 - (w <= 610 ? 46 : 56));
+    trackX = Math.min(w*.427, w/2 - (w <= 610 ? 46 : 56));
     trackY = Math.min(h/2 - 55, Math.max(h*.33, clearance));
-    // Allow for inclination, the label's hit area and the platform selector.
+    // Bend the ellipse just enough to clear the command's corners. At the
+    // horizontal limit, its rise must cover the label, controls and inclination.
     const limit = (terminal.width/2 + 62)/trackX;
-    fullOrbit = limit < 1 && trackY*Math.sqrt(1-limit**2) - .055*h > clearance;
+    const rise = (clearance + .05*h)/trackY;
+    const safe = (1/limit**2 - 1)*(1/rise**2 - 1);
+    bend = limit < 1 && rise < 1 && safe >= .12 ? Math.min(1, safe) : 0;
+    positionStars();
     requestFrame();
   }
 
@@ -296,9 +304,10 @@
   window.addEventListener('resize', resize);
   new ResizeObserver(resize).observe(home);
   for (const star of stars) {
-    star.onpointerenter = star.onfocus = () => { held = true; };
-    star.onpointerleave = star.onblur = () => {
-      held = !!document.querySelector('.star:hover, .star:focus-visible');
+    star.onpointerenter = () => { held = true; };
+    star.onfocus = () => { held = held || star.matches(':focus-visible'); };
+    star.onpointerleave = star.onblur = e => {
+      held = e.pointerType !== 'touch' && !!document.querySelector('.star:hover, .star:focus-visible');
     };
   }
   canvas.onpointerdown = e => {
@@ -312,6 +321,7 @@
     if (!pointer || !e.isPrimary) return;
     const change = (e.clientX - pointer.x) * .005;
     yaw += change;
+    if (!held) phase += change;
     if (!paused) velocity = Math.max(-1.6, Math.min(1.6, change*1000 / Math.max(8,e.timeStamp-pointer.at)));
     pitch = Math.max(.57, Math.min(1.34, pitch + (e.clientY - pointer.y) * .004));
     pointer = {x:e.clientX, y:e.clientY, at:e.timeStamp};

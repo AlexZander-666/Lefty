@@ -79,8 +79,7 @@
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
   $('#help').onclick = () => download.showModal();
   reader.onclose = () => {
-    if (page() !== 'home' && !reader.open) history.replaceState(null, '', '#home');
-    if (!reader.open) showPage();
+    if (!reader.open && page() !== 'home') location.replace('#home');
   };
   for (const popup of [reader, download]) {
     popup.addEventListener('click', event => {
