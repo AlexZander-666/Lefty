@@ -60,6 +60,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         quick.openStudio = { [weak self] in self?.customize() }
+        quick.openWorkspace = { [weak self] in self?.workspace() }
         quick.shortcuts = shortcuts
         installShortcuts()
         updateLanguage()

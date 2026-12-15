@@ -17,7 +17,7 @@
 
 ## 工作台
 
-- 按 Control+3 唤起工作台，Control+Q 打开拼音、英文直输、手写和符号。拼音使用随包离线词库。手写使用本机 Vision 识别画布，请核对候选。
+- 按 Control+3 唤起工作台。也可从快写按 Control+Q 进入工作台，继续按同一组合打开输入工具、轮换拼音 / 英文 / 手写 / 符号。拼音或笔画尚未提交时不会切换。Esc 回草稿。拼音使用随包离线词库，手写使用本机 Vision 识别画布，请核对候选。
 - 按 Control+R 回改。Control+4 启动框选识别，需允许屏幕录制。仅在主动取词时读取选区。
 - 复制或拖放到目标应用。单行模拟输入需辅助功能权限。先选择普通可编辑文本框，再点确认输入。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
 - 在快写或工作台按 Control+W 切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题及预设轮廓。还可以自定义强调色、手绘轮廓和导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义颜色和轮廓，并沿用当前主题和语言。
@@ -33,7 +33,7 @@ Right-click the menu bar icon and choose Keyboard Shortcuts to change any of the
 
 All features are free. The latest 50 notes stay in memory until you clear the list or quit. The separate workspace draft is lost when you quit.
 
-Press Control+W and select English to change the interface. You can customize colors, draw an outline or import a sketch. Control+3 opens the workspace. Control+Q opens Pinyin, direct English input, handwriting and symbols. Use Control+R for revision and Control+4 for local OCR. Standard editing commands still use Command. Copy or drag your draft into the destination. Simulated typing requires Accessibility permission and an editable non-password field.
+Press Control+W and select English to change the interface. You can customize colors, draw an outline or import a sketch. Control+3 opens the workspace. In Quick Note, press Control+Q for the workspace, then repeat to open and cycle through Pinyin, English, handwriting and symbols. Finish pending input before switching. Esc returns to the draft. Use Control+R for revision and Control+4 for local OCR. Standard editing commands still use Command. Copy or drag your draft into the destination. Simulated typing requires Accessibility permission and an editable non-password field.
 
 ## 构建与本地数据
 

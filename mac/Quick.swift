@@ -64,6 +64,7 @@ final class Quick: NSObject, NSTextViewDelegate {
     }
     private let limit = 50
     var openStudio: (() -> Void)?
+    var openWorkspace: (() -> Void)?
     var copy: (String) -> Bool = { text in
         let board = NSPasteboard.general
         board.clearContents()
@@ -148,7 +149,8 @@ final class Quick: NSObject, NSTextViewDelegate {
     private func updateHint() {
         let key = shortcuts.save.label
         hint.stringValue = style.l("此刻想记下什么？", "What’s on your mind?")
-        editor.setAccessibilityHelp(style.l("按 \(key) 暂存，Esc 收起。", "Save with \(key). Escape hides the note."))
+        let route = shortcuts.local(.input).map { style.l("按 \($0.label) 打开工作台。", "Press \($0.label) for the workspace.") } ?? ""
+        editor.setAccessibilityHelp(style.l("按 \(key) 暂存，Esc 收起。", "Save with \(key). Escape hides the note. ") + route)
     }
 
     private func trim() {
@@ -244,6 +246,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         if mode == .write && editor.hasMarkedText() { return false }
         if code == 53 && flags.isEmpty { hide(); return true }
         if shortcuts.local(.appearance)?.matches(code, flags) == true { openStudio?(); return true }
+        if shortcuts.local(.input)?.matches(code, flags) == true { openWorkspace?(); return true }
         if mode == .write {
             if shortcuts.save.matches(code, flags) {
                 submit()

@@ -13,10 +13,10 @@ final class DraftPanel: NSPanel {
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .control,
            attachedSheet == nil, let desk, !desk.editor.hasMarkedText(),
            (firstResponder as? NSTextView)?.hasMarkedText() != true,
-           desk.mode != .input || !desk.input.hasPendingInput,
            let action = LocalShortcut.allCases.first(where: {
                desk.shortcuts.local($0)?.matches(event.keyCode, event.modifierFlags) == true
            }) {
+            if desk.mode == .input && desk.input.hasPendingInput { return }
             if !event.isARepeat { desk.runShortcut(action) }
             return
         }
@@ -213,7 +213,9 @@ final class Desk: NSObject, NSTextViewDelegate {
     fileprivate func runShortcut(_ action: LocalShortcut) {
         switch action {
         case .appearance: customize()
-        case .input: typeText()
+        case .input:
+            if mode == .input { input.cycleMode() }
+            else { present(.input) }
         case .revise: edit()
         }
     }
@@ -335,7 +337,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(shortcuts.write.label)  打开快写。按 \(shortcuts.save.label) 暂存，Esc 收起并保留未存内容。
         \(shortcuts.recent.label)  查看最近记录。右击菜单栏图标可自定义快捷键。
         \(shortcuts.workspace.label)  唤起或收起工作台。拖动空白处移动窗口。
-        \(shortcuts.scan.label)  框选取词。回改\(shortcuts.hint(.revise))。输入方式\(shortcuts.hint(.input))。
+        \(shortcuts.scan.label)  框选取词。回改\(shortcuts.hint(.revise))。打开或轮换输入方式\(shortcuts.hint(.input))。
         外观与形状\(shortcuts.hint(.appearance))。Esc  关闭工具或收起窗口。
 
         最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。复制或拖放后请核对目标和文字。
@@ -345,7 +347,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label). Esc hides unfinished text.
         \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar icon to customize shortcuts.
         \(shortcuts.workspace.label)   Show or hide the workspace. Drag the empty space to move the window.
-        \(shortcuts.scan.label)   Capture text. Revise\(shortcuts.hint(.revise)). Input Tools\(shortcuts.hint(.input)).
+        \(shortcuts.scan.label)   Capture text. Revise\(shortcuts.hint(.revise)). Open or cycle input tools\(shortcuts.hint(.input)).
         Appearance & Shape\(shortcuts.hint(.appearance)). Esc   Close tools or hide the window.
 
         Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after copying or dragging.

@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class InputPanel: NSView {
-    private enum Mode: Int { case pinyin, latin, ink, symbols }
+    private enum Mode: Int, CaseIterable { case pinyin, latin, ink, symbols }
     weak var editor: NSTextView?
     private let accept: (String) -> Void
     private let modes = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne,
@@ -35,6 +35,11 @@ final class InputPanel: NSView {
     private var currentPage = 0
     private var composition = ""
     var hasPendingInput: Bool { !composition.isEmpty || (mode == .ink && !canvas.empty) }
+    var selectedMode: Int { mode.rawValue }
+    func cycleMode() {
+        guard !hasPendingInput else { return }
+        showMode((mode.rawValue + 1) % Mode.allCases.count)
+    }
     private var choices = [Pinyin.Candidate]()
     private var inkWords = [String]()
     private var inkHint = InkStatus.ready

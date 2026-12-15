@@ -80,8 +80,17 @@ func macChecks(arguments: [String]) throws {
     let workspaceKeys = Desk(style: .standard)
     try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .input, "AppKit Control Q opens input tools")
+    for index in [1, 2, 3, 0] {
+        try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
+        try check(workspaceKeys.mode == .input && workspaceKeys.input.selectedMode == index,
+                  "Control Q cycles input modes in tab order \(index)")
+    }
+    workspaceKeys.input.key("n")
     try sendControl(KeyChord("Q"), to: workspaceKeys.panel)
-    try check(workspaceKeys.mode == .draft, "AppKit Control Q closes input tools")
+    try check(workspaceKeys.input.hasPendingInput && workspaceKeys.input.selectedMode == 0,
+              "Control Q preserves pending Pinyin")
+    workspaceKeys.panel.cancelOperation(nil)
+    try check(workspaceKeys.mode == .draft, "Escape returns to the draft")
     try sendControl(KeyChord("R"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .correction, "AppKit Control R opens revision")
     try sendControl(KeyChord("R"), to: workspaceKeys.panel)
@@ -203,6 +212,13 @@ func macChecks(arguments: [String]) throws {
               "quick launch uses a native glass editor")
     try snapshot("quick", view: quick.panel.contentView)
     var studioCalls = 0
+    var workspaceCalls = 0
+    quick.openWorkspace = { workspaceCalls += 1 }
+    quick.editor.string = "keep"
+    try sendControl(KeyChord("Q"), to: quick.panel)
+    try check(workspaceCalls == 1 && quick.editor.string == "keep" && quick.history.isEmpty,
+              "Control Q opens the workspace without saving or clearing Quick Note")
+    quick.editor.string = ""
     quick.openStudio = { studioCalls += 1 }
     try sendControl(KeyChord("W"), to: quick.panel)
     try check(studioCalls == 1 && !quick.key(43, modifiers: [.command]) &&

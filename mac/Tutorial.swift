@@ -154,8 +154,12 @@ final class Tutorial: NSPanel {
         case .workspace:
             command.stringValue = route(shortcuts.workspace, l("打开工作台", "Open Workspace"))
             heading.stringValue = l("在工作台里修改草稿", "Revise a longer draft")
-            detail.stringValue = l("工作台有独立的草稿。打开「输入方式」\(shortcuts.hint(.input)) 使用拼音、英文、手写或符号。选中文字，打开「回改」\(shortcuts.hint(.revise))，输入替换内容，核对预览再点选应用。按 ⌘Z 可撤销。",
-                                   "Open Input Tools\(shortcuts.hint(.input)) for Pinyin, English, handwriting or symbols. Select text and open Revise\(shortcuts.hint(.revise)). Enter a replacement, check the preview and click it to apply. Use ⌘Z to undo.")
+            let cycle = shortcuts.local(.input).map { key in
+                l("在快写按 \(key.label) 进工作台，继续按可打开并轮换拼音、英文、手写和符号。",
+                  "In Quick Note press \(key.label) for the workspace. Press it again to open and cycle through input tools. ")
+            } ?? l("点键盘图标打开输入方式。", "Click the keyboard for input tools. ")
+            detail.stringValue = cycle + l("按 Esc 回草稿。选中文字，打开「回改」\(shortcuts.hint(.revise))，输入替换内容，核对预览再点选应用。",
+                                   "Esc returns to the draft. Select text and open Revise\(shortcuts.hint(.revise)). Enter a replacement and click its preview.")
         case .capture:
             command.stringValue = route(shortcuts.scan, l("屏幕取词", "Capture Text"))
             heading.stringValue = l("把屏幕上的文字放进草稿", "Capture text from the screen")
