@@ -88,6 +88,10 @@ final class Quick: NSObject, NSTextViewDelegate {
     private(set) var style: Appearance
     private(set) var mode = Mode.write
     private let notes: RecentNotes
+    private let workspace: Desk?
+    private(set) var revisionTools: DraftTools?
+    private(set) var revision = 0
+    let simulatedTyping = SimulatedTyping()
     var history: [String] { notes.history }
     private(set) var selected = 0
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 520, height: 32))
@@ -95,6 +99,8 @@ final class Quick: NSObject, NSTextViewDelegate {
     var hasDraft: Bool { !editor.string.isEmpty || !history.isEmpty }
     var shortcuts: Shortcuts {
         didSet {
+            simulatedTyping.cancel()
+            closeRevision()
             updateHint()
             if mode == .write { resize(center: false) }
             if mode == .recent && window.isVisible { prepare(.recent) }
@@ -103,9 +109,10 @@ final class Quick: NSObject, NSTextViewDelegate {
     var openStudio: (() -> Void)?
     var openWorkspace: (() -> Void)?
 
-    init(style: Appearance, shortcuts: Shortcuts = Shortcuts(), notes: RecentNotes? = nil) {
+    init(style: Appearance, shortcuts: Shortcuts = Shortcuts(), notes: RecentNotes? = nil, workspace: Desk? = nil) {
         self.style = style
         self.shortcuts = shortcuts
+        self.workspace = workspace
         self.notes = notes ?? RecentNotes()
         super.init()
         window.owner = self
@@ -192,8 +199,9 @@ final class Quick: NSObject, NSTextViewDelegate {
         voice.configure(style, shortcuts, owner: self, action: #selector(dictate))
         let canSave = shortcuts.enabled(.save)
         mark.isEnabled = canSave
-        mark.toolTip = canSave ? LeftyCommand.save.name(style) : nil
-        mark.setAccessibilityLabel(mark.toolTip ?? window.title)
+        mark.toolTip = canSave ? LeftyCommand.save.name(style) + shortcuts.hint(.save, all: true) : nil
+        mark.setAccessibilityLabel(canSave ? LeftyCommand.save.name(style) : window.title)
+        mark.setAccessibilityHelp(mark.toolTip)
         hint.stringValue = style.l("此刻想记下什么？", "What’s on your mind?")
         var help = style.l("Esc 收起。", "Escape hides the note. ")
         if canSave {
@@ -208,6 +216,8 @@ final class Quick: NSObject, NSTextViewDelegate {
     @objc private func saveNote() { submit() }
 
     func prepare(_ next: Mode) {
+        simulatedTyping.cancel()
+        closeRevision()
         voice.cancel()
         mode = next
         selected = 0
@@ -244,7 +254,8 @@ final class Quick: NSObject, NSTextViewDelegate {
                 height = min(132, max(32, ceil(manager.usedRect(for: container).height) + 8))
             }
         }
-        let total = (mode == .write ? height + 28 : 61 + CGFloat(lineCount * 42)) + statusHeight
+        let extra: CGFloat = revisionTools == nil ? 0 : 260
+        let total = (mode == .write ? height + 28 + extra : 61 + CGFloat(lineCount * 42)) + statusHeight
         let old = window.frame
         let x = center ? area.midX - width / 2 : old.minX
         let y = center ? area.midY - total / 2 + area.height * 0.10 : old.maxY - total
@@ -259,7 +270,8 @@ final class Quick: NSObject, NSTextViewDelegate {
         if mode == .write {
             mark.frame = NSRect(x: 20, y: total - 41, width: 21, height: 21)
             voice.button.frame = NSRect(x: 45, y: total - 46, width: 32, height: 32)
-            scroll.frame = NSRect(x: inset, y: 14 + statusHeight, width: width - inset - 20, height: height)
+            revisionTools?.frame = NSRect(x: 12, y: 12 + statusHeight, width: width - 24, height: 250)
+            scroll.frame = NSRect(x: inset, y: 14 + statusHeight + extra, width: width - inset - 20, height: height)
             editor.minSize = scroll.contentSize
             hint.frame = NSRect(x: inset + 5, y: scroll.frame.maxY - 30, width: width - inset - 26, height: 27)
         } else { recentView?.frame.origin.y = statusHeight }
@@ -279,6 +291,8 @@ final class Quick: NSObject, NSTextViewDelegate {
     }
 
     func hide() {
+        simulatedTyping.cancel()
+        closeRevision()
         voice.cancel()
         window.orderOut(nil)
         glass.state = .inactive
@@ -289,25 +303,96 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         guard mode == .write else { return }
+        revision += 1
+        simulatedTyping.cancel()
+        closeRevision()
         hint.isHidden = !editor.string.isEmpty
         if !voice.active { feedback.stringValue = "" }
         resize(center: false)
         editor.scrollRangeToVisible(editor.selectedRange())
     }
 
-    @objc private func dictate() { if mode == .write { voice.toggle() } }
+    @objc private func dictate() {
+        guard mode == .write else { return }
+        simulatedTyping.cancel()
+        closeRevision()
+        voice.toggle()
+    }
+
+    func closeRevision() {
+        guard let tools = revisionTools else { return }
+        revisionTools = nil
+        tools.reset()
+        tools.removeFromSuperview()
+        window.makeFirstResponder(editor)
+        resize(center: false)
+    }
+
+    func replace(_ range: NSRange, with text: String) {
+        guard mode == .write, range.location != NSNotFound, NSMaxRange(range) <= editor.string.utf16.count,
+              !editor.hasMarkedText() else { return }
+        editor.breakUndoCoalescing()
+        editor.insertText(text, replacementRange: range)
+        editor.breakUndoCoalescing()
+    }
+
+    private func inform(_ text: String) {
+        feedback.stringValue = text
+        resize(center: false)
+    }
+
+    private func runEditorAction(_ action: LeftyCommand) {
+        if action.scope == .correction { revisionTools?.run(action); return }
+        simulatedTyping.cancel()
+        let wasRevising = revisionTools != nil
+        closeRevision()
+        switch action {
+        case .voice: dictate()
+        case .save: saveNote()
+        case .copy:
+            guard !editor.string.isEmpty else { inform(style.l("请先写下要复制的内容。", "Write something first.")); return }
+            inform(notes.copy(editor.string) ? "" : style.l("复制失败，请重试。", "Copy failed. Try again."))
+        case .clear:
+            if !editor.string.isEmpty { replace(NSRange(location: 0, length: editor.string.utf16.count), with: "") }
+        case .undo: editor.undoManager?.undo()
+        case .pin: window.level = window.level == .floating ? .normal : .floating
+        case .hide: hide()
+        case .revise:
+            guard !wasRevising, let workspace else { return }
+            voice.cancel()
+            let tools = DraftTools(desk: workspace, quick: self)
+            revisionTools = tools
+            glass.addSubview(tools)
+            resize(center: false)
+            tools.begin(lines: [])
+        case .simulate:
+            voice.cancel()
+            simulatedTyping.start(text: editor.string, style: style, owner: window) { [weak self] in self?.inform($0) }
+        case .guide, .restore:
+            openWorkspace?()
+            workspace?.runShortcut(action)
+        default: break
+        }
+    }
 
     func key(_ code: UInt16, modifiers: NSEvent.ModifierFlags, repeated: Bool = false) -> Bool {
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         if code == 53 && flags.isEmpty && voice.cancel() { return true }
-        if mode == .write && editor.hasMarkedText() { return false }
+        if mode == .write && (editor.hasMarkedText() || (window.firstResponder as? NSTextView)?.hasMarkedText() == true) {
+            return false
+        }
+        guard window.attachedSheet == nil else { return false }
+        if code == 53 && flags.isEmpty && revisionTools != nil { closeRevision(); return true }
         if code == 53 && flags.isEmpty { hide(); return true }
         if shortcuts.matches(.appearance, code, flags) { if !repeated { openStudio?() }; return true }
         if shortcuts.matches(.showWorkspace, code, flags) { if !repeated { openWorkspace?() }; return true }
         if mode == .write {
-            if shortcuts.matches(.voice, code, flags) { if !repeated { dictate() }; return true }
-            if shortcuts.matches(.save, code, flags) { if !repeated { saveNote() }; return true }
-            return false
+            guard !flags.isEmpty, let action = LeftyCommand.allCases.first(where: {
+                ($0.scope == .editors || ($0.scope == .correction && revisionTools != nil)) &&
+                    shortcuts.matches($0, code, flags)
+            }) else { return false }
+            if !repeated { runEditorAction(action) }
+            return true
         }
         if shortcuts.matches(.copyRecent, code, flags) { if !repeated { copySelected() }; return true }
         if shortcuts.matches(.clearRecent, code, flags) {
@@ -342,19 +427,29 @@ final class Quick: NSObject, NSTextViewDelegate {
         view.frame = glass.bounds
         let width = view.frame.width
         let top = view.frame.height - 40
-        let title = NSTextField(labelWithString: style.l("最近", "Recent") + "    \(history.count) / \(notes.limit)")
+        let copyName = style.l("复制", "Copy")
+        let copyHint = shortcuts.hint(.copyRecent, extra: ["↩"])
+        let copyHelp = copyName + shortcuts.hint(.copyRecent, all: true, extra: ["↩"])
+        let detail = history.isEmpty || copyHint.isEmpty ? "" : "     " + copyName + copyHint
+        let title = NSTextField(labelWithString: style.l("最近", "Recent") + "    \(history.count) / \(notes.limit)" + detail)
         title.textColor = style.ink
         title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.frame = NSRect(x: 22, y: top, width: width - 142, height: 23)
+        title.lineBreakMode = .byTruncatingTail
+        title.toolTip = detail.isEmpty ? nil : copyHelp
         view.addSubview(title)
-        let clearButton = NSButton(title: style.l("清空", "Clear"), target: self, action: #selector(confirmClear))
+        let clearName = style.l("清空", "Clear")
+        let clearButton = NSButton(title: clearName + shortcuts.hint(.clearRecent), target: self, action: #selector(confirmClear))
+        clearButton.toolTip = clearName + shortcuts.hint(.clearRecent, all: true)
         clearButton.isBordered = false
         clearButton.isEnabled = !history.isEmpty
-        clearButton.frame = NSRect(x: width - 112, y: top, width: 55, height: 25)
+        let clearWidth = max(55, ceil(clearButton.fittingSize.width) + 8)
+        clearButton.frame = NSRect(x: width - 57 - clearWidth, y: top, width: clearWidth, height: 25)
+        title.frame = NSRect(x: 22, y: top, width: max(0, clearButton.frame.minX - 30), height: 23)
         if shortcuts.enabled(.clearRecent) { view.addSubview(clearButton) }
         let close = NSButton(title: "×", target: self, action: #selector(closeList))
         close.font = .systemFont(ofSize: 18)
         close.setAccessibilityLabel(style.l("关闭", "Close"))
+        close.toolTip = style.l("关闭  Esc", "Close  Esc")
         close.isBordered = false
         close.contentTintColor = style.ink
         close.frame = NSRect(x: width - 50, y: top, width: 32, height: 25)
@@ -372,7 +467,10 @@ final class Quick: NSObject, NSTextViewDelegate {
             let button = NSButton(title: "", target: self, action: #selector(choose(_:)))
             button.isBordered = false
             button.isEnabled = shortcuts.enabled(.copyRecent)
-            if button.isEnabled { button.setAccessibilityHelp(style.l("回车复制", "Press Return to copy")) }
+            if button.isEnabled {
+                button.toolTip = copyHelp
+                button.setAccessibilityHelp(copyHelp)
+            }
             button.wantsLayer = true
             button.layer?.cornerRadius = 11
             button.alignment = .left

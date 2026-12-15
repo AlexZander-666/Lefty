@@ -66,6 +66,8 @@ final class CapturePin: NSPanel {
         configure(larger, "plus", style.l("放大", "Zoom in"), #selector(enlargeImage))
         configure(scaleButton, "", style.l("恢复原始比例", "Reset zoom"), #selector(resetImage))
         configure(dismiss, "xmark", style.l("关闭贴图", "Close image"), #selector(closeImage))
+        dismiss.toolTip = style.l("关闭贴图  Esc", "Close image  Esc")
+        surface.toolTip = style.l("复制  ⌘C    复制并关闭  ⇧⌘C", "Copy  ⌘C    Copy and close  ⇧⌘C")
         let area = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         resizeImage(1, within: area, around: NSPoint(x: area.midX, y: area.midY))
     }

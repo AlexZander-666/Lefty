@@ -112,6 +112,7 @@ internal static partial class Checks
         await ReleaseChecks();
         await UpdateWindowChecks();
         await LaunchInterruptionChecks();
+        VoiceInputChecks();
         await VoiceStoreChecks();
         await TourChecks();
         SketchChecks();
@@ -291,7 +292,7 @@ internal static partial class Checks
             }) + ")");
         // WinForms can report Focused before UI Automation publishes the new
         // control. Wait only inside the verified test receiver's own tree.
-        var expected = field == "button" ? ControlType.Button : ControlType.Edit;
+        var expected = field is "button" or "reading" ? ControlType.Button : ControlType.Edit;
         var focused = new AndCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty, expected),
             new PropertyCondition(AutomationElement.HasKeyboardFocusProperty, true));
@@ -363,10 +364,9 @@ internal static partial class Checks
             // Never inspect a personal window if a user switches focus.
             Native.GetWindowThreadProcessId((nint)handle, out uint pid);
             Expect(pid == child.Id, "verified delivery test process");
-            await FocusReceiver(child, (nint)handle, "edit", "receiver activated its own field");
             panel.FollowClick(null, null);
-            await FocusReceiver(child, (nint)handle, "button", "reference window ready");
-            Expect(await panel.ResumeAfterClick((nint)handle), "keyboard returns to draft after reading");
+            await FocusReceiver(child, (nint)handle, "reading", "reference window ready");
+            await DualCursorChecks(panel, child, (nint)handle);
             await FocusReceiver(child, (nint)handle, "edit", "independent text focus");
             Expect(!await panel.ResumeAfterClick((nint)handle) && Native.GetForegroundWindow() == (nint)handle, "never refocus from edit");
             panel.Reveal();
@@ -410,7 +410,7 @@ internal static partial class Checks
             {
                 if (action == "read") { Console.WriteLine(box.Text); break; }
                 window.Activate();
-                if (action == "button") button.Focus();
+                if (action is "button" or "reading") button.Focus();
                 else
                 {
                     if (action == "password") { box.Multiline = false; box.PasswordChar = '*'; }
@@ -420,7 +420,7 @@ internal static partial class Checks
                 }
                 // Activation and the cross-queue focus notification need not
                 // complete before Activate returns. Only wait on our fixture.
-                Forms.Control requested = action == "button" ? button : box;
+                Forms.Control requested = action is "button" or "reading" ? button : box;
                 var until = Environment.TickCount64 + 1000;
                 while (Environment.TickCount64 < until &&
                     (Native.GetForegroundWindow() != window.Handle || !requested.Focused))
@@ -429,7 +429,7 @@ internal static partial class Checks
                     if (Native.GetForegroundWindow() == window.Handle && !requested.Focused) requested.Focus();
                 }
                 Console.WriteLine(Native.GetForegroundWindow() != window.Handle ? "inactive" :
-                    !requested.Focused ? "unfocused" : !ReturnToDriver() ? "ungranted" : action);
+                    !requested.Focused ? "unfocused" : action != "reading" && !ReturnToDriver() ? "ungranted" : action);
             }
             window.Close();
         };

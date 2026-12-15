@@ -13,6 +13,9 @@
     <TextBlock x:Name="State" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12"
                AutomationProperties.LiveSetting="Polite"/>
    </DockPanel>
+   <TextBlock x:Name="InputName" FontSize="12" Foreground="{DynamicResource Secondary}"
+              Margin="0,2,0,1" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+              ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
    <ScrollViewer x:Name="Review" MaxHeight="82" Margin="0,5,4,4" VerticalScrollBarVisibility="Auto"
                  Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <TextBlock x:Name="Transcript" TextWrapping="Wrap" FontSize="14"/>

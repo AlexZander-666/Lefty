@@ -146,7 +146,18 @@
   reader.onclose = () => {
     if (!reader.open && page() !== 'home') location.replace('#home');
   };
-  for (const popup of [reader, download, support]) {
+  const tutorial = $('#tutorial');
+  const video = $('#tutorial video');
+  $('#watch').onclick = () => {
+    tutorial.showModal();
+    $('#tutorial a').hidden = true;
+    video.play().catch(error => {
+      if (error.name !== 'AbortError') $('#tutorial a').hidden = false;
+    });
+  };
+  video.onerror = () => { $('#tutorial a').hidden = false; };
+  tutorial.onclose = () => video.pause();
+  for (const popup of [reader, download, support, tutorial]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;
       const box = popup.getBoundingClientRect();

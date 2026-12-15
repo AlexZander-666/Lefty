@@ -22,7 +22,7 @@ internal sealed class Microphone : IDisposable
 
     private Microphone() { }
 
-    internal static Microphone Start()
+    internal static Microphone Start(VoiceInput selected)
     {
         var capture = new Microphone();
         try
@@ -31,8 +31,10 @@ internal sealed class Microphone : IDisposable
             {
                 Tag = 1, Channels = 1, Rate = Rate, ByteRate = Rate * 2, Alignment = 2, Bits = 16
             };
-            Check(waveInOpen(out var input, uint.MaxValue, ref format, 0, 0, 0));
+            Check(waveInOpen(out var input, selected.DeviceId, ref format, 0, 0, 0));
             capture.device = input;
+            if (selected.Id.Length != 0 && !VoiceInputs.Matches(input, selected.Id))
+                throw new VoiceInputUnavailableException();
             capture.audioPin = GCHandle.Alloc(capture.samples, GCHandleType.Pinned);
             capture.headerPin = GCHandle.Alloc(capture.headers, GCHandleType.Pinned);
             for (int i = 0; i < Blocks; i++)
@@ -62,7 +64,7 @@ internal sealed class Microphone : IDisposable
             if (device == 0) return 0;
             while (completed < Blocks && (Volatile.Read(ref headers[completed].Flags) & Done) != 0)
                 completed++;
-            return completed == 0 ? 0 : Peak(samples.AsSpan((completed - 1) * Block, Block));
+            return completed == 0 ? 0 : VoiceSignal.Level(samples.AsSpan((completed - 1) * Block, Block));
         }
     }
 

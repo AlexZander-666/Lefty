@@ -163,7 +163,7 @@ internal sealed class TourScene : FrameworkElement
         {
             Card(64,32,338,114);
             Text(L("恢复已移除的功能", "Restore removed tools"),233,64,ink,17,true);
-            Label(L("更多 → 常用功能", "More → Favorites"),233,106,190,true);
+            Label(L("托盘菜单 → 常用功能", "Tray menu → Favorites"),233,106,190,true);
         }
         else switch (page)
         {
@@ -173,34 +173,33 @@ internal sealed class TourScene : FrameworkElement
                 Box(48,25,21,21,ink,0);
                 dc.Pop();
                 double left = 92;
-                foreach (var f in new[] { Feature.Appearance, Feature.Pin, Feature.Translate })
+                foreach (var f in new[] { Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate })
                 {
                     if (!map.Enabled(f)) continue;
                     Icon(f,left,36,ink);
                     left += 34;
                 }
                 if (map.Enabled(Feature.StartTyping) && map.Enabled(Feature.Simulate)) Icon(Feature.StartTyping,336,36,ink);
-                Box(355,21,30,30,time < .5 ? paper : Mint);
-                Icon(Feature.More,370,36,time < .5 ? ink : Jade);
+                Icon(Feature.More,370,36,ink);
                 Box(398,35,15,2,ink);
                 Type(note,54,84,Phase(.02,.38));
                 Box(49,113,366,1,line);
                 double pos = 61;
-                foreach (var f in new[] { Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Copy, Feature.Follow })
+                double slide = Ease(.56,.81);
+                bool moving = map.Enabled(Feature.Favorites);
+                foreach (var f in new[] { Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Copy, Feature.Follow, Feature.Shortcuts })
                 {
                     if (!map.Enabled(f) && !(f == Feature.Scan && (map.Enabled(Feature.Record) || map.Enabled(Feature.Scroll)))) continue;
-                    Icon(f,pos,137,ink);
+                    Icon(f,pos + (moving ? slide*34 : 0),137,ink);
                     pos += 34;
                 }
-                dc.PushOpacity(Ease(.5,.61));
-                Card(249,54,163,96);
-                Box(256,61,149,39,Mint);
-                Icon(Feature.Favorites,278,80,Jade);
-                Text(Features.Name(Feature.Favorites,english),298,80,Jade,14);
-                Icon(Feature.Shortcuts,278,122,ink);
-                Text(Features.Name(Feature.Shortcuts,english),298,122,ink,14);
-                dc.Pop();
-                PointAt(371,37,.5);
+                if (moving)
+                {
+                    double x = pos + (61-pos)*slide, y = 137 - 19*Math.Sin(Math.PI*slide);
+                    if (time >= .48) Box(x-15,y-15,30,30,Mint);
+                    Icon(Feature.Favorites,x,y,time >= .48 ? Jade : ink);
+                    PointAt(x+3,y+3,.48);
+                }
                 break;
             case TourPage.QuickNote:
                 double rise = Ease(.65,.82);

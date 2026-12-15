@@ -47,6 +47,12 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         desk.runGlobal = { [weak self] action in self?.run(action) }
+        desk.reordered = { [weak self] source, target in
+            guard let self else { return }
+            self.shortcuts = self.desk.shortcuts
+            self.shortcuts.persist()
+            self.configuration?.reordered(source, to: target)
+        }
         desk.movedFavorite = { [weak self] action, point in
             guard let self else { return }
             self.shortcuts.anchors[action.rawValue] = point
@@ -58,6 +64,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             self?.updateLanguage()
         }
         installShortcuts()
+        desk.updateShortcuts(shortcuts, registered: Set(registry.active.keys))
         updateLanguage()
         let screen = desk.panel.screen ?? NSScreen.underPointer
         guard let screen, let logo = LaunchMark.make(on: screen.frame,
@@ -122,10 +129,11 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             }
             func add(_ command: LeftyCommand, to parent: NSMenu, title: String? = nil) {
                 guard shortcuts.enabled(command) else { return }
-                let missing = command.scope == .global && shortcuts[command].contains { registry.active[$0.id] == nil }
-                let suffix = missing ? "    ⚠︎" : ""
-                let item = parent.addItem(withTitle: (title ?? command.name(style)) + suffix,
+                let active = Set(registry.active.keys)
+                let name = title ?? command.name(style)
+                let item = parent.addItem(withTitle: name + shortcuts.hint(command, registered: active),
                                           action: #selector(menuCommand(_:)), keyEquivalent: "")
+                item.toolTip = name + shortcuts.hint(command, all: true, registered: active)
                 item.representedObject = command.rawValue
                 item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: command.name(style))
                 item.target = self
@@ -178,7 +186,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         desk.selection?.cancel()
         desk.hide()
         if quick == nil {
-            let note = Quick(style: style, shortcuts: shortcuts, notes: notes)
+            let note = Quick(style: style, shortcuts: shortcuts, notes: notes, workspace: desk)
             note.openStudio = { [weak self] in self?.customize() }
             note.openWorkspace = { [weak self] in self?.workspace() }
             quick = note
@@ -267,6 +275,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
 
     private func run(_ action: LeftyCommand) {
         guard shortcuts.enabled(action), NSApp.modalWindow == nil, desk.panel.attachedSheet == nil else { return }
+        quick?.simulatedTyping.cancel()
         switch action {
         case .write: showQuick()
         case .recent: showRecent()
@@ -349,7 +358,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
                 }
                 self.shortcuts = value
                 self.quick?.shortcuts = value
-                self.desk.shortcuts = value
+                self.desk.updateShortcuts(value, registered: Set(self.registry.active.keys))
                 value.persist()
                 self.updateLanguage()
                 return nil
@@ -364,6 +373,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         UpdatePanel.stop()
         if desk.launching { desk.hide() }
         quick?.voice.cancel()
+        quick?.simulatedTyping.cancel()
         desk.voice.cancel()
         desk.simulatedTyping.cancel()
         for key in registry.active.values { UnregisterEventHotKey(key) }

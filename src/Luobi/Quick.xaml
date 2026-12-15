@@ -8,6 +8,9 @@
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
  PreviewKeyDown="KeyPressed" PreviewMouseWheel="Wheel">
  <Window.Resources>
+  <DataTemplate x:Key="ShortcutLabel">
+   <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="380"/>
+  </DataTemplate>
   <Style TargetType="Button">
    <Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Padding" Value="12,8"/>
@@ -79,15 +82,27 @@
    </Grid>
    <local:TranslationPreview x:Name="Translation" Margin="21,0,21,12"/>
    <local:DictationBar x:Name="Voice" Margin="21,0,21,12"/>
+   <WrapPanel Margin="21,0">
+    <Button x:Name="FollowButton" Click="EndFollow" ContentTemplate="{StaticResource ShortcutLabel}"
+            Margin="0,0,8,12" Background="{DynamicResource Layer}" Visibility="Collapsed"/>
+    <Button x:Name="DragButton" ContentTemplate="{StaticResource ShortcutLabel}" Cursor="SizeAll"
+            PreviewMouseLeftButtonDown="BeginDrag" PreviewMouseMove="DragMoveText" Click="ExplainDrag"
+            Margin="0,0,8,12" Background="{DynamicResource Layer}" Visibility="Collapsed"/>
+   </WrapPanel>
+   <DockPanel x:Name="TypingRow" Visibility="Collapsed" Margin="21,0,21,12">
+    <Button DockPanel.Dock="Right" Content="{DynamicResource Text.Stop}" Click="CancelTypingClick" Background="{DynamicResource Layer}"/>
+    <TextBlock x:Name="TypingGuide" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+   </DockPanel>
    <StackPanel x:Name="Recent" Visibility="Collapsed" Margin="10,9,10,12" Focusable="True" InputMethod.IsInputMethodEnabled="False">
     <DockPanel Margin="10,2,3,8">
-     <Button x:Name="ClearRecent" DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}"
+     <Button x:Name="ClearRecent" DockPanel.Dock="Right" ContentTemplate="{StaticResource ShortcutLabel}" Foreground="{DynamicResource Secondary}"
              Click="ClearClick" Padding="8,5"/>
      <TextBlock x:Name="Heading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15"/>
     </DockPanel>
     <StackPanel x:Name="Rows"/>
     <DockPanel Margin="11,9,12,2" TextElement.Foreground="{DynamicResource Secondary}">
      <TextBlock x:Name="Position" DockPanel.Dock="Right" FontFamily="Segoe UI"/>
+     <TextBlock x:Name="CopyHint" Visibility="Collapsed" Margin="0,0,8,0" TextWrapping="Wrap"/>
      <TextBlock x:Name="Guide" TextWrapping="Wrap"/>
     </DockPanel>
    </StackPanel>

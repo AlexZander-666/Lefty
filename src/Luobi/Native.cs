@@ -30,4 +30,35 @@ internal static class Native
 
     // Read only the button state during the user-initiated target selection interval.
     internal static bool LeftDown => (GetAsyncKeyState(1) & 0x8000) != 0;
+
+    // Mouse only. RIDEV_INPUTSINK leaves normal mouse messages intact. The
+    // registration is per process and owned by the single active workbench.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RawDevice { public ushort Page, Usage; public uint Flags; public nint Target; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RawHeader { public uint Type, Size; public nint Device, Param; }
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct RawMouse { [FieldOffset(4)] public ushort Buttons; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput { public RawHeader Header; public RawMouse Mouse; }
+
+    [DllImport("user32.dll")]
+    private static extern bool RegisterRawInputDevices(ref RawDevice device, uint count, uint size);
+    [DllImport("user32.dll")]
+    private static extern uint GetRawInputData(nint input, uint command, out MouseInput data, ref uint size, uint headerSize);
+
+    internal static bool WatchMouse(nint target)
+    {
+        const uint remove = 1, inputSink = 0x100;
+        var mouse = new RawDevice { Page = 1, Usage = 2, Flags = target == 0 ? remove : inputSink, Target = target };
+        return RegisterRawInputDevices(ref mouse, 1, (uint)Marshal.SizeOf<RawDevice>());
+    }
+
+    internal static ushort LeftTransitions(nint input)
+    {
+        const uint readInput = 0x10000003;
+        uint size = (uint)Marshal.SizeOf<MouseInput>();
+        return GetRawInputData(input, readInput, out var data, ref size, (uint)Marshal.SizeOf<RawHeader>()) ==
+            (uint)Marshal.SizeOf<MouseInput>() && data.Header.Type == 0 ? (ushort)(data.Mouse.Buttons & 3) : (ushort)0;
+    }
 }

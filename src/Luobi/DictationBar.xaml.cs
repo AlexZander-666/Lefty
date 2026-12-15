@@ -67,10 +67,10 @@ internal partial class DictationBar : UserControl
 
     private string L(string zh, string en) => english ? en : zh;
 
-    internal void Configure(bool isEnglish, Chord? key)
+    internal void Configure(bool isEnglish, string hint)
     {
         english = isEnglish;
-        AutomationProperties.SetAcceleratorKey(mic, key?.ToString() ?? "");
+        AutomationProperties.SetAcceleratorKey(mic, hint);
         UpdateHint();
     }
 
@@ -78,7 +78,8 @@ internal partial class DictationBar : UserControl
     {
         bool recording = Wave.Visibility == Visibility.Visible;
         string label = recording ? L("结束并转写", "Stop and transcribe") : L("语音听写", "Dictate");
-        mic.ToolTip = label;
+        string hint = AutomationProperties.GetAcceleratorKey(mic);
+        mic.ToolTip = hint.Length == 0 ? label : $"{label}  {hint}";
         AutomationProperties.SetName(mic, label);
         if (recording) mic.SetResourceReference(BackgroundProperty, "Accent");
         else mic.ClearValue(BackgroundProperty);
@@ -103,10 +104,18 @@ internal partial class DictationBar : UserControl
             field.Focus();
             anchor = DictationAnchor.Capture(field);
             options = selected;
-            recorder = Microphone.Start();
+            var input = VoiceInputs.Resolve(selected.InputId);
+            recorder = Microphone.Start(input);
+            InputName.Text = input.Name.Length > 0 ? input.Name : L("系统默认麦克风", "System default microphone");
+            InputName.Visibility = Visibility.Visible;
             started = Stopwatch.GetTimestamp();
             clock.Start();
             Tick(null, EventArgs.Empty);
+        }
+        catch (VoiceInputUnavailableException)
+        {
+            Cancel();
+            error(L("所选麦克风已断开。请在语音输入设置中重新选择。", "Microphone disconnected. Choose an input in Voice settings."));
         }
         catch (Exception) { MicrophoneError(); }
     }
@@ -169,7 +178,7 @@ internal partial class DictationBar : UserControl
     {
         using var request = new CancellationTokenSource();
         processing = request;
-        Action.Visibility = Wave.Visibility = Visibility.Collapsed;
+        Action.Visibility = Wave.Visibility = InputName.Visibility = Visibility.Collapsed;
         UpdateHint();
         State.Text = L("本机转写中…", "Transcribing on this device…");
         mic.IsEnabled = false;
@@ -178,12 +187,20 @@ internal partial class DictationBar : UserControl
         {
             string result = await recognize(request.Token);
             if (processing != request) return;
-            processing = null;
-            if (!owner.IsActive || !field.IsVisible) { Cancel(); return; }
+            string? message = null;
             if (string.IsNullOrWhiteSpace(result))
             {
+                string name = InputName.Text;
+                bool inEnglish = english;
+                message = await Task.Run(() => VoiceSignal.EmptyMessage(wav, name, inEnglish), request.Token);
+                if (processing != request) return;
+            }
+            processing = null;
+            if (!owner.IsActive || !field.IsVisible) { Cancel(); return; }
+            if (message != null)
+            {
                 Cancel();
-                error(L("未识别到语音，请靠近麦克风重试。", "No speech detected. Move closer and try again."));
+                error(message);
             }
             else if (start.Matches(field) && field.IsKeyboardFocused && !composing()) Commit(result);
             else Preview(result);
@@ -243,8 +260,8 @@ internal partial class DictationBar : UserControl
         recorder = null;
         options = null;
         anchor = default;
-        State.Text = Transcript.Text = "";
-        Visibility = Review.Visibility = Wave.Visibility = Visibility.Collapsed;
+        State.Text = Transcript.Text = InputName.Text = "";
+        Visibility = Review.Visibility = Wave.Visibility = Action.Visibility = InputName.Visibility = Visibility.Collapsed;
         Wave.Children.Clear();
         mic.IsEnabled = true;
         UpdateHint();

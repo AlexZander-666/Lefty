@@ -74,8 +74,8 @@ internal partial class ShortcutEditor : Window
         Downloads.Visibility = PinActions.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
         RemoveUnused.Content = Value.Removed ? L("恢复全部功能", "Restore all features") : L("移除不常用", "Remove unused");
         KeysPage.ToolTip = L("选择组合键修改，＋ 添加，× 移除。", "Select an action to edit. Use + to add or × to remove.");
-        PinsPage.ToolTip = L("勾选的底栏图标排在前面，标题栏和菜单位置固定。关联项会同步勾选。独立组件可从「功能下载」重装，语音包单独管理。",
-            "Selected bottom toolbar icons come first. Header and menu positions are fixed. Linked items change together. Reinstall components in Downloads. Voice packs are managed separately.");
+        PinsPage.ToolTip = L("底栏默认优先显示常用功能。在首页长按图标可在同一栏内拖动排序。关联项会同步勾选。独立组件可从「功能下载」重装，语音包单独管理。",
+            "Favorites come first by default. Hold and drag a home icon within its toolbar to reorder it. Linked items change together. Reinstall components in Downloads. Voice packs are managed separately.");
         AutomationProperties.SetHelpText(KeysPage, (string)KeysPage.ToolTip);
         AutomationProperties.SetHelpText(PinsPage, (string)PinsPage.ToolTip);
         FileNotice.Visibility = PinActions.Visibility;
@@ -137,15 +137,18 @@ internal partial class ShortcutEditor : Window
             else if (index < 0)
                 scope += L(" · 待移除", " · Will remove");
         }
+        string keys = Value.Hint(feature);
         var check = new CheckBox
         {
             Tag = "pin", IsChecked = index >= 0, Cursor = Cursors.Hand,
-            Content = Description(feature, label, scope),
+            Content = Description(feature, keys.Length == 0 ? label : label + "  " + Value.KeysFor(feature)[0], scope),
+            ToolTip = keys.Length == 0 ? null : keys,
             VerticalContentAlignment = VerticalAlignment.Center, MinHeight = 32,
             Padding = new Thickness(8, 4, 4, 4), FontSize = 14
         };
         check.SetResourceReference(ForegroundProperty, "Ink");
         AutomationProperties.SetName(check, label);
+        AutomationProperties.SetAcceleratorKey(check, keys);
         AutomationProperties.SetHelpText(check, scope);
         check.Click += (_, _) =>
         {
@@ -165,7 +168,10 @@ internal partial class ShortcutEditor : Window
                 var ordered = pins.ToArray();
                 int next = index + direction;
                 (ordered[next], ordered[index]) = (ordered[index], ordered[next]);
-                Value = Value.WithPins(ordered);
+                Value = Value.WithPins(ordered) with
+                {
+                    HomeOrder = Value.HomeOrder == null ? null : ordered.Union(Value.HomeOrder).ToArray()
+                };
                 BuildRows();
                 if (!IsVisible) return;
                 var moved = (DockPanel)Rows.Children[next];
@@ -427,7 +433,10 @@ internal partial class ShortcutEditor : Window
     private void ResetClick(object sender, RoutedEventArgs e)
     {
         StopRecording();
-        Value = favorites ? Value.WithPins(KeyMap.Default.Pins) : KeyMap.Default.WithPins(Value.Pins).WithRemoval(Value.Removed);
+        Value = favorites
+            ? Value.WithPins(KeyMap.Default.Pins) with { HomeOrder = null, HeaderOrder = null }
+            : KeyMap.Default.WithPins(Value.Pins).WithRemoval(Value.Removed) with
+                { HomeOrder = Value.HomeOrder, HeaderOrder = Value.HeaderOrder };
         Filter.Clear();
         BuildRows();
         ListScroll.ScrollToTop();

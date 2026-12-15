@@ -325,6 +325,8 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         }
         top.addArrangedSubview(button(l("撤销", "Undo"), #selector(undoEdit), undoButton))
         top.addArrangedSubview(button(l("重做", "Redo"), #selector(redoEdit), redoButton))
+        undoButton.toolTip = undoButton.title + "  ⌘Z"
+        redoButton.toolTip = redoButton.title + "  ⇧⌘Z"
         top.addArrangedSubview(button("−", #selector(zoomOut)))
         top.addArrangedSubview(button(l("适应", "Fit"), #selector(fit)))
         top.addArrangedSubview(button("+", #selector(zoomIn)))
@@ -344,8 +346,8 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         foot.addArrangedSubview(actions)
         foot.addArrangedSubview(button(l("复制", "Copy"), #selector(copyImage)))
         foot.addArrangedSubview(button(l("存储…", "Save…"), #selector(saveImage)))
-        foot.addArrangedSubview(button(l("取消", "Cancel"), #selector(cancelEdit)))
-        let apply = button(l("应用并识别", "Apply & OCR"), #selector(apply))
+        foot.addArrangedSubview(button(l("取消  Esc", "Cancel  Esc"), #selector(cancelEdit)))
+        let apply = button(l("应用并识别  ↩", "Apply & OCR  ↩"), #selector(apply))
         apply.keyEquivalent = "\r"
         foot.addArrangedSubview(apply)
         canvas.onChange = { [weak self] message in self?.refresh(message) }

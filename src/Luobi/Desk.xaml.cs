@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Luobi.Delivery;
@@ -79,14 +78,9 @@ public partial class Desk : Window
         SourceInitialized += (_, _) =>
         {
             hwnd = this.Handle();
-            HwndSource.FromHwnd(hwnd)!.AddHook(Hotkey);
             ApplyAppearance(profile.Current);
         };
-        if (!Program.Testing)
-        {
-            pick.Tick += WatchPick;
-            followTimer.Tick += OnFollowTick;
-        }
+        if (!Program.Testing) pick.Tick += WatchPick;
         Loaded += (_, _) => Editor.Focus();
         Translation.IsVisibleChanged += (_, _) => FitEditor();
         foreach (FrameworkElement part in new FrameworkElement[] { Drawer, Voice, Translation, Status, BindingRow, TypingRow, DefaultBar })
@@ -112,18 +106,6 @@ public partial class Desk : Window
         int x = Math.Clamp(r.Left, area.Left, Math.Max(area.Left, area.Right - (r.Right - r.Left)));
         int y = Math.Clamp(r.Top, area.Top, Math.Max(area.Top, area.Bottom - (r.Bottom - r.Top)));
         if (x != r.Left || y != r.Top) Native.SetWindowPos(hwnd, 0, x, y, 0, 0, 0x15);
-    }
-
-    private nint Hotkey(nint h, int msg, nint w, nint l, ref bool handled)
-    {
-        if (msg != 0x0312 || Program.Testing) return 0;
-        if (armed && confirmationKeys.Contains((int)w))
-        {
-            handled = true;
-            ConfirmTyping();
-            return 0;
-        }
-        return 0;
     }
 
     internal void DispatchShortcut(int shortcut)
@@ -218,6 +200,7 @@ public partial class Desk : Window
 
     internal bool HandleKey(Key key, ModifierKeys modifiers, bool imeActive = false, bool repeat = false)
     {
+        if (key == Key.Escape && CancelHomeReorder()) return true;
         if (key == Key.Escape && More.ContextMenu is { IsOpen: true } menu)
         {
             menu.IsOpen = false;
@@ -278,6 +261,7 @@ public partial class Desk : Window
         UpdateToggleIcons();
         Editor.Focus();
     }
+    private void FindFilesClick(object sender, RoutedEventArgs e) => RunFeature(Feature.FileSearch);
     private void FoldClick(object sender, RoutedEventArgs e) => Fold();
     private void HelpClick(object sender, RoutedEventArgs e) => ShowHelp();
     private void DismissClick(object sender, RoutedEventArgs e) { CloseDrawer(); Editor.Focus(); }
@@ -324,15 +308,21 @@ public partial class Desk : Window
 
     internal void SearchDraft(Action<string> search)
     {
-        string query = (Editor.SelectionLength > 0 ? Editor.SelectedText : Editor.Text).Trim();
-        if (query.Length is 0 or > 1500) { Inform("请选取 1 至 1,500 个字符进行搜索。", true); return; }
         StopFollowing();
+        if (SearchDraft(Editor, search) is { } error) Inform(error, true);
+        else ClearStatus();
+    }
+
+    internal static string? SearchDraft(TextBox editor, Action<string> search)
+    {
+        string query = (editor.SelectionLength > 0 ? editor.SelectedText : editor.Text).Trim();
+        if (query.Length is 0 or > 1500) return "请选取 1 至 1,500 个字符进行搜索。";
         try
         {
             search(Draft.SearchUrl(query));
-            ClearStatus();
+            return null;
         }
-        catch (Exception) { Inform("无法打开默认浏览器。", true); }
+        catch (Exception) { return "无法打开默认浏览器。"; }
     }
     private void UpdateLabels()
     {
@@ -351,15 +341,24 @@ public partial class Desk : Window
     {
         RefreshFavorites();
         UpdateToggleIcons();
-        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(More, KeyLabel(Feature.More));
-        Voice.Configure(appearance.English, Shortcuts.Enabled(Feature.Voice) ? Shortcuts.Voice : null);
+        Voice.Configure(appearance.English, Shortcuts.Hint(Feature.Voice));
+        string toggle = Shortcuts.Hint(Feature.Desk);
+        FoldButton.ToolTip = FindResource("Text.HideHint") + (toggle.Length == 0 ? "" : "  " + toggle);
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(FoldButton, toggle);
+        CaptureHint(PinCapture, Feature.PinCapture, "Text.PinCapture");
+        CaptureHint(CopyPicture, Feature.CopyCapture, "Text.CopyCapture");
+        CaptureHint(CopyFull, Feature.CopyFull, "Text.CopyFull");
         Write.ToolTip = FindResource("Text.WriteHint");
-        var capture = Shortcuts.Enabled(Feature.Scan) ? Feature.Scan :
-            Shortcuts.Enabled(Feature.Scroll) ? Feature.Scroll : Feature.Record;
-        string hint = Label(capture);
-        Scan.ToolTip = hint;
-        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(Scan, KeyLabel(capture));
-        System.Windows.Automation.AutomationProperties.SetHelpText(Scan, hint);
+
+        void CaptureHint(Button button, Feature feature, string resource)
+        {
+            string name = (string)FindResource(resource);
+            string keys = Shortcuts.Hint(feature);
+            button.Content = keys.Length == 0 ? name : name + "  " + KeyLabel(feature);
+            button.ToolTip = keys.Length == 0 ? null : keys;
+            System.Windows.Automation.AutomationProperties.SetName(button, name);
+            System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, keys);
+        }
     }
 
     internal void Inform(string message, bool error = false)

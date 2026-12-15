@@ -36,6 +36,9 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
     // Bindings contains additional keys. An explicit empty chord clears a primary.
     public Dictionary<Feature, Chord[]>? Bindings { get; init; }
     public Feature[]? Favorites { get; init; }
+    // The user can move unpinned icons without selecting them for "Remove unused".
+    public Feature[]? HomeOrder { get; init; }
+    public Feature[]? HeaderOrder { get; init; }
     public bool Removed { get; init; }
     private Feature[] StoredPins => Favorites ?? Features.Defaults;
     internal Feature[] Pins => StoredPins.Any(f => !Features.Available(f))
@@ -76,6 +79,8 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
         Simulate == c || Save == c;
     internal Chord? Voice => VoiceOverride is { } value ? (value == default ? null : value)
         : LegacyUses(DefaultVoice) ? null : DefaultVoice;
+
+    internal string Hint(Feature f) => Enabled(f) ? string.Join(" / ", KeysFor(f).Select(k => k.ToString())) : "";
 
     internal Chord[] KeysFor(Feature f)
     {

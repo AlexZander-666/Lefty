@@ -85,7 +85,8 @@ public partial class Desk
     private void UseIcon(Button button, Feature feature)
     {
         string name = Label(feature);
-        string hint = name;
+        string keys = Shortcuts.Hint(feature);
+        string hint = keys.Length == 0 ? name : name + "  " + keys;
         string? detail = feature switch
         {
             Feature.Search => "Text.SearchHint",
@@ -94,8 +95,8 @@ public partial class Desk
             _ => null
         };
         if (detail != null) hint += "\n" + FindResource(detail);
-        FeatureIcons.Apply(button, feature, name, hint);
-        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, KeyLabel(feature));
+        FeatureIcons.Apply(button, feature, name, hint, KeyLabel(feature));
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, keys);
     }
 
     private KeyMap? renderedMap;
@@ -106,7 +107,8 @@ public partial class Desk
     private static void SetToggleIcon(Button button, string title, bool active, bool english)
     {
         string state = english ? (active ? "On" : "Off") : (active ? "已开启" : "已关闭");
-        button.ToolTip = title;
+        string keys = System.Windows.Automation.AutomationProperties.GetAcceleratorKey(button);
+        button.ToolTip = keys.Length == 0 ? title : title + "  " + keys;
         System.Windows.Automation.AutomationProperties.SetName(button, title + " · " + state);
         if (active) button.SetResourceReference(BackgroundProperty, "Layer");
         else button.ClearValue(BackgroundProperty);
@@ -121,6 +123,8 @@ public partial class Desk
     private void RefreshFavorites()
     {
         if (ReferenceEquals(Shortcuts, renderedMap) && appearance.English == renderedEnglish) return;
+        if (renderedMap == null) EnableHomeReorder();
+        CancelHomeReorder();
         renderedMap = Shortcuts;
         renderedEnglish = appearance.English;
         TranslateButton.Content = Label(Feature.Translate);
@@ -133,7 +137,7 @@ public partial class Desk
             [Feature.Help] = GuideButton
         };
         // Reuse the live controls (including dictation, drag and target states).
-        // Pins control order. Removing unused tools is a separate, explicit choice.
+        // Pins give the initial order. Custom positions never enable or disable tools.
         Favorites.Children.Clear();
         foreach (var button in pinnedButtons.Values) button.Visibility = Visibility.Visible;
         pinnedButtons.Clear();
@@ -148,21 +152,26 @@ public partial class Desk
         Simulate.Visibility = Shortcuts.Enabled(Feature.StartTyping) && Shortcuts.Enabled(Feature.Simulate)
             ? Visibility.Visible : Visibility.Collapsed;
         UseIcon(Simulate, Feature.StartTyping);
+        More.Visibility = MoreTools.Any(Shortcuts.Enabled) ? Visibility.Visible : Visibility.Collapsed;
+        UseIcon(More, Feature.More);
+        Show(FindFilesButton, Feature.FileSearch);
         Show(Customize, Feature.Appearance);
         Show(Pin, Feature.Pin);
         Show(TranslateButton, Feature.Translate);
+        UseIcon(FindFilesButton, Feature.FileSearch);
         UseIcon(Customize, Feature.Appearance);
         UseIcon(Pin, Feature.Pin);
         UseIcon(TranslateButton, Feature.Translate);
+        headerHintWidth = null;
         foreach (var f in Shortcuts.Pins.Union(Features.All.Where(Shortcuts.Enabled)))
         {
             if (f is Feature.StartTyping or Feature.Simulate or Feature.More or Feature.ImageTools ||
-                f is Feature.Appearance or Feature.Pin or Feature.Translate ||
+                f is Feature.Appearance or Feature.Pin or Feature.Translate or Feature.Desk or Feature.Save ||
                 MoreTools.Contains(f) || Features.IsCapture(f)) continue;
             if (f is Feature.Scroll or Feature.Record)
             {
                 if (Shortcuts.Enabled(Feature.Scan) || pinnedButtons.ContainsKey(Feature.Scan)) continue;
-                UseIcon(Scan, Feature.Scan);
+                UseIcon(Scan, Shortcuts.Enabled(Feature.Scroll) ? Feature.Scroll : Feature.Record);
                 pinnedButtons.Add(Feature.Scan, Scan);
                 Favorites.Children.Add(Scan);
                 continue;
@@ -178,6 +187,8 @@ public partial class Desk
             pinnedButtons.Add(f, button);
             Favorites.Children.Add(button);
         }
+        ApplyHomeOrder(Header, headerButtons, Shortcuts.HeaderOrder);
+        ApplyHomeOrder(Favorites, pinnedButtons, Shortcuts.HomeOrder);
         DefaultBar.Children.Add(Write);
         DefaultBar.Children.Add(FavoriteScroll);
         clayDirty = true;

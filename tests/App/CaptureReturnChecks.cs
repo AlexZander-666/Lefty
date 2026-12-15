@@ -35,10 +35,12 @@ internal static partial class Checks
                     "capture tools start at the bottom right of the active monitor");
                 var tools = buttons.OfType<Button>().Select(b => b.Tag).OfType<Feature>().ToArray();
                 Expect(buttons.OfType<Button>().Where(b => b.Tag is Feature).All(b =>
-                    ((StackPanel)b.Content).Children.OfType<TextBlock>().Single().Text ==
+                    ((StackPanel)b.Content).Children.OfType<TextBlock>().First().Text ==
                         System.Windows.Automation.AutomationProperties.GetName(b) &&
-                    (string)b.ToolTip == System.Windows.Automation.AutomationProperties.GetName(b)),
-                    "capture toolbar labels and tooltips omit hotkeys");
+                    ((StackPanel)b.Content).Children.OfType<TextBlock>().Last().Text ==
+                        System.Windows.Automation.AutomationProperties.GetAcceleratorKey(b) &&
+                    ((string)b.ToolTip).EndsWith(System.Windows.Automation.AutomationProperties.GetAcceleratorKey(b))),
+                    "capture tools show the active selection keys beside the labels");
                 Expect(new[] { Feature.Scroll, Feature.Record, Feature.PinCapture, Feature.CopyCapture, Feature.CopyFull }
                     .All(f => tools.Contains(f)) && tools.Count(f => f == Feature.Scan) == 2,
                     "all enabled capture modes and outputs are available before drawing");

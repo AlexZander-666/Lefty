@@ -52,10 +52,10 @@ enum LeftyCommand: String, CaseIterable, Codable {
     case comma, wrap, trim, pinCapture, copyImage, copyText, annotate, readTable, restoreText
     case stitch, splitRows, splitColumns, saveCapture, readQR
 
-    enum Scope { case global, quick, recent, editors, desk, correction, capture }
+    enum Scope { case global, quick, recent, editors, correction, capture }
     var menuOnly: Bool {
         switch self {
-        case .workspace, .save, .voicePacks, .tutorial, .updates, .restore:
+        case .voicePacks, .tutorial, .updates, .restore:
             return true
         default: return false
         }
@@ -64,7 +64,10 @@ enum LeftyCommand: String, CaseIterable, Codable {
     static let captureTools: [Self] = [.recordGIF, .recordAPNG, .recordScreen, .editClipboard, .pinClipboard,
                                        .pinText, .arrangePins, .whiteboard]
     var isCaptureEntry: Bool { self == .scan || Self.captureTools.contains(self) }
-    var besideLogo: Bool { self == .appearance || self == .pin }
+    static let header: [Self] = [.appearance, .pin, .settings]
+    var inMore: Bool {
+        parent == nil && self != .workspace && self != .save && !isCaptureEntry && !Self.header.contains(self)
+    }
 
     var scope: Scope {
         switch self {
@@ -73,8 +76,8 @@ enum LeftyCommand: String, CaseIterable, Codable {
             return .global
         case .showWorkspace: return .quick
         case .copyRecent, .clearRecent: return .recent
-        case .voice, .appearance, .save: return .editors
-        case .revise, .simulate, .pin, .undo, .clear, .copy, .hide, .guide, .restore: return .desk
+        case .voice, .appearance, .save, .revise, .simulate, .pin, .undo, .clear, .copy, .hide, .guide, .restore:
+            return .editors
         case .comma, .wrap, .trim: return .correction
         case .pinCapture, .copyImage, .copyText, .annotate, .readTable, .restoreText,
              .stitch, .splitRows, .splitColumns, .saveCapture, .readQR: return .capture
@@ -200,12 +203,35 @@ struct Shortcuts: Codable, Equatable {
         "copy": [KeyChord("D")], "simulate": [KeyChord("F")]
     ]
     var favorites: [LeftyCommand] = [.voice, .scan, .revise]
+    private var headerOrder: [LeftyCommand]?
+    private var groupedCaptureIndex: Int?
+    var header: [LeftyCommand] {
+        let defaults = LeftyCommand.header
+        guard let order = headerOrder, order.count == defaults.count, Set(order) == Set(defaults) else { return defaults }
+        return order
+    }
     var toolbar: [LeftyCommand] {
-        var actions = favorites.filter { $0.parent == nil && !$0.menuOnly && !$0.besideLogo && (!$0.isCaptureEntry || $0 == .scan) }
+        var actions = favorites.filter { $0 == .scan || ($0.inMore && !$0.menuOnly) }
         if !actions.contains(.scan) && (enabled(.scan) || LeftyCommand.captureTools.contains(where: enabled)) {
-            actions.insert(.scan, at: 0)
+            actions.insert(.scan, at: min(actions.count, max(0, groupedCaptureIndex ?? 0)))
         }
         return actions
+    }
+    mutating func moveIcon(_ source: LeftyCommand, to target: LeftyCommand) {
+        let top = header.contains(source)
+        var order = top ? header : toolbar
+        guard source != target, let from = order.firstIndex(of: source), let to = order.firstIndex(of: target),
+              (!top || (enabled(source) && enabled(target))) else { return }
+        order.remove(at: from)
+        order.insert(source, at: to)
+        if top { headerOrder = order; return }
+        // A recording-only setup still shows a grouped icon. Moving it must never enable OCR.
+        if !favorites.contains(.scan), let index = order.firstIndex(of: .scan) {
+            groupedCaptureIndex = index
+            order.remove(at: index)
+        }
+        let slots = favorites.indices.filter { order.contains(favorites[$0]) }
+        for (index, action) in zip(slots, order) { favorites[index] = action }
     }
     var favoritesOnly = false
     var followShape = true
@@ -233,8 +259,21 @@ struct Shortcuts: Codable, Equatable {
     func matches(_ command: LeftyCommand, _ key: UInt16, _ flags: NSEvent.ModifierFlags) -> Bool {
         enabled(command) && self[command].contains { $0.matches(key, flags) }
     }
-    func hint(_ command: LeftyCommand) -> String {
-        enabled(command) ? self[command].first.map { "  " + $0.label } ?? "" : ""
+    // Display bindings only. Carbon and the focused window remain the sole dispatchers.
+    func hint(_ command: LeftyCommand, all: Bool = false, extra: [String] = [],
+              registered: Set<UInt32>? = nil) -> String {
+        guard enabled(command) else { return "" }
+        let keys = self[command].filter { $0.valid }
+        func missing(_ key: KeyChord) -> Bool {
+            command.scope == .global && registered?.contains(key.id) == false
+        }
+        if !all {
+            let primary = keys.first { !missing($0) }?.label ?? extra.first ?? keys.first?.label
+            return (primary.map { "  " + $0 } ?? "") + (keys.contains(where: missing) ? "  ⚠︎" : "")
+        }
+        var labels = keys.map { $0.label + (missing($0) ? " ⚠︎" : "") }
+        for label in extra where !labels.contains(label) { labels.append(label) }
+        return labels.isEmpty ? "" : "  " + labels.joined(separator: " / ")
     }
 
     func problem(_ style: Appearance) -> String? {
@@ -492,11 +531,12 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             let active = selected == action
             button.layer?.backgroundColor = active ? style.layer.cgColor : NSColor.clear.cgColor
             let prefix = draft.favorites.firstIndex(of: action).map { "\($0 + 1) · " } ?? ""
-            button.attributedTitle = NSAttributedString(string: "  " + prefix + name, attributes: [
+            button.cell?.lineBreakMode = .byTruncatingMiddle
+            button.attributedTitle = NSAttributedString(string: "  " + prefix + name + draft.hint(action), attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: active ? .semibold : .regular),
                 .foregroundColor: draft.enabled(action) ? style.ink : style.secondary
             ])
-            button.toolTip = name + draft.hint(action)
+            button.toolTip = name + draft.hint(action, all: true)
             if action.menuOnly { button.toolTip? += style.l(" · 工作台「更多」菜单", " · Workspace More menu") }
             if action.isCaptureEntry && action != .scan {
                 button.toolTip? += style.l(" · 截图右下角", " · Capture controls")
@@ -513,7 +553,6 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         let whereActive: String
         switch selected.scope {
         case .global: whereActive = l("全局", "Global")
-        case .desk: whereActive = l("工作台内", "Workspace only")
         case .editors: whereActive = l("快写和工作台内", "Quick Note and Workspace")
         case .quick: whereActive = l("快写内", "Quick Note only")
         case .recent: whereActive = l("最近记录内", "Recent Notes only")
@@ -539,7 +578,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         for (index, key) in keys.enumerated() {
             let y = CGFloat(index * 41 + 4)
             let group = ModifierGroup(labels: ["Ctrl", "Option", "Cmd", "Shift"], trackingMode: .selectAny,
-                                      target: nil, action: nil)
+                                      target: self, action: #selector(bindingChanged))
             group.style = style
             group.frame = NSRect(x: 0, y: y, width: 265, height: 29)
             group.segmentDistribution = .fillEqually
@@ -551,6 +590,8 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             menu.style = style
             menu.addItems(withTitles: KeyChord.names)
             menu.selectItem(withTitle: key.name)
+            menu.target = self
+            menu.action = #selector(bindingChanged)
             menu.setAccessibilityLabel(selected.name(style))
             rows.addSubview(menu)
             menus.append(menu)
@@ -572,6 +613,10 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             return KeyChord(menus[i].titleOfSelectedItem ?? "", mask)
         }
         return value
+    }
+    @objc private func bindingChanged() {
+        draft = read()
+        refreshCommands()
     }
     @objc private func selectCommand(_ sender: NSButton) {
         draft = read()
@@ -603,6 +648,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         draft = read()
         guard draft[selected].indices.contains(sender.tag) else { return }
         draft[selected].remove(at: sender.tag)
+        refreshCommands()
         refreshRows()
     }
     @objc func resetKeys() { display(Shortcuts()) }
@@ -611,6 +657,10 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         note.stringValue = ""
     }
     func moved(_ action: LeftyCommand, to point: CGPoint?) { draft.anchors[action.rawValue] = point }
+    func reordered(_ source: LeftyCommand, to target: LeftyCommand) {
+        draft.moveIcon(source, to: target)
+        refreshCommands()
+    }
     @objc private func dismiss() { close() }
 
     private func confirmRemoval() -> Bool {

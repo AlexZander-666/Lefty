@@ -1,18 +1,20 @@
 # 左助 1.3 · 截图工具
 
-Windows 11 x64 标准版和轻量版共用「截图与取词」入口。截图、贴图和取词免费使用，无需登录。macOS 的按键、权限和录制范围见 [Mac 指南](../mac/README.md)。
+Windows 11 x64 标准版和轻量版共用「截图」入口。截图、贴图和取词免费使用，无需登录。macOS 的按键、权限和录制范围见 [Mac 指南](../mac/README.md)。
 
 ## 截取窗口或区域
 
-1. 按 `Ctrl+4` 打开截图浮层，工具栏出现在鼠标所在屏幕的右下角。可在「快捷键 → 截图与取词」修改这个快捷键。
+1. 按 `Ctrl+4` 打开截图浮层，工具栏出现在鼠标所在屏幕的右下角。可在「快捷键 → 截图」修改这个快捷键。
 2. 如果工作台或快写挡住目标，按 `B` 隐藏原窗口，再按一次恢复。按 `H` 或 `F1` 隐藏或显示工具栏。
 3. 单击鼠标下方的窗口，或按住左键拖出矩形。普通截图可以截取原来显示的工作台、快写或贴图。窗口截图只记录该矩形内实际可见的画面，其他窗口遮挡的部分也会入图。按退格键重选，Esc 或右键取消。
+
+4. 普通框选后，按住框内拖动可以移动整个选区，拖动任意一条边或四角可以调整大小。松开后仍可继续调整。按回车或双击框内复制截图，也可以从工具栏选择操作。想先微调位置时，请在调整完毕后再选操作。
 
 | 时机 | 按键 | 作用 |
 | --- | --- | --- |
 | 选择前 | `A` | 返回普通截图模式 |
 | 普通截图选择前或后 | `S` | [滚动长截图](scroll-capture.md)，保留已画选区，自动隐藏工作台或快写 |
-| 选择前 | `R` | [区域录屏](recording.md)，自动隐藏工作台或快写 |
+| 普通截图选择前或后 | `R` | [区域录屏](recording.md)，自动隐藏工作台或快写 |
 | 普通截图选择前或后 | `C` | 复制截图，选好后也可按回车 |
 | 普通截图选择前或后 | `P` | 置顶贴图 |
 | 普通截图选择前或后 | `O` | 在本机取词 |
@@ -56,6 +58,6 @@ Windows 的笔迹防抖移植自 [Snow Draw Engine](https://github.com/mg-chao/s
 
 Press **Ctrl+4**, then click a visible window or drag across a region. The original workspace or Quick Note can be captured too. **B** hides or shows that window, and **H** or **F1** toggles the toolbar. Press **Backspace** to reselect or **Esc** to cancel.
 
-Press **S** before or after drawing a region for a scrolling capture. Before selecting, press **O** for text or **R** to record. Scrolling capture and recording automatically hide the original workspace or Quick Note. After a regular selection, press **C** or **Enter** to copy, **P** to pin, or **O** to extract text locally.
+Drag inside a regular selection to move it, or drag an edge or corner to resize it. Press **C** or **Enter** to copy, **P** to pin, or **O** to extract text locally. Press **S** for a scrolling capture or **R** to record. Choosing an action before drawing runs it immediately on release. Scrolling capture and recording automatically hide the original workspace or Quick Note.
 
 Drag a pin to move it, scroll to zoom and double-click to toggle its thumbnail. **Ctrl+C** copies the original image. **Ctrl+Shift+C** also closes the pin after a successful copy. The clipboard may retain a history.

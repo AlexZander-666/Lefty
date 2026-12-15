@@ -79,12 +79,36 @@ internal static partial class Checks
         desk.ResizeFrom(Bounds(), "RB", new Vector(574 - width, 292 - height));
         await Settle();
         await CheckHome();
+        var normal = desk.Shortcuts;
+        desk.Shortcuts = normal.WithKeys(Feature.FileSearch, [new(Key.F9, ModifierKeys.Control | ModifierKeys.Shift)])
+            .WithKeys(Feature.Pin, [new(Key.P, ModifierKeys.Alt)])
+            .WithKeys(Feature.Translate, [new(Key.T, ModifierKeys.Alt)])
+            .WithKeys(Feature.More, [new(Key.F6, ModifierKeys.Control)])
+            .WithKeys(Feature.StartTyping, [new(Key.F8, ModifierKeys.Control | ModifierKeys.Shift)]);
+        desk.UpdateShortcutHints();
+        desk.ResizeFrom(Bounds(), "RB", new Vector(-500, 0));
+        await Settle();
+        Expect(!ShowsKey(desk.Customize, "Ctrl+R") && desk.Customize.ToolTip is string hint && hint.Contains("Ctrl+R") &&
+            desk.Header.Children.OfType<Button>().Where(button => button.IsVisible)
+                .All(button => button.ActualWidth >= 26) &&
+            desk.TranslateButton.TranslatePoint(new Point(desk.TranslateButton.ActualWidth, 0), desk.Header).X <=
+                desk.Simulate.TranslatePoint(new Point(), desk.Header).X,
+            "narrow header keeps every icon and falls back to shortcut tooltips");
+        desk.ResizeFrom(Bounds(), "RB", new Vector(450, 0));
+        await Settle();
+        Expect(ShowsKey(desk.Customize, "Ctrl+R") && ShowsKey(desk.FindFilesButton, "Ctrl+Shift+F9") &&
+            ShowsKey(desk.Simulate, "Ctrl+Shift+F8"), "wider header restores the remapped shortcuts");
+        await CheckHome(snapshot: "file-search-shortcut");
+        desk.Shortcuts = normal;
+        desk.UpdateShortcutHints();
         desk.AutoSize();
         foreach (bool english in new[] { false, true })
         foreach (string theme in new[] { "light", "dark", "ivory" })
         {
             desk.ApplyAppearance(Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" });
             await Settle();
+            if (area.Width >= 610)
+                Expect(desk.Favorites.ActualHeight < 50, "standard shortcut labels fit on one row");
             await CheckHome(escape: theme == "dark", snapshot: $"more-menu-{(english ? "en" : "zh")}-{theme}");
             Snapshot(desk, $"home-after-more-{(english ? "en" : "zh")}-{theme}");
         }
@@ -155,7 +179,7 @@ internal static partial class Checks
             return new Point(.5 + r * Math.Cos(t), .5 + r * Math.Sin(t));
         }).ToArray();
         var custom = Appearance.Default with { Clay = true, Outline = outline, Aspect = 1.488 };
-        var pins = map.WithPins(Features.All.Take(13).ToArray()).WithRemoval(true);
+        var pins = map.WithPins([.. Features.All.Take(13), Feature.FileSearch]).WithRemoval(true);
         desk.Shortcuts = pins;
         desk.ApplyAppearance(custom);
         await Settle();
@@ -171,7 +195,7 @@ internal static partial class Checks
         await Settle();
         var menu = desk.More.ContextMenu;
         Expect(menu is { IsOpen: true } && menu.Items.OfType<MenuItem>().Select(item => (Feature)item.Tag)
-            .SequenceEqual(MoreCommands.Where(f => f is Feature.Favorites or Feature.Shortcuts || pins.Enabled(f))) &&
+            .SequenceEqual(MoreCommands.Where(pins.Enabled)) &&
             !desk.Drawer.IsVisible && desk.DefaultBar.IsVisible &&
             desk.ClaySurface.Children.Count == 0 && Bounds().Size == large.Size && desk.Viewport.VerticalOffset == 0,
             "favorites-only More keeps the rectangular draft and standard toolbar in place");

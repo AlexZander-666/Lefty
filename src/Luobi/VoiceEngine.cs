@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,8 +12,15 @@ internal static class VoiceEngine
 {
     internal static async Task<string> RecognizeAsync(VoiceOptions options, byte[] wav, CancellationToken token)
     {
-        if (wav.Length <= 44 || wav.Length > 60 * 32000 + 44 || (wav.Length & 1) != 0 ||
-            Microphone.Peak(MemoryMarshal.Cast<byte, short>(wav.AsSpan(44))) < 0.001) return "";
+        token.ThrowIfCancellationRequested();
+        byte[] prepared = VoiceSignal.Prepare(wav);
+        if (prepared.Length == 0) return "";
+        try { return await RunAsync(options, prepared, token); }
+        finally { if (!ReferenceEquals(prepared, wav)) Array.Clear(prepared); }
+    }
+
+    private static async Task<string> RunAsync(VoiceOptions options, byte[] wav, CancellationToken token)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var stop = deadline.Token;

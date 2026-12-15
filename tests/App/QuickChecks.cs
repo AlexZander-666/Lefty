@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,6 +20,7 @@ internal static partial class Checks
 
     private static async Task QuickChecks()
     {
+        await QuickShortcutChecks();
         string? copied = null;
         bool blocked = false;
         var quick = new Quick(value =>
@@ -251,6 +253,121 @@ internal static partial class Checks
         }
         finally { quick.Shutdown(); }
         Expect(!quick.HasDraft && !quick.IsVisible, "shutdown releases notes and draft");
+    }
+
+    private static async Task QuickShortcutChecks()
+    {
+        const ModifierKeys ctrl = ModifierKeys.Control;
+        var map = KeyMap.Default.WithKeys(Feature.Copy, [new(Key.D, ctrl), new(Key.H, ctrl)])
+            .WithKeys(Feature.Search, [new(Key.G, ctrl)])
+            .WithKeys(Feature.Pin, [new(Key.P, ctrl)])
+            .WithKeys(Feature.Drag, [new(Key.T, ctrl)])
+            .WithKeys(Feature.Follow, [new(Key.B, ctrl)])
+            .WithKeys(Feature.StartTyping, [new(Key.L, ctrl)])
+            .WithKeys(Feature.FileSearch, [new(Key.J, ctrl)])
+            .WithKeys(Feature.More, [new(Key.M, ctrl)]);
+        var profile = AppearanceProfile.Default with { Shortcuts = map, AutoTranslate = false };
+        var desk = new Desk(profile);
+        string? copied = null;
+        using var session = new DesktopSession(profile, desk, value => copied = value);
+        try
+        {
+            desk.Editor.Text = "工作台";
+            session.ShowEntry();
+            var quick = Application.Current.Windows.OfType<Quick>().Single(q => q.IsVisible);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            quick.Entry.Text = "快写 text";
+            quick.Entry.Select(3, 4);
+            Expect(map.Valid && quick.HandleKey(Key.H, ctrl) && copied == quick.Entry.Text &&
+                quick.Count == 0 && quick.IsVisible && !desk.IsVisible,
+                "copy alias uses the quick draft without saving or switching windows");
+            string? query = null;
+            quick.Search = url => query = url;
+            Expect(quick.HandleKey(Key.G, ctrl) && query == Draft.SearchUrl("text"),
+                "quick web search uses only the selected quick text");
+            Expect(!quick.HandleKey(Key.C, ctrl) && !quick.HandleKey(Key.D3, ctrl) &&
+                !quick.HandleKey(Key.F, ctrl) && !quick.HandleKey(Key.R, ctrl, imeActive: true) &&
+                !quick.HandleKey(Key.ImeProcessed, ctrl),
+                "quick leaves editing, global, confirmation and composition keys alone");
+            Expect(quick.HandleKey(Key.P, ctrl) && !quick.Topmost &&
+                quick.HandleKey(Key.P, ctrl, repeat: true) && !quick.Topmost,
+                "quick pin changes once per physical press");
+            Expect(quick.HandleKey(Key.B, ctrl) && quick.Topmost && quick.FollowButton.IsVisible &&
+                quick.FollowButton.Content is string follow && follow.Contains("Ctrl+B") &&
+                quick.HandleKey(Key.B, ctrl) && !quick.FollowButton.IsVisible,
+                "quick dual cursor can be enabled and dismissed in place");
+            Expect(quick.HandleKey(Key.T, ctrl) && quick.DragButton.IsVisible &&
+                quick.DragButton.Content is string drag && drag.Contains("Ctrl+T") &&
+                quick.Entry.Text == "快写 text" && desk.Editor.Text == "工作台",
+                "quick drag command offers a handle without replacing either draft");
+            quick.Entry.Clear();
+            Expect(quick.HandleKey(Key.L, ctrl) && quick.Failure.Text == SimulatedTyping.Rejection("") &&
+                !quick.TypingRow.IsVisible && !desk.IsVisible,
+                "typing validates the quick draft and cannot arm from a nonempty workspace");
+            quick.Entry.Text = "unfinished";
+            quick.HandleKey(Key.B, ctrl);
+            quick.PrepareForTool();
+            Expect(quick.Entry.IsVisible && !quick.FollowButton.IsVisible && quick.Entry.Text == "unfinished",
+                "starting a tray tool stops quick dual cursor without discarding the draft");
+            quick.HandleKey(Key.B, ctrl);
+            quick.ShowRecent();
+            Expect(!quick.HandleKey(Key.H, ctrl) && !quick.HandleKey(Key.M, ctrl) &&
+                quick.FollowButton.Visibility == Visibility.Collapsed && !quick.DragButton.IsVisible,
+                "recent notes stop dual cursor and do not run writing commands");
+            quick.ShowEntry();
+            quick.ConfigureKeys(map.WithPins([Feature.Entry]).WithRemoval(true));
+            Expect(!quick.HandleKey(Key.H, ctrl) && !quick.HandleKey(Key.J, ctrl),
+                "removed commands cannot run in quick entry");
+            quick.ConfigureKeys(map);
+            bool OpensDialog<T>(Key key) where T : Window
+            {
+                bool shown = false;
+                var close = quick.Dispatcher.InvokeAsync(() =>
+                {
+                    var dialog = desk.OwnedWindows.OfType<T>().Concat(quick.OwnedWindows.OfType<T>())
+                        .FirstOrDefault(w => w.IsVisible);
+                    if (dialog == null) return;
+                    shown = true;
+                    dialog.Close();
+                }, DispatcherPriority.ApplicationIdle);
+                try { return quick.HandleKey(key, ctrl) && shown && quick.Entry.IsKeyboardFocused && !desk.IsVisible; }
+                finally { close.Abort(); }
+            }
+            Expect(OpensDialog<FileSearchWindow>(Key.J) && OpensDialog<Studio>(Key.R) &&
+                desk.Editor.Text == "工作台" && quick.Entry.Text == "unfinished",
+                "file search and default appearance shortcut return to the intact quick draft");
+            Expect(quick.HandleKey(Key.M, ctrl) && desk.IsVisible && !quick.IsVisible &&
+                desk.More.ContextMenu is { IsOpen: true } && quick.Entry.Text == "unfinished" &&
+                desk.Editor.Text == "工作台", "quick More opens workspace menu with both drafts preserved");
+            desk.HandleKey(Key.Escape, ModifierKeys.None);
+            var tray = session.PrepareTrayMenu()!;
+            Expect(tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
+                .Any(item => item.Tag is Feature.Entry && item.ShortcutKeyDisplayString == "Ctrl+1" &&
+                    item.ShortcutKeys == System.Windows.Forms.Keys.None),
+                "tray shows the current shortcut without installing a second handler");
+            // No global or confirmation keys are registered by the isolated session.
+            var aliases = map.WithPins([Feature.Appearance, Feature.Save, Feature.Voice]).WithRemoval(true)
+                .WithKeys(Feature.Appearance, [new(Key.F6, ctrl), new(Key.F7, ctrl)])
+                .WithKeys(Feature.Save, [new(Key.S, ctrl), new(Key.F8, ctrl)])
+                .WithKeys(Feature.Voice, [new(Key.F9, ctrl), new(Key.F10, ctrl)]);
+            Expect(session.TryKeys(aliases) == null && session.PrepareTrayMenu()!.Items
+                .OfType<System.Windows.Forms.ToolStripMenuItem>().Any(item => item.Tag is Feature.Appearance &&
+                    item.ShortcutKeyDisplayString == "Ctrl+F6 / Ctrl+F7") &&
+                quick.Entry.ToolTip is string save && save.Contains("Ctrl+S / Ctrl+F8") &&
+                quick.Mic.ToolTip is string mic && mic.Contains("Ctrl+F9 / Ctrl+F10"),
+                "applying aliases updates tray, quick save and microphone hints immediately");
+            quick.ConfigureKeys(map.WithKeys(Feature.CopyNote, [new(Key.F6, ctrl)])
+                .WithKeys(Feature.ClearRecent, [new(Key.F7, ctrl)]));
+            quick.SaveNote("fixture");
+            quick.ShowRecent();
+            Expect(quick.CopyHint.Text.Contains("Ctrl+F6") &&
+                quick.ClearRecent.Content is string clear && clear.Contains("Ctrl+F7"),
+                "history exposes copy and clear bindings alongside their actions");
+            quick.ConfigureKeys(map.WithPins([Feature.Recent]).WithRemoval(true));
+            Expect(quick.CopyHint.Visibility == Visibility.Collapsed && !quick.ClearRecent.IsVisible &&
+                quick.Entry.ToolTip == null, "removed actions leave no stale quick or history hints");
+        }
+        finally { session.Dispose(); desk.Close(); }
     }
 
     private static void SaveLaunchFrames()

@@ -42,8 +42,8 @@ internal static partial class Checks
             Click(first.Switch);
             Expect(first.Title == "Lefty · Getting Started" && first.Description.Text.Contains("tray"),
                 "language switch uses the tray fallback for unregistered keys");
-            Expect(first.Description.Text.Contains("Translate") && first.Description.Text.Contains("More") &&
-                first.Position.Text == "1 / 11", "start with the workspace header and More menu");
+            Expect(first.Description.Text.Contains("Find files") && first.Description.Text.Contains("drag") &&
+                first.Position.Text == "1 / 11", "start with the workspace header and icon reordering");
             Click(first.Next);
             Click(first.Next);
             Click(first.Switch);
@@ -98,7 +98,7 @@ internal static partial class Checks
                 for (int i = 0; i < (int)TourPage.Capture; ++i) captureOnly.HandleKey(Key.Right);
                 string guide = captureOnly.Description.Text;
                 Expect(captureOnly.Replay.IsEnabled && guide.Contains("Ctrl+4") && guide.Contains(english ? "O for OCR" : "O 取词") &&
-                    !guide.Contains(english ? "P to pin" : "P 贴图") && !guide.Contains(english ? "S first" : "按 S") &&
+                    !guide.Contains(english ? "P to pin" : "P 贴图") && !guide.Contains(english ? "S to scroll" : "按 S") &&
                     !guide.Contains("X "), "capture guide hides removed output and scrolling commands");
             }
             finally { captureOnly.Close(); }
@@ -166,7 +166,7 @@ internal static partial class Checks
             {
                 await loaded.Task.WaitAsync(TimeSpan.FromSeconds(4));
                 Expect(!tour.Back.IsEnabled && tour.Description.Text.Contains("Ctrl+3") &&
-                    tour.Description.Text.Contains(Features.Name(Feature.Translate,english)), "tour opens on workspace controls");
+                    tour.Description.Text.Contains(Features.Name(Feature.FileSearch,english)), "tour opens on workspace controls");
                 Expect(tour.Scene.HasAnimatedProperties == (theme == "light"), "tour respects reduced motion");
                 if (theme == "dark" && !english)
                 {

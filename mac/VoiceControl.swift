@@ -34,6 +34,7 @@ final class VoiceControl: NSObject {
     private weak var editor: NSTextView?
     private let feedback: (String) -> Void
     private var style = Appearance.standard
+    private var shortcutHint = ""
     private var target: VoiceTarget?
     private var recorder: VoicePCM?
     private var selected: VoiceSelection?
@@ -53,6 +54,7 @@ final class VoiceControl: NSObject {
 
     func configure(_ style: Appearance, _ keys: Shortcuts, owner: AnyObject, action: Selector) {
         self.style = style
+        shortcutHint = keys.hint(.voice, all: true)
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         guard keys.enabled(.voice) else {
@@ -61,6 +63,7 @@ final class VoiceControl: NSObject {
             button.action = nil
             button.image = nil
             button.toolTip = nil
+            button.setAccessibilityHelp(nil)
             return
         }
         center.addObserver(self, selector: #selector(resigned(_:)), name: NSWindow.didResignKeyNotification, object: nil)
@@ -74,7 +77,8 @@ final class VoiceControl: NSObject {
                            : style.l("离线听写", "Offline dictation")
         button.image = NSImage(systemSymbolName: active ? "stop.circle.fill" : "mic", accessibilityDescription: label)?
             .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
-        button.toolTip = label
+        button.toolTip = label + shortcutHint
+        button.setAccessibilityHelp(button.toolTip)
         button.setAccessibilityLabel(label)
         button.contentTintColor = active ? .systemRed : style.ink
     }

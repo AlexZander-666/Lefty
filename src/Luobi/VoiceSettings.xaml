@@ -39,6 +39,27 @@
    <Setter Property="VerticalContentAlignment" Value="Center"/>
    <Setter Property="Margin" Value="0,4,10,4"/>
   </Style>
+  <Style x:Key="InputRow" TargetType="ComboBoxItem">
+   <Setter Property="ToolTip" Value="{Binding Name}"/>
+   <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ComboBoxItem">
+      <Border x:Name="row" CornerRadius="5" Background="Transparent" Padding="8,6">
+       <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsSelected" Value="True">
+        <Setter TargetName="row" Property="Background" Value="{DynamicResource Layer}"/>
+       </Trigger>
+       <Trigger Property="IsHighlighted" Value="True">
+        <Setter TargetName="row" Property="Background" Value="{DynamicResource Hover}"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style x:Key="Caption" TargetType="TextBlock">
    <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
    <Setter Property="FontSize" Value="12"/>
@@ -68,6 +89,51 @@
    <TextBlock x:Name="FolderHint" DockPanel.Dock="Bottom" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel x:Name="Options">
+     <DockPanel Margin="0,0,0,6">
+      <TextBlock x:Name="InputLabel" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
+      <ComboBox x:Name="InputDevice" ItemContainerStyle="{StaticResource InputRow}" TextSearch.TextPath="Name"
+                MaxDropDownHeight="200" ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}">
+       <ComboBox.Template>
+        <ControlTemplate TargetType="ComboBox">
+         <Grid x:Name="face">
+          <ToggleButton Focusable="False" ClickMode="Press" Cursor="Hand"
+                        IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+           <ToggleButton.Template>
+            <ControlTemplate TargetType="ToggleButton">
+             <Border CornerRadius="7" Background="{DynamicResource Layer}"/>
+            </ControlTemplate>
+           </ToggleButton.Template>
+          </ToggleButton>
+          <Border x:Name="outline" IsHitTestVisible="False" CornerRadius="7" BorderThickness="1"
+                  BorderBrush="{DynamicResource Edge}" Padding="9,6">
+           <DockPanel>
+            <Path DockPanel.Dock="Right" Data="M0 0L4 4L8 0" VerticalAlignment="Center" Margin="8,0,1,0"
+                  Stroke="{DynamicResource Secondary}" StrokeThickness="1.5"/>
+            <TextBlock Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource TemplatedParent}}"
+                       Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+           </DockPanel>
+          </Border>
+          <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
+                 Focusable="False" AllowsTransparency="True">
+           <Border Width="{Binding ActualWidth, ElementName=face}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                   Padding="4" CornerRadius="7" Background="{DynamicResource Paper}"
+                   BorderBrush="{DynamicResource Edge}" BorderThickness="1">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+             <ItemsPresenter/>
+            </ScrollViewer>
+           </Border>
+          </Popup>
+         </Grid>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True">
+           <Setter TargetName="outline" Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+          </Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="face" Property="Opacity" Value=".5"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </ComboBox.Template>
+      </ComboBox>
+     </DockPanel>
      <WrapPanel Margin="0,2,0,7">
       <TextBlock x:Name="LanguageLabel" FontWeight="SemiBold" Margin="0,4,12,4"/>
       <RadioButton x:Name="Auto"/>

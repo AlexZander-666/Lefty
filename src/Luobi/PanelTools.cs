@@ -73,7 +73,7 @@ public partial class Desk
 
     private static readonly Feature[] MoreTools =
     [
-        Feature.Desk, Feature.Save, Feature.VoiceSettings, Feature.FileSearch, Feature.Tutorial,
+        Feature.VoiceSettings, Feature.FileSearch, Feature.Tutorial,
         Feature.Uninstall, Feature.Updates, Feature.ResetAppearance, Feature.CopyNote, Feature.ClearRecent
     ];
 
@@ -91,11 +91,15 @@ public partial class Desk
             Background = (Brush)Resources["Paper"], Foreground = (Brush)Resources["Ink"],
             BorderBrush = (Brush)Resources["Edge"], MaxHeight = ShapeLayout.WorkArea(this).Height - 16, MinWidth = 148, VerticalOffset = 3
         };
-        foreach (var feature in new[] { Feature.Favorites, Feature.Shortcuts }.Concat(MoreTools.Where(Shortcuts.Enabled)))
+        foreach (var feature in MoreTools.Where(Shortcuts.Enabled))
         {
+            string hint = Shortcuts.Hint(feature);
             var item = new MenuItem
             {
                 Tag = feature, Header = Label(feature), Template = (ControlTemplate)Resources["MoreAction"],
+                InputGestureText = KeyLabel(feature),
+                ToolTip = hint.Length == 0 ? null : Features.Context(feature) == KeyScope.History
+                    ? Features.Scope(feature, appearance.English) + "  " + hint : hint,
                 Foreground = menu.Foreground, Background = (Brush)Resources["Hover"],
                 Icon = new System.Windows.Shapes.Path
                 {
@@ -104,14 +108,15 @@ public partial class Desk
                     Width = 24, Height = 24, LayoutTransform = new ScaleTransform(.75, .75)
                 }
             };
+            System.Windows.Automation.AutomationProperties.SetAcceleratorKey(item, hint);
             item.Click += (_, _) =>
             {
                 menu.IsOpen = false;
-                if (feature is Feature.Favorites or Feature.Shortcuts) CommandRequested?.Invoke(feature);
-                else ActivateFavorite(feature);
+                ActivateFavorite(feature);
             };
             menu.Items.Add(item);
         }
+        if (!menu.HasItems) return;
         menu.Closed += (_, _) => { if (More.ContextMenu == menu) More.ContextMenu = null; };
         More.ContextMenu = menu;
         menu.IsOpen = true;
@@ -144,7 +149,7 @@ public partial class Desk
         bool Enabled(params Feature[] tools) => tools.All(Shortcuts.Enabled);
         string KeyHint(Feature feature) => Shortcuts.KeysFor(feature) is [var chord, ..] ? $" ({chord})" : "";
         if (Shortcuts.Removed)
-            Note("已移除未选功能。打开「更多」→「常用功能」或托盘中的「常用功能」，重新勾选并应用即可恢复。已卸载的组件请先在「功能下载」中重新安装。");
+            Note("已移除未选功能。打开托盘菜单中的「常用功能」，重新勾选并应用即可恢复。已卸载的组件请先在「功能下载」中重新安装。");
         Feature[] quick = [Feature.Entry, Feature.Save, Feature.Recent, Feature.CopyNote];
         if (Enabled(quick))
             AddNote(appearance.English
@@ -300,7 +305,7 @@ public partial class Desk
         CancelTyping();
         StopFollowing();
         Voice.Cancel();
-        quick?.Voice.Cancel();
+        quick?.PrepareForTool();
         busy = true;
         selectingScreen = true;
         if (waiting) EndPick();
@@ -327,8 +332,8 @@ public partial class Desk
             if (scrolling && !CanUseCaptureImage && !CanRecognizeCapture)
             {
                 returnToDesk = true;
-                Inform(appearance.English ? "Enable Copy capture or Pin capture in More → Favorites before a scrolling capture." :
-                    "请先在「更多 → 常用功能」中恢复复制截图或置顶截图，再截长图。", true);
+                Inform(appearance.English ? "Enable Copy capture or Pin capture in Favorites from the tray menu before a scrolling capture." :
+                    "请先在托盘菜单的「常用功能」中恢复复制截图或置顶截图，再截长图。", true);
                 return;
             }
             var image = scrolling
@@ -426,8 +431,8 @@ public partial class Desk
         if (scrolling && string.IsNullOrWhiteSpace(result))
             failure = CanUseCaptureImage
                 ? (appearance.English ? "No text recognized. The full image is still available." : "未识别到文字，完整长图已保留。")
-                : (appearance.English ? "No text recognized. Enable Copy capture or Pin capture in More → Favorites." :
-                    "未识别到文字。请在「更多 → 常用功能」中恢复复制截图或置顶截图。");
+                : (appearance.English ? "No text recognized. Enable Copy capture or Pin capture in Favorites from the tray menu." :
+                    "未识别到文字。请在托盘菜单的「常用功能」中恢复复制截图或置顶截图。");
         ShowRecognition(result, failure, !selectingScreen && IsActive && CaptureActions.IsKeyboardFocused, scrolling);
         if (copyText != null && Shortcuts.Enabled(Feature.CopyFull) && IsActive) CopyRecognized(copyText);
     }

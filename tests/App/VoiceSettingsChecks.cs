@@ -31,14 +31,15 @@ internal static partial class Checks
 
         var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "Lefty Voice");
         var initial = new VoiceOptions(folder, "qwen", "auto", false);
+        VoiceInput[] inputs = [new("fixture-array", "Microphone Array", 1), new("fixture-usb", "USB Mic", 3)];
         foreach (bool english in new[] { false, true })
         foreach (var theme in new[] { "light", "ivory", "dark" })
         {
             var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
-            var window = new VoiceSettings(style, initial);
+            string name = $"voice-{(english ? "en" : "zh")}-{theme}";
+            var window = new VoiceSettings(style, initial, inputs, inputs[0].Name);
             try
             {
-                string name = $"voice-{(english ? "en" : "zh")}-{theme}";
                 bool compact = theme == "dark";
                 var size = compact ? new Size(390, 420) : new Size(window.Width, window.Height);
                 var view = (FrameworkElement)window.Content;
@@ -53,6 +54,14 @@ internal static partial class Checks
                     window.Value == initial && window.Download.IsEnabled && window.Meter.Visibility == Visibility.Collapsed &&
                     window.Missing().Select(f => f.Id).SequenceEqual(new[] { VoiceStore.Engine.Id, "qwen" }),
                     "voice setup and download plan " + name);
+                Expect(window.InputDevice.SelectedIndex == 0 && window.InputDevice.Items.Count == 3 &&
+                    window.InputDevice.SelectedItem?.ToString() == (english ? "Follow system default · Microphone Array" :
+                        "跟随系统默认 · Microphone Array") &&
+                    System.Windows.Automation.AutomationProperties.GetName(window.InputDevice) ==
+                        (english ? "Microphone" : "麦克风") &&
+                    window.InputDevice.ActualWidth > 180 &&
+                    window.InputDevice.TranslatePoint(new Point(window.InputDevice.ActualWidth, 0), view).X <= size.Width,
+                    "localized microphone selection follows the system without storing its current device " + name);
                 foreach (var model in VoiceStore.Models)
                 {
                     var rowPanel = (DockPanel)window.Rows.Children[1 + Array.IndexOf(VoiceStore.Models, model)];
@@ -74,9 +83,12 @@ internal static partial class Checks
                     using var file = File.Create(Path.Combine(snapshots, name + ".png"));
                     encoder.Save(file);
                 }
+                window.InputDevice.SelectedIndex = 2;
+                Expect(window.Value == (initial with { InputId = "fixture-usb" }) && !Directory.Exists(folder),
+                    "selecting a microphone changes only its pending stable ID " + name);
                 window.English.IsChecked = true;
                 window.Dual.IsChecked = true;
-                Expect(window.Value.Dual && window.Value.Language == "en" &&
+                Expect(window.Value.Dual && window.Value.Language == "en" && window.Value.InputId == "fixture-usb" &&
                     window.Missing().Select(f => f.Id).SequenceEqual(new[] { VoiceStore.Engine.Id, "qwen", "nano8" }),
                     "dual model download shares one engine " + name);
                 window.Chinese.IsChecked = true;
@@ -86,6 +98,25 @@ internal static partial class Checks
                     !Directory.Exists(folder), "selecting a model performs no download or write " + name);
             }
             finally { window.Close(); }
+            var saved = initial with { InputId = "fixture-usb", Model = "nano8", Language = "en", Dual = true };
+            var reordered = new VoiceSettings(style, saved, [new("fixture-usb", "USB Mic", 0), inputs[0]], inputs[0].Name);
+            try
+            {
+                Expect(reordered.InputDevice.SelectedIndex == 1 && reordered.Value == saved,
+                    "microphone selection survives device renumbering " + name);
+            }
+            finally { reordered.Close(); }
+            var disconnected = new VoiceSettings(style, saved, [inputs[0]], inputs[0].Name);
+            try
+            {
+                Expect(disconnected.Value == saved && disconnected.InputDevice.SelectedIndex != 0 &&
+                    disconnected.InputDevice.SelectedItem?.ToString() == (english ? "Selected microphone disconnected" :
+                        "已选麦克风未连接"), "disconnected microphone is visible and never silently replaced " + name);
+                disconnected.InputDevice.SelectedIndex = 0;
+                Expect(disconnected.Value == (saved with { InputId = null }) && !Directory.Exists(folder),
+                    "return to following the system preserves all other settings " + name);
+            }
+            finally { disconnected.Close(); }
         }
     }
 }

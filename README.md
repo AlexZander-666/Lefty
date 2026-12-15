@@ -1,8 +1,8 @@
-# 左助 · Lefty 1.3 开发版
+# 左助 · Lefty 1.3
 
-[官网](https://alexzander-666.github.io/Lefty/) · [下载 v1.1](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1) · [v1.1 使用说明](https://github.com/AlexZander-666/Lefty/tree/v1.1#readme) · [关于 Alex](https://alexzander-666.github.io/Lefty/#alex)
+[官网](https://alexzander-666.github.io/Lefty/) · [下载 v1.3 Windows x64](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3) · [v1.1 使用说明](https://github.com/AlexZander-666/Lefty/tree/v1.1#readme) · [关于 Alex](https://alexzander-666.github.io/Lefty/#alex)
 
-本文介绍 v1.3 开发版。公开版 v1.1 仍使用旧名纸波纹（Zephyr），启动文件为 `ZBW.exe` 或 `ZBW.app`。在 v1.1 中，`Ctrl+S` 只暂存，按 `Ctrl+2` 选中记录并回车才会复制。
+v1.3 本次发布 Windows x64 完整包。旧版 v1.1 使用旧名纸波纹（Zephyr），启动文件为 `ZBW.exe` 或 `ZBW.app`。在 v1.1 中，`Ctrl+S` 只暂存，按 `Ctrl+2` 选中记录并回车才会复制。
 
 左助是 Windows 和 macOS 上的中英文快写助手，支持离线听写和屏幕取词。本地写作无需账号。本文的快捷键和功能说明以 Windows 为准，macOS 见 [Mac 指南](mac/README.md)。
 
@@ -42,7 +42,7 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 
 以下是 Windows 的统一默认组合。全局操作用左手数字区，窗口内操作用字母区。快捷键被占用时，系统托盘会标明冲突。可点菜单打开相应功能，或在「快捷键…」改键。左助不会自动切换布局，也不会改系统设置。
 
-| 全局操作 | 快写 | 最近记录 | 工作台 | 截图与取词 |
+| 全局操作 | 快写 | 最近记录 | 工作台 | 截图 |
 | --- | --- | --- | --- | --- |
 | 默认 | `Ctrl+1` | `Ctrl+2` | `Ctrl+3` | `Ctrl+4` |
 
@@ -53,6 +53,8 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 3. 按 **Ctrl+2**，用滚轮或 ↑ ↓ 选择，回车或单击记录即可复制全文并收起。到目标位置自行粘贴。点「清空」后需要再确认一次。
 
 最近记录保留最新 50 条，超出时移除最早的一条。**退出会清除所有快写、最近记录和工作台草稿。** 重要文字请先另存。快写和工作台各有一份草稿，切换时不会互相覆盖。要在工作台继续编辑快写，可从最近记录复制，再到工作台粘贴。
+
+在快写框中按 **Ctrl+R** 可打开「语言与主题」。在「快捷键」中设定的查找文件、复制草稿、搜索、置顶、双光标、拖出文字、模拟手动输入等快捷键也可直接使用。复制草稿只复制当前快写内容，不加入最近记录。搜索优先使用选中文字。「拖出文字」会显示临时拖动按钮。启动模拟输入后仍须点选目标框并单独确认。最近记录和截图结果中的专用操作仅在对应界面生效。
 
 ## 中英互译（Windows）
 
@@ -69,6 +71,8 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 
 中文推荐 Qwen3-ASR 0.6B Q4（669 MB），英文推荐 Transcribe 2 Nano Q8（504 MB）。打开「更多 → 语音输入设置」，也可以点模型下方的「浏览器下载」，再点「导入」校验文件。双模型模式下，英文用 Nano Q8，自动和中文用 Qwen。两个模型共用约 10 MB 的 Windows CPU 引擎。
 
+**Windows 麦克风**　默认跟随系统。录音条会显示输入设备名称，波形只表示收到的信号强度。若设备是远程桌面或混音软件提供的虚拟输入，即使你没有说话也可能看到波动。请核对该输入是否传入了人声。可在「更多 → 语音输入设置 → 麦克风」单独指定本机麦克风或耳机，再点「应用」。这不会更改 Windows 默认设备。指定设备断开时，左助会提示重新选择。
+
 ## 工作台
 
 按 **Ctrl+3** 返回工作台，或左击系统托盘图标。拖动标题栏移动窗口。草稿框使用系统输入法，点麦克风可开始听写。在 Windows 首页工具栏可以直接置顶、开启双光标、拖出文字、搜索或更改外观。
@@ -80,17 +84,17 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 | 操作 | 默认按键 | 用法 |
 | --- | --- | --- |
 | 离线听写 | `Ctrl+W` | 开始录音，再按转写，Esc 取消 |
-| 截图与取词 | `Ctrl+4` | 单击选择窗口或拖动框选，按 O 取词。可按原文、英文片段或拼音首字母筛选，点选插入或回车取首项 |
+| 截图 | `Ctrl+4` | 单击窗口或拖动框选。拖动框内移动选区，拖动边或角调整大小。按 O 取词，按原文、英文片段或拼音首字母筛选，点选插入或回车取首项 |
 
 - **[截图和贴图](docs/capture-tools.md)**　按 `Ctrl+4` 可直接截取当前工作台或快写。按 `B` 隐藏或显示原窗口，`H` 或 `F1` 切换工具栏。右下角工具栏可选复制（`C`）、贴图（`P`）、取词（`O`）或复制识别全文（`X`）。退格重选，Esc 取消。贴图可拖动、滚轮缩放、双击切换缩略，最多保留 5 张。
 - **长图与录屏**　按 `Ctrl+4`，框选前后均可点「长截图」或按 `S`。点「开始」拍首屏，把鼠标移到正文手动下滚，保留约三分之一重叠，停稳后点「接图」。最后一屏接好后点「完成」，在工作台复制或贴出[完整长图](docs/scroll-capture.md)。框选前按 `R` [录屏](docs/recording.md) 或 `O` 直接取词。滚动截图与录屏会自动隐藏原窗口。录屏需本机完整 FFmpeg，声音默认关闭。
 - **把文字带到其他应用**　按 `Ctrl+S` 保存并复制，再到目标位置按 `Ctrl+V`。要逐字输入单行草稿，可在工作台选择「模拟手动输入」，点选允许模拟输入的文本框后按 `Ctrl+F` 确认。
-- **双光标**　浏览一个参考窗口后，左助会尝试把键盘焦点交还草稿。遇到可编辑区域、切换窗口或系统拒绝时会暂停。确认焦点后再打字。
+- **双光标**　在工作台点击「双光标」，或在快写框按已设置的双光标快捷键。浏览同一个参考窗口时，松开鼠标左键，左助会尝试把键盘焦点交还原来的草稿。遇到可编辑区域、切换参考窗口或系统拒绝时会暂停。确认焦点后再打字。再次点击图标或按同一快捷键可以关闭。
 - **识别**　取词需要对应的 Windows 语言组件。缺少时在系统语言选项中安装光学字符识别功能。小字、相似字和多音字可能识别有误，请核对候选。
 
 ## 查找文件（Windows，免费）
 
-在工作台点 **更多 → 查找文件**，输入文件名的一部分。空格分隔的词需要同时出现，例如 `年报 2026 pdf`。按 ↑ ↓ 选择，回车或双击在资源管理器中选中文件。Esc 关闭。不会运行文件或搜索文件内容。
+点工作台标志右侧的 **查找文件**，也可从 **更多 → 查找文件** 进入。输入文件名的一部分。空格分隔的词需要同时出现，例如 `年报 2026 pdf`。按 ↑ ↓ 选择，回车或双击在资源管理器中选中文件。Esc 关闭。不会运行文件或搜索文件内容。
 
 左助并行查询 Windows 索引和本机目录，优先检查桌面、下载、文档等常用位置。最多显示 50 个匹配项。即时遍历有时间和数量限制，未入索引的深层文件可能遗漏。关闭窗口后停止查找，不保存搜索记录。详见 [Lertaro 来源及范围](docs/licenses/Lertaro.md)。
 
@@ -102,9 +106,11 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 
 ## 常用功能和功能下载（Windows，免费）
 
-工作台左上角标志右侧依次是「语言与主题」「置顶」「中英互译」。首页只保留一个截图入口，点开后在右下角选择录屏、滚动截图或其他操作。右上角「更多」（…）展开竖向菜单，提供常用功能、快捷键、显示或收起工作台、保存并复制、语音输入设置、查找文件、教程、卸载软件、更新、恢复外观和最近记录操作。
+工作台标志右侧默认依次是「查找文件」「语言与主题」「置顶」「中英互译」。右上角「更多」（…）提供语音输入设置、查找文件、教程、卸载软件、更新、恢复外观和最近记录操作。用右上角的横线收起工作台，按 `Ctrl+3` 切换显隐，按 `Ctrl+S` 保存并复制。
 
-1. 点首页的「常用功能」图标，也可从「更多」或托盘菜单进入。搜索并勾选要固定的功能，用箭头排序，再点「应用」。关联功能会同步勾选。排序仅影响底部工具栏，标题栏和菜单位置固定。
+**调整图标位置**　长按约半秒，拖到同一栏的另一图标上松开。顶部四个功能和底部工具栏分别排序，顺序保存在本机。按 Esc 或拖到栏外松开可取消。要拖出草稿文字，按住「拖出文字」后直接移动鼠标。
+
+1. 首页和托盘菜单都可打开「常用功能」和「快捷键」。在「常用功能」搜索并勾选要固定的功能，用箭头排序，再点「应用」。关联功能会同步勾选。
 2. 点「移除不常用」，看到「这样会移除所有‘常用功能’以外的所有功能哦」后再确认。未选的功能和对应快捷键随即停用。保留管理、恢复、基本输入和退出入口。不会清空当前草稿或记录。
 3. 已移除的功能不会自动回到首页。需要时重新勾选并应用，或点「恢复全部功能」。内置代码保留在主程序内。录屏有独立组件，移除时尝试卸载。如果文件正在使用，请重启后在「功能下载」里重试。语音包在这里单独管理，不随批量移除删除。
 4. 「功能下载」从 NuGet 获取指定版本的组件，核验包及 DLL 的 SHA-256。安装需要网络和当前目录的写入权限。录屏还需要自行安装 FFmpeg。更换便携目录时，组件文件以该目录为准，功能选择仍保存在本机偏好中。
@@ -113,6 +119,8 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 ## 外观、模拟输入与快捷键
 
 所有功能免费开放。点工作台首页的「语言与主题」图标、按 **Ctrl+R**，或从托盘选择「语言与主题」。选择中文或 English、明亮 / 暗黑 / 米白主题，核对预览后点「应用」。界面语言与输入方式独立。
+
+**查看当前快捷键**　在「快捷键」中修改后点「应用」，首页、更多菜单、常用功能、托盘和快写的提示立即更新。首页图标和更多菜单显示首个组合键，悬停可查看全部。空间不足时，标题栏优先保留图标，悬停仍能查看。清空绑定后按键提示消失。截图浮层内的单字母是选区操作键，和打开截图的全局快捷键分开显示。
 
 - **窗口外观**　当前 Windows 版只使用默认矩形。外形选择、手绘、导入素描、橡皮泥布局和「捏一捏」暂时停用，旧版轮廓与布局设置仍保留。
 - **模拟手动输入**　点工作台标题栏的键盘图标，30 秒内点选允许自动输入的普通文本框，按 `Ctrl+F` 确认。仅限单行，最多 4,096 个 UTF-16 单元。切换焦点、点「停止」或按 `Ctrl+3` 可中断。已输入的文字会保留，请检查目标。
@@ -129,7 +137,7 @@ Windows 教程共 11 步。第 1 步介绍工作台，第 4–5 步演示下载�
 
 The Windows workspace uses the default rectangle and resizes to fit your draft and toolbar rows. Drag the lower-right grip to resize or double-click to resume automatic sizing. Click **Language and theme** on the toolbar, press **Ctrl+R** or use the tray menu to change the theme or language. Shape tools and Clay layout are temporarily disabled. Existing layout settings are retained.
 
-This guide covers the v1.3 development build. For the [v1.1 release](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1), open ZBW.exe or ZBW.app. Ctrl+S saves without copying in v1.1. Use Ctrl+2 and Enter to copy a note.
+This v1.3 release includes the self-contained Windows x64 build. For the [v1.1 release](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1), open ZBW.exe or ZBW.app. Ctrl+S saves without copying in v1.1. Use Ctrl+2 and Enter to copy a note.
 
 **Windows toolbar** — Language and theme, Pin and Translate sit beside the logo. Open **More** (…) for workspace, save, voice settings, tutorial, update, appearance reset and history commands. Open **Capture** for the bottom-right capture and recording toolbar.
 
@@ -164,6 +172,8 @@ Lefty uses the same default shortcuts on every Windows PC. If a shortcut is unav
 
 5. **Ctrl+W** or the microphone opens offline dictation. Download a model and the engine once, then select Apply. Press the shortcut again to start, repeat to transcribe, or press Esc to cancel. Clips are limited to one minute. Only the draft changes. Use Ctrl+Z to undo. Use the browser links to download and import Qwen for Chinese or Nano Q8 for English. Dual mode uses Nano Q8 for English and Qwen for Chinese or Auto.
 
+On Windows, dictation follows the system input by default. The recording bar shows its name. A moving meter can indicate noise from a virtual input. To choose a microphone for Lefty only, open **More → Voice settings → Microphone** and select **Apply**. If that microphone is disconnected, choose another one before recording.
+
 All features are free. Lefty keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Preferences, shape data and optional voice packs persist. Copy updates the clipboard. Search sends the selection or draft to Bing.
 
 ## 从源码构建
@@ -178,6 +188,8 @@ All features are free. Lefty keeps up to 50 recent notes in memory. **Quitting c
 
 打包脚本先解压 ZIP，逐文件核对 SHA-256 并运行自测，再备份同名旧产物，将新目录、ZIP 和校验值放入 `dist/`。也可在解压目录执行 `.\Lefty.exe --self-test | Write-Output`。详见[验证记录](docs/verification.md)。
 
-## 组件与许可
+## 致谢与许可
+
+感谢 Marcin Szeniak 和 [Bulk Crap Uninstaller](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller) 的贡献者，以及 [Lertaro](https://github.com/Lertaro/Lertaro) 和 [CrispASR](https://github.com/CrispStrobe/CrispASR) 的原作者与维护者。左助的卸载工具和文件名搜索复用了前两个项目的部分代码，离线听写则由 CrispASR 提供支持。
 
 Windows 使用 WPF、WinMM 录音和系统 OCR。取词首字母筛选使用 [ToolGood.Words.Pinyin](https://github.com/toolgood/ToolGood.Words.Pinyin) 3.1.0.4，模拟输入使用 [GregsStack.InputSimulatorStandard](https://github.com/GregsStack/InputSimulatorStandard) 1.3.5。两端均可按需安装[离线语音组件](docs/licenses/Voice.md)。参见[第三方许可与声明](docs/licenses/)和 [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL)。

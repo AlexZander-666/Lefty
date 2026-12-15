@@ -127,10 +127,20 @@ internal static partial class Checks
             {
                 quick.Configure(style);
                 Expect(quick.Mic.IsVisible && AutomationProperties.GetName(quick.Mic).Contains(style.English ? "Dictate" : "听写") &&
-                    (string)quick.Mic.ToolTip == AutomationProperties.GetName(quick.Mic) &&
+                    (string)quick.Mic.ToolTip == AutomationProperties.GetName(quick.Mic) + "  Ctrl+W" &&
                     AutomationProperties.GetAcceleratorKey(quick.Mic) == "Ctrl+W",
                     "microphone labels follow language and theme, shortcut stays available to assistive tools");
             }
+            var remapped = keys.WithKeys(Feature.Voice, [new(Key.T, ModifierKeys.Alt), new(Key.F6, ModifierKeys.Control)]);
+            quick.ConfigureKeys(remapped);
+            quick.Voice.ShowLevel(TimeSpan.FromSeconds(1), .2);
+            Expect(quick.Mic.ToolTip is "Stop and transcribe  Alt+T / Ctrl+F6",
+                "microphone preserves active aliases while its label changes");
+            quick.Voice.Cancel();
+            quick.ConfigureKeys(keys.WithKeys(Feature.Voice, []));
+            Expect(quick.Mic.ToolTip is "Dictate" && AutomationProperties.GetAcceleratorKey(quick.Mic) == "",
+                "clearing a shortcut removes both visual and accessible hints");
+            quick.ConfigureKeys(keys);
             Expect(!quick.HandleKey(voice.Key, voice.Modifiers, true) &&
                 quick.HandleKey(voice.Key, voice.Modifiers, false, true) && !quick.Voice.Active,
                 "ignore IME and key repeats without starting a microphone");

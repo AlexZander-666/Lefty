@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace Luobi;
 
-internal sealed record VoiceOptions(string Directory, string Model, string Language, bool Dual);
+internal sealed record VoiceOptions(string Directory, string Model, string Language, bool Dual, string? InputId = null);
 internal sealed record VoiceFile(string Id, string Name, string Url, long Size, string Sha256);
 
 internal static class VoiceStore

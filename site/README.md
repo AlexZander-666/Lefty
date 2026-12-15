@@ -8,7 +8,9 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 网站是独立的静态目录，不需要构建、登录或 API 令牌。页面使用相对路径与 #home、#features、#preview、#alex 锚点。从文件直接打开时，浏览器可能禁止写剪贴板，网页会选中命令供手动复制。复制不会执行命令。
 
-首页中央显示下载命令和「下载最新版」。GitHub、关于 Alex、语言切换和三颗金色「点我」星交替排列。悬停或聚焦时轨道停止移动。拖动星盘可调整方向，点击空白处或成功复制命令可触发光波。动画遵循系统减弱动态效果设置。
+首页中央显示下载命令、「下载最新版」和语言切换。GitHub、关于 Alex、视频教程和三颗金色「点我」星交替排列。悬停或聚焦时轨道停止移动。拖动星盘可调整方向，点击空白处或成功复制命令可触发光波。动画遵循系统减弱动态效果设置。
+
+点击「视频教程」后，浏览器使用原生播放器按需加载 1080p 视频，可选中英文字幕。关闭弹窗会暂停播放。通过 HTTP 复测字幕、拖动进度、关闭及重新播放。网页副本来自 starlight-clean-20261215 版 Lefty.mp4，使用 H.264/AAC 和 MP4 faststart。
 
 ## 网站支持与 GitHub Star
 
@@ -20,7 +22,7 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 ## 下载与更新
 
-[公网网站](https://alexzander-666.github.io/Lefty/) 由同一仓库的 gh-pages 分支根目录提供。部署时只同步 index.html、style.css、app.js、galaxy.js 和 mark.svg。访客可通过版本链接免登录下载，使用首页命令则需在终端配置 GitHub CLI。不要将令牌放入网页。核对新发布时运行以下只读命令。
+[公网网站](https://alexzander-666.github.io/Lefty/) 由同一仓库的 gh-pages 分支根目录提供。部署时保留 index.html、style.css、app.js、galaxy.js、mark.svg、lefty-tutorial.mp4、lefty-zh.vtt 和 lefty-en.vtt。访客可通过版本链接免登录下载，使用首页命令则需在终端配置 GitHub CLI。不要将令牌放入网页。核对新发布时运行以下只读命令。
 
 ```powershell
 gh repo view AlexZander-666/Lefty --json visibility,defaultBranchRef

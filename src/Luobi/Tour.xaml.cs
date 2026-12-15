@@ -90,10 +90,10 @@ internal partial class Tour : Window
             TourPage.Workspace => (L("认识工作台", "Explore the workspace"),
                 (map.Enabled(Feature.Desk) ? Open('L', map.Desk, "工作台", "Workbench")
                     : L("左击托盘图标打开工作台", "Click the tray icon to open the workspace")) +
-                (map.Enabled(Feature.Appearance) && map.Enabled(Feature.Pin) && map.Enabled(Feature.Translate)
-                    ? L("。标志右侧依次是语言与主题、置顶和中英互译。", ". Beside the logo are Language and theme, Always on top and Translate. ")
+                (map.Enabled(Feature.FileSearch)
+                    ? L("。点标志右侧的「查找文件」按文件名搜索。", ". Use Find files beside the logo to search by name. ")
                     : L("。在中间写草稿。", ". Write your draft in the middle. ")) +
-                L("点右上角「更多」→「常用功能」调整底部工具顺序。", "Use More (…) → Favorites at the top right to reorder the bottom toolbar.")),
+                L("长按图标，拖到同一栏的另一个图标上松开即可排序。", "Press and hold an icon, then drag it onto another icon in the same toolbar to reorder.")),
             TourPage.QuickNote => (L("随手记下一句话", "Jot down a thought"),
                 Open(100, map.Entry, "快写", "Quick entry") +
                 (map.Save.Valid ? L($"。输入后按 {map.Save} 保存并复制，Ctrl+V 粘贴。", $". Press {map.Save} to save and copy, then Ctrl+V to paste. ")
@@ -142,8 +142,8 @@ internal partial class Tour : Window
         var missing = MissingTool();
         Replay.IsEnabled = missing == null;
         if (missing != null)
-            Description.Text = L($"「{missing}」已移除。打开「更多」→「常用功能」，勾选需要的功能并应用。已卸载的组件请先在「功能下载」中重新安装。",
-                $"{missing} was removed. Open More → Favorites. Reinstall any missing components in Downloads, select the tools you need and click Apply.");
+            Description.Text = L($"「{missing}」已移除。打开托盘菜单的「常用功能」，勾选需要的功能并应用。已卸载的组件请先在「功能下载」中重新安装。",
+                $"{missing} was removed. Open Favorites in the tray menu. Reinstall any missing components in Downloads, select the tools you need and click Apply.");
         AutomationProperties.SetName(Heading, $"{Position.Text}  {Heading.Text}");
         AutomationProperties.SetHelpText(Heading, Description.Text);
         Scene.ShowStep(Page, english, map, motion, missing != null);
@@ -155,10 +155,10 @@ internal partial class Tour : Window
         if (map.Enabled(Feature.CopyCapture)) actions += L("、C 复制", ", C to copy");
         if (map.Enabled(Feature.PinCapture)) actions += L("、P 贴图", ", P to pin");
         if (map.Enabled(Feature.CopyFull)) actions += L("、X 复制识别全文", ", X to copy all text");
-        string modes = map.Enabled(Feature.Scroll) ? L("框选前按 S 可截长图。", "Press S first to scroll. ") : "";
-        return Open('O', map.Scan, "截图与取词", "Screenshot and OCR") +
-            L($"。单击窗口或拖动框选，{actions}。{modes}B 隐显原窗口，H 或 F1 隐显工具栏，Esc 取消。",
-              $". Click a window or drag. {actions}. {modes}B hides Lefty. H or F1 hides the toolbar. Esc cancels.");
+        string modes = map.Enabled(Feature.Scroll) ? L("按 S 截长图。", "S to scroll. ") : "";
+        return Open('O', map.Scan, "截图", "Capture") +
+            L($"。单击窗口或拖动框选。拖动框内移动选区，拖边角调整大小。{actions}。{modes}B 隐显原窗口，H 或 F1 隐显工具栏，Esc 取消。",
+              $". Click or draw. Drag inside to move, edges to resize. {actions}. {modes}B hides Lefty. H/F1 hides tools. Esc cancels.");
     }
 
     private void ChangeLanguage(object sender, RoutedEventArgs e)

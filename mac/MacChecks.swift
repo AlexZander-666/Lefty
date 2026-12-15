@@ -137,12 +137,14 @@ func macChecks(arguments: [String]) throws {
     var everything = Shortcuts()
     everything.favorites = LeftyCommand.allCases.filter { $0.parent == nil }
     adaptive.shortcuts = everything
-    let menuCommands: [LeftyCommand] = [.workspace, .save, .voicePacks, .tutorial, .updates, .restore]
+    let menuCommands: [LeftyCommand] = [.voicePacks, .tutorial, .updates, .restore]
+    let excluded: [LeftyCommand] = [.workspace, .save, .settings, .pin, .appearance]
     let allMenu = adaptive.toolMenu().items.compactMap { $0.representedObject as? String }
-    try check(adaptive.favoriteButtons.count == everything.favorites.count - menuCommands.count - LeftyCommand.captureTools.count - 2 &&
-              !everything.toolbar.contains(.appearance) && !everything.toolbar.contains(.pin) &&
-              !adaptive.languageTheme.isHidden && !adaptive.pinWindow.isHidden &&
+    try check(adaptive.favoriteButtons.count == everything.favorites.count - menuCommands.count - LeftyCommand.captureTools.count - excluded.count &&
+              excluded.allSatisfy { !everything.toolbar.contains($0) && !allMenu.contains($0.rawValue) } &&
+              !adaptive.languageTheme.isHidden && !adaptive.pinWindow.isHidden && !adaptive.settings.isHidden &&
               adaptive.languageTheme.frame.maxX < adaptive.pinWindow.frame.minX &&
+              adaptive.pinWindow.frame.maxX < adaptive.settings.frame.minX &&
               everything.toolbar.filter(\.isCaptureEntry) == [.scan] &&
               !allMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true } &&
               menuCommands.allSatisfy { action in
@@ -152,6 +154,47 @@ func macChecks(arguments: [String]) throws {
               adaptive.favoriteButtons.allSatisfy { $0.isHidden || !$0.frame.intersects(adaptive.resizeHandle.frame) },
               "a large toolbar expands without covering resize controls")
     try snapshot("adaptive-favorites", view: adaptive.panel.contentView)
+    do {
+        let home = Desk(style: .standard)
+        home.editor.string = "Note"
+        var dispatched: [LeftyCommand] = []
+        home.runGlobal = { dispatched.append($0) }
+        var saves = 0
+        home.reordered = { _, _ in saves += 1 }
+        func event(_ type: NSEvent.EventType, _ button: FavoriteButton, _ time: Double) throws -> NSEvent {
+            let point = NSPoint(x: button.frame.midX, y: button.frame.midY)
+            guard let value = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: time,
+                windowNumber: home.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                else { throw OutlineError.invalid }
+            return value
+        }
+        func move(_ from: FavoriteButton, _ to: FavoriteButton) throws {
+            from.mouseDown(with: try event(.leftMouseDown, from, 1))
+            from.mouseDragged(with: try event(.leftMouseDragged, to, 1.7))
+            from.mouseUp(with: try event(.leftMouseUp, to, 1.8))
+        }
+        let capture = home.favoriteButtons[1]
+        capture.mouseDown(with: try event(.leftMouseDown, capture, 1))
+        capture.mouseUp(with: try event(.leftMouseUp, capture, 1.1))
+        capture.mouseDown(with: try event(.leftMouseDown, capture, 1))
+        capture.mouseUp(with: try event(.leftMouseUp, capture, 1.7))
+        try move(capture, home.settings)
+        try check(saves == 0 && dispatched == [.scan], "short click activates, long hold and cross-row drop cancel")
+        try move(capture, home.favoriteButtons[2])
+        try move(home.settings, home.languageTheme)
+        let restored = Shortcuts.decode(try JSONEncoder().encode(home.shortcuts))
+        try check(restored == home.shortcuts && restored.toolbar == [.voice, .revise, .scan] &&
+                  restored.header == [.settings, .appearance, .pin] && home.settings.frame.maxX < home.languageTheme.frame.minX &&
+                  saves == 2 && dispatched == [.scan] && home.editor.string == "Note",
+                  "drag saves toolbar and header order without invoking tools or modifying the draft")
+        var limited = Shortcuts()
+        limited.favoritesOnly = true
+        limited.favorites = [.voice, .recordGIF, .revise, .wrap]
+        limited.moveIcon(.scan, to: .revise)
+        try check(limited.toolbar == [.voice, .revise, .scan] && !limited.enabled(.scan) &&
+                  limited.favorites == [.voice, .recordGIF, .revise, .wrap],
+                  "moving grouped capture never enables removed commands or rearranges child actions")
+    }
     let defaults = Shortcuts()
     try check(DraftDrag.payload("\r\n \t\r\n  第一行\n\n尾行 \r\n") == "  第一行\n\n尾行 \r\n" &&
               DraftDrag.payload("\tText\n") == "\tText\n" && DraftDrag.payload("\n\n").isEmpty,
@@ -255,9 +298,41 @@ func macChecks(arguments: [String]) throws {
         panel.sendEvent(event)
     }
     let workspaceKeys = Desk(style: .standard)
-    try check(workspaceKeys.voice.button.toolTip == "离线听写" && workspaceKeys.mode == .draft &&
+    try check(workspaceKeys.voice.button.toolTip == "离线听写  ⌃W" && workspaceKeys.mode == .draft &&
               workspaceKeys.shortcuts.matches(.voice, UInt16(KeyChord("W").code), [.control]),
-              "workspace names dictation without advertising or dropping its binding")
+              "workspace names dictation with its active binding")
+    do {
+        var hints = defaults
+        hints[.revise] = [KeyChord("G"), KeyChord("H")]
+        hints[.voice] = [KeyChord("B"), KeyChord("V")]
+        hints[.save] = [KeyChord("Y"), KeyChord("N")]
+        hints[.scan] = [KeyChord("4"), KeyChord("5")]
+        let note = Quick(style: .standard, shortcuts: hints)
+        let home = Desk(style: .standard, shortcuts: hints)
+        let menuItem = home.toolMenu().items.first { $0.representedObject as? String == "revise" }
+        try check(menuItem?.title == "回改  ⌃G" && menuItem?.toolTip == "回改  ⌃G / ⌃H" &&
+                  menuItem?.keyEquivalent == "" && home.favoriteButtons.last?.toolTip == menuItem?.toolTip &&
+                  home.voice.button.toolTip == "离线听写  ⌃B / ⌃V" &&
+                  note.voice.button.toolTip == home.voice.button.toolTip &&
+                  note.panel.contentView?.subviews.contains { $0.toolTip == "保存并复制  ⌃Y / ⌃N" } == true,
+                  "configured primary key appears in menus, all bindings in tooltips, no duplicate event handlers")
+        let active: Set<UInt32> = [KeyChord("5").id]
+        try check(hints.hint(.scan, registered: []) == "  ⌃4  ⚠︎" &&
+                  hints.hint(.scan, registered: active) == "  ⌃5  ⚠︎" &&
+                  hints.hint(.scan, all: true, registered: active) == "  ⌃4 ⚠︎ / ⌃5",
+                  "global conflicts show the first working key and mark the failed one")
+        hints[.revise] = []
+        hints[.voice] = []
+        hints[.save] = []
+        home.shortcuts = hints
+        note.shortcuts = hints
+        try check(home.toolMenu().items.contains { $0.title == "回改" } &&
+                  home.favoriteButtons.last?.toolTip == "回改" && note.voice.button.toolTip == "离线听写" &&
+                  note.panel.contentView?.subviews.contains { $0.toolTip == "保存并复制" } == true,
+                  "clearing keys refreshes existing controls without stale hints")
+        home.shortcuts = defaults
+        try check(home.favoriteButtons.last?.toolTip == "回改  ⌃E", "reset restores the default shortcut hint")
+    }
     try sendControl(KeyChord("E"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .correction, "AppKit Control E opens revision")
     try sendControl(KeyChord("E"), to: workspaceKeys.panel)
@@ -281,18 +356,19 @@ func macChecks(arguments: [String]) throws {
     try check(Shortcuts.decode(stripped) == minimal && minimal.global.isEmpty &&
               minimal.localVoice == nil && minimal.hint(.save).isEmpty &&
               !minimal.matches(.revise, UInt16(KeyChord("J").code), [.control]) &&
-              workspaceKeys.panel.frame.height < regularHeight && strippedMenu.items.count == 1 &&
-              strippedMenu.items.first?.title == LeftyCommand.settings.name(.standard),
+              workspaceKeys.panel.frame.height < regularHeight && strippedMenu.items.isEmpty &&
+              workspaceKeys.more.isHidden && !workspaceKeys.settings.isHidden,
               "only the recovery route remains, no empty toolbar or stale bindings")
     var recovered = false
     workspaceKeys.runGlobal = { recovered = $0 == .settings }
-    strippedMenu.performActionForItem(at: 0)
+    workspaceKeys.settings.performClick(nil)
     workspaceKeys.runGlobal = nil
-    try check(recovered, "More still dispatches recovery when all optional commands are removed")
+    try check(recovered, "header settings still dispatches recovery when all optional commands are removed")
     minimal.favorites = [.voicePacks]
     workspaceKeys.shortcuts = minimal
     try check(workspaceKeys.favoriteButtons.isEmpty && workspaceKeys.languageTheme.isHidden && workspaceKeys.pinWindow.isHidden &&
-              workspaceKeys.toolMenu().items.compactMap { $0.representedObject as? String } == ["settings", "voicePacks"],
+              !workspaceKeys.more.isHidden &&
+              workspaceKeys.toolMenu().items.compactMap { $0.representedObject as? String } == ["voicePacks"],
               "a menu-only favorite remains reachable after removing unused commands")
     minimal.favorites = []
     minimal.toggleFavorite(.showWorkspace)
@@ -304,6 +380,8 @@ func macChecks(arguments: [String]) throws {
     let toolsMenu = workspaceKeys.toolMenu()
     let defaultMenu = (toolsMenu.items + toolsMenu.items.flatMap { $0.submenu?.items ?? [] }).compactMap { $0.representedObject as? String }
     try check(!defaultMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true }, "More excludes all capture commands")
+    try check(excluded.allSatisfy { !defaultMenu.contains($0.rawValue) } &&
+              !toolsMenu.items.contains { $0.title == "常用功能" }, "More excludes header and shortcut-only actions")
     try check(menuCommands.allSatisfy { defaultMenu.contains($0.rawValue) }, "default More menu lists secondary tools directly")
     try check(workspaceKeys.loadedTools == nil &&
               workspaceKeys.favoriteButtons.allSatisfy { $0.image != nil && $0.title.isEmpty },
@@ -384,11 +462,12 @@ func macChecks(arguments: [String]) throws {
             let visibleFavorites = adaptive.favoriteButtons.filter { !$0.isHidden }
             let note = Quick(style: style, shortcuts: custom)
             let noteButtons = note.panel.contentView?.subviews.compactMap { $0 as? NSButton } ?? []
-            try check(noteButtons.contains { $0.toolTip == LeftyCommand.save.name(style) } &&
-                      adaptive.languageTheme.toolTip == LeftyCommand.appearance.name(style) &&
-                      adaptive.voice.button.toolTip == style.l("离线听写", "Offline dictation") &&
-                      adaptive.toolMenu().items.contains { $0.title == LeftyCommand.save.name(style) },
-                      "Quick Note, workspace and menus show names without key labels")
+            try check(noteButtons.contains { $0.toolTip == LeftyCommand.save.name(style) + "  ⌥F" } &&
+                      adaptive.languageTheme.toolTip == LeftyCommand.appearance.name(style) + "  ⌃R" &&
+                      adaptive.voice.button.toolTip == style.l("离线听写", "Offline dictation") + "  ⌃W" &&
+                      adaptive.settings.toolTip == LeftyCommand.settings.name(style) &&
+                      !adaptive.toolMenu().items.contains { $0.title == LeftyCommand.save.name(style) },
+                      "Quick Note and workspace reflect each profile's active bindings")
             try check(handle.toolTip?.contains(style.l("双击", "Double-click")) == true &&
                       !visibleFavorites.isEmpty && visibleFavorites.count < everything.favorites.count &&
                       visibleFavorites.allSatisfy { !$0.frame.intersects(handle.frame) } &&
@@ -424,13 +503,13 @@ func macChecks(arguments: [String]) throws {
                       packActions.allSatisfy { voiceView.bounds.contains($0.frame) },
                       "speech settings follow theme without making requests")
             try snapshot("dictation-\(theme)-\(english ? "en" : "zh")", view: voiceView)
-            let captureControls = CaptureControls(style: style, shortcuts: defaults, recording: false)
+            let captureControls = CaptureControls(style: style, shortcuts: defaults, recording: false, maxWidth: 390)
             let capturePanel = NSPanel(contentRect: captureControls.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
             capturePanel.contentView = captureControls
-            try check(captureControls.buttons.count == 7 && captureControls.buttons.allSatisfy {
+            try check(captureControls.bounds.width <= 390 && captureControls.buttons.count == 7 && captureControls.buttons.allSatisfy {
                 captureControls.bounds.contains($0.frame) &&
-                    ($0.identifier?.rawValue == "tools" || $0.toolTip == $0.title)
-            }, "capture controls fit and show names without key labels")
+                    ($0.identifier?.rawValue == "tools" || $0.title.hasSuffix($0.identifier?.rawValue ?? "?"))
+            }, "capture controls fit and show actual local keys")
             try check(CaptureSelectionKeys().status(style, animation: nil).isEmpty &&
                       CaptureSelectionKeys(delayed: true).status(style, animation: .gif) ==
                         "GIF · 5s    " + style.l("延时 3 秒", "Delay 3s"),
@@ -661,6 +740,43 @@ func macChecks(arguments: [String]) throws {
     try sendControl(KeyChord("Q"), to: quick.panel)
     try check(workspaceCalls == 1 && quick.editor.string == "keep" && quick.history.isEmpty,
               "Control Q opens the workspace without saving or clearing Quick Note")
+    do {
+        var keys = Shortcuts()
+        keys[.wrap] = [KeyChord("J")]
+        keys[.clear] = [KeyChord("K")]
+        keys[.undo] = [KeyChord("U")]
+        let workspace = Desk(style: .standard, shortcuts: keys)
+        workspace.editor.string = "independent"
+        let local = RecentNotes()
+        var copies: [String] = []
+        local.copy = { copies.append($0); return true }
+        let note = Quick(style: .standard, shortcuts: keys, notes: local, workspace: workspace)
+        note.panel.makeFirstResponder(note.editor)
+        note.editor.string = "one"
+        note.editor.setSelectedRange(NSRange(location: 0, length: 3))
+        try sendControl(KeyChord("D"), to: note.panel)
+        try check(note.key(UInt16(kVK_ANSI_D), modifiers: [.control], repeated: true) &&
+                  copies == ["one"] && local.history.isEmpty && note.editor.string == "one" &&
+                  !note.key(UInt16(kVK_ANSI_C), modifiers: [.command]) &&
+                  !note.key(UInt16(kVK_ANSI_J), modifiers: [.control]) &&
+                  !note.key(UInt16(kVK_ANSI_4), modifiers: [.control]), "Quick copy skips repeats, global and editing keys")
+        try sendControl(KeyChord("E"), to: note.panel)
+        try sendControl(KeyChord("J"), to: note.panel)
+        note.revisionTools?.apply(at: 0)
+        try check(note.editor.string == "（one）" && note.revisionTools == nil &&
+                  workspace.editor.string == "independent" && workspace.mode == .draft,
+                  "Quick revision uses the selected note and never changes the workspace")
+        note.editor.undoManager?.removeAllActions()
+        try sendControl(KeyChord("K"), to: note.panel)
+        try check(note.editor.string.isEmpty, "Quick clear applies locally")
+        try sendControl(KeyChord("U"), to: note.panel)
+        try check(note.editor.string == "（one）", "Quick clear can be undone")
+        note.editor.string = "two\nlines"
+        try check(note.key(UInt16(kVK_ANSI_F), modifiers: [.control]) && note.editor.string == "two\nlines",
+                  "Quick simulated typing handles the shortcut and rejects multiline input before checking permissions")
+        note.prepare(.recent)
+        try check(!note.key(UInt16(kVK_ANSI_D), modifiers: [.control]), "Recent Notes keeps separate bindings")
+    }
     quick.editor.string = ""
     quick.openStudio = { studioCalls += 1 }
     try sendControl(KeyChord("R"), to: quick.panel)
@@ -882,6 +998,30 @@ func macChecks(arguments: [String]) throws {
     try check(!desk.panel.isVisible && desk.editor.string == saved, "hide preserves draft")
     try check(RegionSelection.sourceRect(CGRect(x: 20, y: 70, width: 220, height: 120), height: 720)
               == CGRect(x: 20, y: 530, width: 220, height: 120), "display-local capture coordinates")
+    try check(RegionSelection.checkAdjustment(), "area stays editable across mouse releases until cancellation")
+    do {
+        let screen = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let box = CGRect(x: 60, y: 40, width: 100, height: 80)
+        func drag(_ x: CGFloat, _ y: CGFloat, _ dx: CGFloat, _ dy: CGFloat) -> CGRect {
+            let gesture = CaptureBoxDrag(box, at: CGPoint(x: x, y: y))
+            return gesture.rect(to: CGPoint(x: x + dx, y: y + dy), within: screen)
+        }
+        try check(drag(110, 80, 500, -500) == CGRect(x: 300, y: 0, width: 100, height: 80) &&
+                  drag(10, 10, -7, 18) == CGRect(x: 3, y: 10, width: 7, height: 18),
+                  "move keeps the full region on one display, outside drag redraws")
+        for x in [box.minX, box.midX, box.maxX] {
+            for y in [box.minY, box.midY, box.maxY] where x != box.midX || y != box.midY {
+                let after = drag(x, y, 12, -7)
+                try check(after.minX == box.minX + (x == box.minX ? 12 : 0) &&
+                          after.maxX == box.maxX + (x == box.maxX ? 12 : 0) &&
+                          after.minY == box.minY - (y == box.minY ? 7 : 0) &&
+                          after.maxY == box.maxY - (y == box.maxY ? 7 : 0), "resize keeps opposite edges fixed")
+            }
+        }
+        try check(drag(60, 40, 200, 200) == CGRect(x: 154, y: 114, width: 6, height: 6) &&
+                  drag(160, 120, 500, 500) == CGRect(x: 60, y: 40, width: 340, height: 260),
+                  "resize clamps to minimum and display bounds")
+    }
     var options = CaptureSelectionKeys()
     try check(options.choose("W", shortcuts: defaults) && options.target == .window &&
               options.choose("F", shortcuts: defaults) && options.target == .display &&
@@ -910,6 +1050,9 @@ func macChecks(arguments: [String]) throws {
               CaptureSelectionKeys.result("O", flags: []) == .scan &&
               CaptureSelectionKeys.result("S", flags: [.option]) == nil,
               "capture-only key map respects modifiers")
+    try check(CaptureSelectionKeys.resultHints(.copyImage) == ["C", "↩", "⌘C", "⌃C"] &&
+              CaptureSelectionKeys.resultHints(.pinCapture) == ["P", "⌘T", "⌃T"] &&
+              CaptureSelectionKeys.resultHints(.copyText).isEmpty, "capture hints match the focused dispatcher")
 
     let sample = NSImage(size: NSSize(width: 660, height: 128), flipped: false) { rect in
         NSColor.white.setFill()

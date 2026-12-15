@@ -5,9 +5,17 @@
 1. 左助的快写和工作台各自管理草稿。听写结果交回发起窗口，Windows 的取词结果在工作台显示，两者都不自动向外部应用写入。选区或草稿已经变化时听写先预览，窗口失焦或收起则取消。应用不自动切云端、不监听全局语音、不自动保存 WAV、转写历史或截图。复制操作明确写入系统剪贴板，系统可能保存历史。
 2. 键盘输入交给系统输入法。移除两端的四种内置面板及 Android PinyinIME 词库。屏幕取词的首字母筛选独立实现，Windows 继续使用 ToolGood.Words.Pinyin，Mac 使用系统字符串转换。
 3. [Snow Shot 的贴图交互](https://github.com/mg-chao/snow-shot/blob/0481a9dc532b973021c66f20892ed3a5ac9ef87b/snow_shot/docs/pinned-window-actions.md)把单张图片的状态留在窗口，手势和按钮共用操作，复制成功才关闭。参考了它的 [OCR 服务](https://github.com/mg-chao/snow-shot/blob/0481a9dc532b973021c66f20892ed3a5ac9ef87b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp) 与[运行时模块](https://github.com/mg-chao/snow-shot/tree/0481a9dc532b973021c66f20892ed3a5ac9ef87b/snow_shot/src/runtime)对异步任务和界面的分工。上游仓库使用[分组件许可](https://github.com/mg-chao/snow-shot/blob/0481a9dc532b973021c66f20892ed3a5ac9ef87b/LICENSE.md)，其中截图应用主要为 GPL-3.0-or-later。左助沿用 WPF、AppKit 和系统 OCR，未移入 GPL 应用代码、图标或 Qt。旧版绘图和增强识别组件仍保留在源码中，见[组件许可](licenses/Capture.md)。
-4. Windows 版用 `Ctrl+4` 统一打开[截图与取词](capture-tools.md)。单击选窗口，拖动框选。`B` 切换原工作台或快写的显隐，`H` 或 `F1` 切换工具栏。选择前按 `O` 直接取词，`S` 开始[滚动长图](scroll-capture.md)，`R` 开始[区域录屏](recording.md)。后两者自动隐藏原窗口。右下角可选择复制（`C`）、贴图（`P`）、取词（`O`）和复制识别全文（`X`）。
+4. Windows 版用 `Ctrl+4` 打开[截图](capture-tools.md)。单击选窗口，拖动框选。拖动框内移动选区，拖动边角调整大小。`B` 切换原工作台或快写的显隐，`H` 或 `F1` 切换工具栏。按 `S` 开始[滚动长图](scroll-capture.md)，按 `R` 开始[区域录屏](recording.md)。这两项自动隐藏原窗口。工具栏可选择复制（`C`）、贴图（`P`）、取词（`O`）和复制识别全文（`X`）。
 5. 关闭工具或切换草稿后到达的旧任务不得重新打开工具或占用焦点。贴图可移动和缩放，双击切换缩略，复制始终取原图。最多同时 5 张，关闭即释放，退出不恢复。
 6. Windows 工作台和快写默认开启中英互译。停输约 450 毫秒后用[随包模型](licenses/Translation.md)在本机翻译。混合文本可选目标语言，复制译文不会覆盖原稿。点标志右侧的「中英互译」图标切换开关。
+
+## Windows 听写有波形却没有文字
+
+先核对录音条的设备名称，再核对听写语言。系统默认输入可能指向远程软件或混音软件的虚拟通道，波形变化不能证明人声已经传入。默认使用 WinMM 的 WAVE_MAPPER。手动选择只在「应用」后保存[音频端点 ID](https://learn.microsoft.com/windows/win32/coreaudio/endpoint-id-strings)。再次录音时按 ID 重新枚举，打开后、提交录音缓冲区前再次核对，设备不在或身份不唯一时停止。不会自动改用另一只麦克风。
+
+旧逻辑会直接忽略绝对峰值不足 0.001 的输入，并把低电平和识别器空结果显示成同一条错误。合成普通话衰减到原振幅 0.001 倍后，旧逻辑直接返回空文本。现在复用已有 [NAudio.Core 的 BiQuadFilter](https://github.com/naudio/NAudio/blob/master/NAudio.Core/Dsp/BiQuadFilter.cs) 抑制直流偏移和低频漂移。普通电平保留原始数据，弱信号的增益上限为 32 倍。无有效信号、输入过低、收到信号但没有文字分别提示。没有额外的云服务、模型或设备权限。NAudio 的许可见[录屏说明](recording.md)。
+
+在 Windows 上用 `dotnet run -c Release --project tests/Voice/Voice.Tests.csproj -- "<已安装语音包目录>"` 复测，使用内存中的中英文 SAPI 合成语音。包含双模型自动中文、微弱人声、直流与低频干扰、静音、常量偏移和取消。该命令不会打开麦克风，不能验证真实通道的人声转发或硬件热插拔。
 
 ## 生命周期与接口
 
@@ -18,7 +26,7 @@ Windows 版用系统自带的 Windows.Media.Ocr 和 UISettings。参考微软的
 | 责任 | Windows | macOS |
 | --- | --- | --- |
 | 按键、录音状态、预览和撤销 | DictationBar、DictationAnchor | VoiceControl、VoiceTarget |
-| 采集与 16 kHz 单声道 PCM | Microphone / WinMM | VoicePCM / AVFoundation |
+| 采集与 16 kHz 单声道 PCM | VoiceInputs / Microphone / VoiceSignal / WinMM | VoicePCM / AVFoundation |
 | 文件清单、安装与校验 | VoiceStore、VoiceSettings | VoiceFile、VoicePacks |
 | 识别进程 | VoiceEngine | VoiceInference |
 | 选区、系统 OCR 与异步候选 | Snip、ScreenReader、PanelTools | ScreenWords、DraftTools |

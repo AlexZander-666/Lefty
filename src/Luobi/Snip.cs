@@ -24,8 +24,14 @@ internal sealed class Snip : Window
         { Fill = new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), IsHitTestVisible = false };
     private readonly System.Windows.Shapes.Rectangle frame = new()
         { Stroke = Brushes.White, StrokeThickness = 2, IsHitTestVisible = false };
+    private readonly System.Windows.Shapes.Path handles = new()
+        { Fill = Brushes.White, Stroke = Brushes.DodgerBlue, StrokeThickness = 1.5, IsHitTestVisible = false };
+    [Flags]
+    private enum Grip { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8, Move = 16 }
+    private Grip drag;
     private Point? start;
     private D.Rectangle? result;
+    internal D.Rectangle? Selection => result;
     private CaptureMode mode;
     internal CaptureMode SelectedMode => mode;
     private readonly D.Rectangle bounds;
@@ -106,9 +112,11 @@ internal sealed class Snip : Window
             });
             row.Children.Add(new TextBlock { Text = title, FontSize = 12, Margin = new Thickness(5,0,0,0),
                 VerticalAlignment = VerticalAlignment.Center, Foreground = active ? Brushes.Black : Brushes.White });
+            row.Children.Add(new TextBlock { Text = key.ToString(), FontSize = 11, Margin = new Thickness(6,0,0,0),
+                VerticalAlignment = VerticalAlignment.Center, Opacity = .8, Foreground = active ? Brushes.Black : Brushes.White });
             var button = new Button
             {
-                Content = row, Tag = f, ToolTip = title, Cursor = Cursors.Hand,
+                Content = row, Tag = f, ToolTip = title + "  " + key, Cursor = Cursors.Hand,
                 Template = CaptureButtonTemplate, Margin = new Thickness(2), Padding = new Thickness(8,6,8,6),
                 Background = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(60,63,68))
             };
@@ -129,17 +137,21 @@ internal sealed class Snip : Window
             {
                 var toggle = new Button
                 {
-                    Content = hideOriginal ? L("显示左助", "Show Lefty") : L("隐藏左助", "Hide Lefty"),
+                    Content = (hideOriginal ? L("显示左助", "Show Lefty") : L("隐藏左助", "Hide Lefty")) + "  B",
                     Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(60,63,68)),
                     Template = CaptureButtonTemplate, Margin = new Thickness(2), Padding = new Thickness(9,6,9,6),
                     Cursor = Cursors.Hand
                 };
+                System.Windows.Automation.AutomationProperties.SetAcceleratorKey(toggle, "B");
                 toggle.Click += (_, _) => ToggleOriginal();
                 options.Children.Add(toggle);
             }
         }
-        else if (Allowed(Feature.Scroll))
-            Add(Feature.Scroll, Key.S, false, () => ChooseMode(CaptureMode.Scroll));
+        else
+        {
+            if (Allowed(Feature.Scroll)) Add(Feature.Scroll, Key.S, false, () => ChooseMode(CaptureMode.Scroll));
+            if (Allowed(Feature.Record)) Add(Feature.Record, Key.R, false, () => ChooseMode(CaptureMode.Record));
+        }
         if (mode is not (CaptureMode.Scroll or CaptureMode.Record))
         {
             foreach (var (key, tool) in Outputs)
@@ -154,6 +166,9 @@ internal sealed class Snip : Window
             return;
         }
         toolbar.Visibility = Visibility.Visible;
+        // The action list can wrap differently after drawing. Measure the new
+        // children now, before the next layout pass positions the toolbar.
+        toolbar.InvalidateMeasure();
         PositionTools();
     }
 
@@ -188,23 +203,43 @@ internal sealed class Snip : Window
         toolbar.Measure(new Size(toolbar.MaxWidth, double.PositiveInfinity));
         var size = toolbar.DesiredSize;
         double x = br.X - size.Width - 12, y = br.Y - size.Height - 12;
+        double marginX = 8, marginY = 8;
         if (result is { } selected)
         {
             Point end = PointFromScreen(new Point(selected.Right, selected.Bottom));
             Point begin = PointFromScreen(new Point(selected.Left, selected.Top));
             x = end.X - size.Width;
-            y = end.Y + 9;
-            if (y + size.Height > br.Y - 8) y = begin.Y - size.Height - 9;
-            if (y < tl.Y + 8)
+            double below = br.Y - end.Y - size.Height, above = begin.Y - tl.Y - size.Height;
+            if (below >= 17 || (below >= 0 && below >= above))
+            {
+                marginY = Math.Min(8, below / 2);
+                y = end.Y + Math.Min(9, below - marginY);
+            }
+            else if (above >= 0)
+            {
+                marginY = Math.Min(8, above / 2);
+                y = begin.Y - size.Height - Math.Min(9, above - marginY);
+            }
+            else
             {
                 // A tall selection may leave room only to the side.
                 y = br.Y - size.Height - 10;
-                if (end.X + 9 + size.Width <= br.X - 8) x = end.X + 9;
-                else if (begin.X - 9 - size.Width >= tl.X + 8) x = begin.X - size.Width - 9;
+                double right = br.X - end.X - size.Width, left = begin.X - tl.X - size.Width;
+                if (Math.Max(right, left) >= 0)
+                {
+                    marginX = Math.Min(8, Math.Max(right, left) / 2);
+                    x = right >= left ? end.X + 9 : begin.X - size.Width - 9;
+                }
             }
         }
-        Canvas.SetLeft(toolbar, Math.Clamp(x, tl.X + 8, Math.Max(tl.X + 8, br.X - size.Width - 8)));
-        Canvas.SetTop(toolbar, Math.Clamp(y, tl.Y + 8, Math.Max(tl.Y + 8, br.Y - size.Height - 8)));
+        static double Fit(double value, double low, double high, double extent, double margin)
+        {
+            double available = Math.Max(0, high - low - extent);
+            margin = Math.Min(margin, available / 2);
+            return Math.Clamp(value, low + margin, low + (available - margin));
+        }
+        Canvas.SetLeft(toolbar, Fit(x, tl.X, br.X, size.Width, marginX));
+        Canvas.SetTop(toolbar, Fit(y, tl.Y, br.Y, size.Height, marginY));
     }
 
     private bool LiveMode => mode is CaptureMode.Scroll or CaptureMode.Record;
@@ -233,14 +268,15 @@ internal sealed class Snip : Window
             }
         }
         if (next is CaptureMode.Scroll or CaptureMode.Record) PendingAction = null;
-        // Switching after drawing must use the original physical rectangle.
-        // The live-mode path above has already hidden the originating window.
-        if (next == CaptureMode.Scroll && result is { } area)
+        // Capture the adjusted physical rectangle after hiding the original window.
+        if (LiveMode && result is { } area)
         {
-            Finish(area, Feature.Scroll);
+            Finish(area, Features.Capture(next));
             return;
         }
         result = null;
+        handles.Data = null;
+        Cursor = Cursors.Cross;
         frame.Width = frame.Height = 0;
         shade.Data = new RectangleGeometry(new Rect(RenderSize));
         ShowTools();
@@ -256,6 +292,89 @@ internal sealed class Snip : Window
         frame.Height = r.Height;
         shade.Data = new CombinedGeometry(GeometryCombineMode.Exclude,
             new RectangleGeometry(new Rect(RenderSize)), new RectangleGeometry(r));
+        if (!HasSelection) return;
+        var markers = new GeometryGroup { FillRule = FillRule.Nonzero };
+        for (int x = 0; x <= 2; x++)
+        for (int y = 0; y <= 2; y++)
+        {
+            if (x == 1 && (y == 1 || r.Width < 24) || y == 1 && r.Height < 24) continue;
+            markers.Children.Add(new EllipseGeometry(new Point(r.X + x*r.Width/2, r.Y + y*r.Height/2), 4, 4));
+        }
+        handles.Data = markers;
+    }
+
+    private Grip HitGrip(Point p)
+    {
+        if (result is not { } area) return Grip.None;
+        Rect r = Local(area);
+        const double reach = 6;
+        if (!Rect.Inflate(r, reach, reach).Contains(p)) return Grip.None;
+        // Preserve a move target even when the selection is only six physical pixels wide.
+        double dx = Math.Min(reach, r.Width / 4), dy = Math.Min(reach, r.Height / 4);
+        var x = p.X <= r.Left + dx ? Grip.Left : p.X >= r.Right - dx ? Grip.Right : Grip.None;
+        var y = p.Y <= r.Top + dy ? Grip.Top : p.Y >= r.Bottom - dy ? Grip.Bottom : Grip.None;
+        return (x | y) == Grip.None ? Grip.Move : x | y;
+    }
+
+    private static Cursor Pointer(Grip grip) => grip switch
+    {
+        Grip.Move => Cursors.SizeAll,
+        Grip.Left or Grip.Right => Cursors.SizeWE,
+        Grip.Top or Grip.Bottom => Cursors.SizeNS,
+        (Grip.Left | Grip.Top) or (Grip.Right | Grip.Bottom) => Cursors.SizeNWSE,
+        (Grip.Left | Grip.Bottom) or (Grip.Right | Grip.Top) => Cursors.SizeNESW,
+        _ => Cursors.Cross
+    };
+
+    // Compute from the original rectangle on every move. Rounding deltas once in
+    // physical pixels avoids drift on fractional DPI and monitors left of the primary.
+    private D.Rectangle Adjusted(Point end, D.Rectangle area)
+    {
+        var delta = PointToScreen(end) - start!.Value;
+        int dx = (int)Math.Round(delta.X), dy = (int)Math.Round(delta.Y);
+        if (drag == Grip.Move)
+        {
+            area.Offset(Math.Clamp(dx, bounds.Left - area.Left, bounds.Right - area.Right),
+                Math.Clamp(dy, bounds.Top - area.Top, bounds.Bottom - area.Bottom));
+            return area;
+        }
+        return D.Rectangle.FromLTRB(
+            drag.HasFlag(Grip.Left) ? Math.Clamp(area.Left + dx, bounds.Left, area.Right - 6) : area.Left,
+            drag.HasFlag(Grip.Top) ? Math.Clamp(area.Top + dy, bounds.Top, area.Bottom - 6) : area.Top,
+            drag.HasFlag(Grip.Right) ? Math.Clamp(area.Right + dx, area.Left + 6, bounds.Right) : area.Right,
+            drag.HasFlag(Grip.Bottom) ? Math.Clamp(area.Bottom + dy, area.Top + 6, bounds.Bottom) : area.Bottom);
+    }
+
+    internal void BeginSelection(Point point)
+    {
+        drag = HitGrip(point);
+        Cursor = Pointer(drag);
+        if (drag == Grip.None)
+        {
+            result = null;
+            handles.Data = null;
+        }
+        toolbar.Visibility = Visibility.Hidden;
+        start = PointToScreen(point);
+    }
+
+    internal void PreviewSelection(Point point)
+    {
+        if (start is not { } origin) return;
+        Highlight(result is { } area ? Local(Adjusted(point, area)) : new Rect(PointFromScreen(origin), point));
+    }
+
+    internal void EndSelection(Point? end)
+    {
+        if (start is not { } origin) return;
+        var next = result;
+        if (end is { } p)
+            next = result is { } area ? Adjusted(p, area) : ResolveSelection(origin, PointToScreen(p));
+        start = null;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (next is { } rect) SelectArea(rect);
+        else ChooseMode(mode);
+        if (IsVisible && end is { } at) Cursor = Pointer(HitGrip(at));
     }
 
     private Rect Local(D.Rectangle rect) => new(PointFromScreen(new Point(rect.Left, rect.Top)),
@@ -312,6 +431,7 @@ internal sealed class Snip : Window
             case Key.Back: PendingAction = null; ChooseMode(mode); return;
             case Key.B: ToggleOriginal(); return;
             case Key.S when HasSelection: ChooseMode(CaptureMode.Scroll); return;
+            case Key.R when HasSelection: ChooseMode(CaptureMode.Record); return;
             case Key.Enter when HasSelection:
                 Output(Allowed(Feature.CopyCapture) ? Feature.CopyCapture : Feature.Scan);
                 return;
@@ -345,7 +465,7 @@ internal sealed class Snip : Window
         Background = new SolidColorBrush(Color.FromArgb(1,0,0,0));
         Cursor = Cursors.Cross;
         toolbar.Child = options;
-        Content = new Grid { Children = { shade, new Canvas { Children = { frame, toolbar } } } };
+        Content = new Grid { Children = { shade, new Canvas { Children = { frame, handles, toolbar } } } };
         SourceInitialized += (_, _) => Native.SetWindowPos(this.Handle(), -1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0040);
         Loaded += (_,_) => ChooseMode(initial);
         SizeChanged += (_, _) => { if (!HasSelection) shade.Data = new RectangleGeometry(new Rect(RenderSize)); };
@@ -354,26 +474,24 @@ internal sealed class Snip : Window
         MouseLeftButtonDown += (_, e) =>
         {
             if (toolbar.IsMouseOver) return;
-            if (result is { } chosen && Local(chosen).Contains(e.GetPosition(this)))
+            var point = e.GetPosition(this);
+            if (e.ClickCount == 2 && HitGrip(point) == Grip.Move && Allowed(Feature.CopyCapture))
             {
-                if (e.ClickCount == 2) Output(Feature.CopyCapture);
+                Output(Feature.CopyCapture);
                 return;
             }
-            result = null;
-            toolbar.Visibility = Visibility.Hidden;
-            start = e.GetPosition(this);
-            if (!CaptureMouse()) { start = null; ChooseMode(mode); }
+            BeginSelection(point);
+            if (!CaptureMouse()) EndSelection(null);
         };
         LostMouseCapture += (_, _) =>
         {
-            if (start == null || !IsVisible) return;
-            start = null;
-            ChooseMode(mode);
+            if (IsVisible) EndSelection(null);
         };
         MouseMove += (_, e) =>
         {
-            if (start is { } a) Highlight(new Rect(a, e.GetPosition(this)));
-            else if (!HasSelection && !LiveMode && !toolbar.IsMouseOver)
+            if (start != null) PreviewSelection(e.GetPosition(this));
+            else if (HasSelection) Cursor = Pointer(HitGrip(e.GetPosition(this)));
+            else if (!LiveMode && !toolbar.IsMouseOver)
             {
                 if (Native.GetCursorPos(out var cursor) && WindowAt(cursor) is { } rect) Highlight(Local(rect));
                 else
@@ -383,14 +501,7 @@ internal sealed class Snip : Window
                 }
             }
         };
-        MouseLeftButtonUp += (_, e) =>
-        {
-            if (start is not { } a) return;
-            start = null;
-            ReleaseMouseCapture();
-            if (ResolveSelection(PointToScreen(a), PointToScreen(e.GetPosition(this))) is { } rect) SelectArea(rect);
-            else ChooseMode(mode);
-        };
+        MouseLeftButtonUp += (_, e) => EndSelection(e.GetPosition(this));
     }
 
     internal D.Rectangle? ResolveSelection(Point a, Point b)

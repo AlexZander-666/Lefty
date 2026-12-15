@@ -88,7 +88,9 @@ internal static class FeatureIcons
         return icon;
     }
 
-    internal static void Apply(Button button, Feature feature, string name, string hint)
+    internal static readonly object ShortcutVisibility = new();
+
+    internal static void Apply(Button button, Feature feature, string name, string hint, string shortcut)
     {
         var path = new FrameworkElementFactory(typeof(Path));
         path.SetValue(FrameworkElement.StyleProperty, null);
@@ -102,7 +104,25 @@ internal static class FeatureIcons
         path.SetBinding(Shape.StrokeProperty, new Binding("Foreground")
             { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) });
         path.SetValue(FrameworkElement.LayoutTransformProperty, new ScaleTransform(.82, .82));
-        button.ContentTemplate = new DataTemplate { VisualTree = path };
+        var content = path;
+        if (shortcut.Length > 0)
+        {
+            button.Resources[ShortcutVisibility] = Visibility.Visible;
+            var label = new FrameworkElementFactory(typeof(TextBlock));
+            label.SetValue(TextBlock.TextProperty, shortcut);
+            label.SetValue(TextBlock.FontSizeProperty, 11d);
+            label.SetValue(TextBlock.FontWeightProperty, FontWeights.Medium);
+            label.SetValue(UIElement.OpacityProperty, .8);
+            label.SetValue(FrameworkElement.MarginProperty, new Thickness(5, 0, 0, 0));
+            label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            label.SetResourceReference(UIElement.VisibilityProperty, ShortcutVisibility);
+            content = new FrameworkElementFactory(typeof(StackPanel));
+            content.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            content.AppendChild(path);
+            content.AppendChild(label);
+        }
+        else button.Resources.Remove(ShortcutVisibility);
+        button.ContentTemplate = new DataTemplate { VisualTree = content };
         button.Padding = new Thickness(7, 6, 7, 6);
         button.ToolTip = hint;
         AutomationProperties.SetName(button, name);

@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Rectangle = System.Drawing.Rectangle;
 
 namespace Luobi;
 
@@ -180,7 +181,8 @@ internal static partial class Checks
 
     private static async Task MoreChecks(Desk panel)
     {
-        var bounds = new System.Drawing.Rectangle(35,45,450,180);
+        var dpi = VisualTreeHelper.GetDpi(panel);
+        var bounds = new Rectangle(35,45,(int)Math.Ceiling(360 * dpi.DpiScaleX), (int)Math.Ceiling(240 * dpi.DpiScaleY));
         var glass = new Snip(bounds) { Opacity = 0, ShowActivated = false };
         glass.Show();
         await Task.Delay(60);
@@ -219,22 +221,67 @@ internal static partial class Checks
         Expect(glass.PendingAction == null, "second press clears the armed action");
         var region = new System.Drawing.Rectangle(48, 80, 195, 75);
         glass.SelectArea(region);
+        glass.UpdateLayout();
+        var controls = ((Grid)glass.Content).Children.OfType<Canvas>().Single().Children.OfType<Border>().Single();
+        Expect(Canvas.GetLeft(controls) + controls.ActualWidth <= glass.ActualWidth + 1 &&
+            Canvas.GetTop(controls) + controls.ActualHeight <= glass.ActualHeight + 1,
+            "the adjusted selection toolbar fits after changing its actions");
+        int top = bounds.Top + (int)Math.Ceiling((controls.ActualHeight + 6) * VisualTreeHelper.GetDpi(glass).DpiScaleY);
+        glass.SelectArea(Rectangle.FromLTRB(bounds.Left, top, bounds.Right, bounds.Bottom));
+        glass.UpdateLayout();
+        Expect(Canvas.GetTop(controls) + controls.ActualHeight <= glass.PointFromScreen(new Point(bounds.Left, top)).Y + 1,
+            "a narrow gap above the selection is used before obscuring its edges");
+        glass.SelectArea(region);
         SnapshotOverlay("snip-actions");
         Expect(glass.HasSelection && glass.IsVisible && glass.Choice == null, "selection waits without acquiring pixels");
+        void Drag(int x, int y, int dx, int dy, bool cancel = false)
+        {
+            var origin = glass.PointFromScreen(new Point(x, y));
+            var end = glass.PointFromScreen(new Point(x + dx, y + dy));
+            glass.BeginSelection(origin);
+            glass.PreviewSelection(end);
+            glass.EndSelection(cancel ? null : end);
+        }
+        Drag(100, 100, 36, 19);
+        Expect(glass.Selection == new Rectangle(84,99,195,75), "moving preserves physical size");
+        Drag(100, 115, -500, bounds.Height);
+        var limited = new Rectangle(bounds.Left, bounds.Bottom - region.Height, 195, 75);
+        Expect(glass.Selection == limited, "moving stops at the screen edges");
+        Drag(limited.Right, limited.Top, 700, -800, cancel: true);
+        Expect(glass.Selection == limited, "losing capture restores the selection");
+        foreach (int horizontal in new[] { -1, 0, 1 })
+        foreach (int vertical in new[] { -1, 0, 1 })
+        {
+            if (horizontal == 0 && vertical == 0) continue;
+            glass.SelectArea(region);
+            Drag(horizontal < 0 ? region.Left : horizontal > 0 ? region.Right : 120,
+                 vertical < 0 ? region.Top : vertical > 0 ? region.Bottom : 100, 11, 14);
+            Expect(glass.Selection == Rectangle.FromLTRB(horizontal < 0 ? 59 : 48, vertical < 0 ? 94 : 80,
+                horizontal > 0 ? 254 : 243, vertical > 0 ? 169 : 155),
+                $"drag selection edge or corner {horizontal}, {vertical}");
+        }
+        Drag(254,169,-400,-400);
+        Expect(glass.Selection == new Rectangle(48,80,6,6), "resizing cannot flip or collapse a selection");
+        Drag(51,83,10,10);
+        Expect(glass.Selection == new Rectangle(58,90,6,6), "even the smallest selection can move");
         SelectMode(Key.Back);
         Expect(!glass.HasSelection && glass.IsVisible, "restart selection without leaving capture");
         glass.SelectArea(region);
         SelectMode(Key.Escape);
         Expect(!glass.IsVisible && glass.Choice == null,"escape dismisses the selector before acquiring pixels");
         foreach (var (key, action) in new[] { (Key.C, Feature.CopyCapture), (Key.Enter, Feature.CopyCapture),
-            (Key.P, Feature.PinCapture), (Key.O, Feature.Scan) })
+            (Key.P, Feature.PinCapture), (Key.O, Feature.Scan), (Key.X, Feature.CopyFull),
+            (Key.S, Feature.Scroll), (Key.R, Feature.Record) })
         {
             glass = new Snip(bounds, true) { Opacity = 0, ShowActivated = false };
             glass.Show();
             glass.SelectArea(region);
+            Drag(100,100,5,-4);
+            Drag(248,151,17,10);
             SelectMode(key);
-            Expect(glass.Choice == new CaptureArea(region, CaptureMode.Region, action) && !glass.IsVisible,
-                "selection command without reading personal pixels " + key);
+            var mode = key switch { Key.S => CaptureMode.Scroll, Key.R => CaptureMode.Record, _ => CaptureMode.Region };
+            Expect(glass.Choice == new CaptureArea(new Rectangle(53,76,212,85), mode, action) && !glass.IsVisible,
+                "selection command uses the adjusted rectangle without reading personal pixels " + key);
         }
         glass = new Snip(bounds, map: KeyMap.Default.WithPins([Feature.Scan]).WithRemoval(true))
             { Opacity = 0, ShowActivated = false };

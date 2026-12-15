@@ -43,7 +43,10 @@ internal static class Features
         Feature.Window or Feature.Monitor or Feature.Delay or Feature.Scroll or Feature.Record or
         Feature.Board or Feature.PinImage or Feature.PinText => KeyScope.Global,
         Feature.Simulate => KeyScope.Confirm,
-        Feature.Voice or Feature.Save => KeyScope.Both,
+        Feature.Voice or Feature.Save or Feature.Appearance or Feature.Copy or Feature.Pin or
+        Feature.Follow or Feature.Drag or Feature.Search or Feature.StartTyping or Feature.VoiceSettings or
+        Feature.ImageTools or Feature.More or Feature.Tutorial or Feature.Updates or Feature.ResetAppearance or
+        Feature.Favorites or Feature.Shortcuts or Feature.Translate or Feature.Uninstall or Feature.FileSearch => KeyScope.Both,
         Feature.OpenDesk => KeyScope.Quick,
         Feature.CopyNote or Feature.ClearRecent => KeyScope.History,
         _ => KeyScope.Workspace
@@ -82,7 +85,7 @@ internal static class Features
             Feature.Entry => ("快写", "Quick note"),
             Feature.Recent => ("最近记录", "Recent notes"),
             Feature.Desk => ("显示或收起工作台", "Toggle workspace"),
-            Feature.Scan => ("截图与取词", "Screenshot and OCR"),
+            Feature.Scan => ("截图", "Capture"),
             Feature.Pick => ("选择落点", "Pick target"),
             Feature.Simulate => ("确认模拟输入", "Confirm typing"),
             Feature.Save => ("保存并复制", "Save and copy"),

@@ -170,10 +170,8 @@ final class Tutorial: NSPanel {
             command.stringValue = shortcuts.enabled(.workspace) ? route(.workspace, l("打开工作台", "Open Workspace"))
                 : l("单击菜单栏图标打开工作台", "Click the menu bar icon to open the workspace")
             heading.stringValue = l("熟悉工作台布局", "Explore the workspace")
-            let header = shortcuts.enabled(.appearance) && shortcuts.enabled(.pin)
-                ? l("标志旁可换主题或置顶。", "Change the theme or pin the window beside the logo. ") : ""
-            detail.stringValue = l("启动后直接进入工作台。\(header)点右上角「⋯」→「常用功能与快捷键」调整左下角的工具。拖动右下角箭头调整大小，双击恢复自动调整。",
-                                   "Lefty opens here. \(header)Use ⋯ → Favorites & Shortcuts to arrange tools at bottom left. Drag the corner arrow to resize or double-click to reset.")
+            detail.stringValue = l("点标志旁的齿轮设置常用功能与快捷键。长按图标，拖到同一区域的另一图标上松开即可排序。拖动右下角箭头调整大小，双击恢复自动调整。",
+                                   "Use the gear beside the logo for Favorites & Shortcuts. Hold an icon and drag it onto another in the same group to reorder. Drag the corner arrow to resize or double-click to reset.")
         case .revise:
             command.stringValue = tool(.revise)
             heading.stringValue = l("在工作台里修改草稿", "Revise a draft")
@@ -213,11 +211,11 @@ final class Tutorial: NSPanel {
         case .capture:
             command.stringValue = route(.scan, l("截图", "Capture"))
             heading.stringValue = l("把屏幕上的文字放进草稿", "Capture text from the screen")
-            detail.stringValue = l("首次取词需允许屏幕录制。按 A 框选并拖出范围，在结果面板按 O 搜索，点选词句插入草稿。按 C 复制图片、P 贴图、E 标注。滚轮缩放贴图，Esc 关闭。",
-                                   "Allow Screen Recording for local OCR. Press A and drag. In the results, press O to search and click text to insert it. C copies the image, P pins it and E annotates it. Scroll to zoom a pin. Esc closes it.")
+            detail.stringValue = l("首次取词需允许屏幕录制。按 A 框选，拖动选区移动，拖动边角缩放，回车确认。在结果面板按 O 搜索，点选词句插入草稿。按 C 复制图片、P 贴图、E 标注。",
+                                   "Allow Screen Recording for local OCR. Press A and drag. Move or resize the box and press Return. Press O to search and click text to insert it. C copies the image, P pins it and E annotates it.")
             if shortcuts.favoritesOnly {
-                detail.stringValue = l("取词需允许屏幕录制。启用截图后，按 A 框选并拖出范围。在结果面板按 O 搜索，点选词句插入草稿。可在「常用功能与快捷键」恢复更多截图工具。",
-                                       "Allow Screen Recording for local OCR. With Capture enabled, press A and drag. Press O to search the results and click text to insert it. Restore more tools in Favorites & Shortcuts.")
+                detail.stringValue = l("取词需允许屏幕录制。启用截图后，按 A 框选，调整范围后按回车确认。在结果面板按 O 搜索，点选词句插入草稿。可在「常用功能与快捷键」恢复更多截图工具。",
+                                       "Allow Screen Recording for local OCR. With Capture enabled, press A, drag and press Return. Press O to search and click text to insert it. Restore more tools in Favorites & Shortcuts.")
             }
         case .delivery:
             command.stringValue = tool(.simulate)
@@ -355,9 +353,11 @@ private final class TutorialDemo: NSView {
             let bottom = 36 - 20 * resize
             box(42, bottom, right - 42, 152 - bottom, style.paper, 14)
             LuobiMark.template(18, label: l("左助", "Lefty"))?.draw(in: NSRect(x: 58, y: 120, width: 18, height: 18))
-            if shortcuts.enabled(.appearance) { icon(LeftyCommand.appearance.symbol, 102, 129, active: progress < 0.25) }
-            if shortcuts.enabled(.pin) { icon("pin", shortcuts.enabled(.appearance) ? 136 : 102, 129) }
-            icon("ellipsis", right - 58, 129, active: progress >= 0.25 && progress < 0.58)
+            for (index, action) in shortcuts.header.filter(shortcuts.enabled).enumerated() {
+                icon(action == .pin ? "pin" : action.symbol, 102 + CGFloat(index) * 34, 129,
+                     active: action == .settings && progress < 0.58)
+            }
+            if LeftyCommand.allCases.contains(where: { $0.inMore && shortcuts.enabled($0) }) { icon("ellipsis", right - 58, 129) }
             icon("minus", right - 24, 129)
             type(note, 60, 91, phase(0.04, 0.48))
             let favorites = shortcuts.toolbar

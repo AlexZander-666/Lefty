@@ -19,6 +19,10 @@ namespace Luobi;
 internal partial class VoiceSettings : Window
 {
     private sealed record Row(VoiceFile File, RadioButton? Choice, TextBlock Status, Button Import, Button Remove);
+    private sealed record InputChoice(string? Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
     private readonly List<Row> rows = new();
     private readonly Appearance style;
     private readonly VoiceOptions initial;
@@ -27,7 +31,7 @@ internal partial class VoiceSettings : Window
 
     internal VoiceSettings(Appearance style) : this(style, VoiceStore.Load()) { }
 
-    internal VoiceSettings(Appearance style, VoiceOptions initial)
+    internal VoiceSettings(Appearance style, VoiceOptions initial, VoiceInput[]? inputs = null, string? defaultName = null)
     {
         this.style = style;
         this.initial = initial;
@@ -37,6 +41,15 @@ internal partial class VoiceSettings : Window
         Heading.ToolTip = L("录音只在本机内存中处理。", "Audio stays in memory on this device.");
         AutomationProperties.SetHelpText(this, (string)Heading.ToolTip);
         Download.ToolTip = L("从 GitHub 和 Hugging Face 下载。", "Download from GitHub and Hugging Face.");
+        InputLabel.Text = L("麦克风", "Microphone");
+        AutomationProperties.SetName(InputDevice, InputLabel.Text);
+        if (inputs != null || Program.Testing)
+            SetInputs(initial.InputId, inputs ?? [], defaultName);
+        else
+        {
+            RefreshInputs(initial.InputId);
+            InputDevice.DropDownOpened += (_, _) => RefreshInputs(SelectedInput);
+        }
         LanguageLabel.Text = L("听写语言", "Language");
         Auto.Content = L("自动", "Auto");
         Chinese.Content = L("中文", "Chinese");
@@ -67,6 +80,46 @@ internal partial class VoiceSettings : Window
     }
 
     private string L(string zh, string en) => style.English ? en : zh;
+
+    private string? SelectedInput => InputDevice.SelectedItem is InputChoice choice ? choice.Id : initial.InputId;
+
+    private void RefreshInputs(string? selected)
+    {
+        // A disabled or unplugged microphone must not block pack management.
+        VoiceInput[] inputs;
+        string? name;
+        try { inputs = VoiceInputs.List(); }
+        catch (Exception) { inputs = []; }
+        try { name = VoiceInputs.Resolve(null).Name; }
+        catch (Exception) { name = null; }
+        SetInputs(selected, inputs, name);
+    }
+
+    private void SetInputs(string? selected, VoiceInput[] inputs, string? defaultName)
+    {
+        string follow = L("跟随系统默认", "Follow system default");
+        var choices = new List<InputChoice>
+        {
+            new(null, string.IsNullOrWhiteSpace(defaultName) ? follow : $"{follow} · {defaultName}")
+        };
+        foreach (var input in inputs)
+        {
+            // Ambiguous endpoint IDs cannot be safely opened by VoiceInputs.Select.
+            if (string.IsNullOrEmpty(input.Id) || inputs.Count(item => item.Id == input.Id) != 1) continue;
+            string name = string.IsNullOrWhiteSpace(input.Name) ? InputLabel.Text : input.Name;
+            if (name == InputLabel.Text || inputs.Count(item => item.Name == input.Name) > 1)
+                name += $" · {input.DeviceId + 1}";
+            choices.Add(new InputChoice(input.Id, name));
+        }
+        int index = string.IsNullOrEmpty(selected) ? 0 : choices.FindIndex(item => item.Id == selected);
+        if (index < 0)
+        {
+            index = choices.Count;
+            choices.Add(new InputChoice(selected, L("已选麦克风未连接", "Selected microphone disconnected")));
+        }
+        InputDevice.ItemsSource = choices;
+        InputDevice.SelectedIndex = index;
+    }
 
     private string Label(VoiceFile file) => file.Id switch
     {
@@ -129,7 +182,8 @@ internal partial class VoiceSettings : Window
 
     internal VoiceOptions Value => new(Folder.Text,
         rows.FirstOrDefault(r => r.Choice?.IsChecked == true)?.File.Id ?? initial.Model,
-        Chinese.IsChecked == true ? "zh" : English.IsChecked == true ? "en" : "auto", Dual.IsChecked == true);
+        Chinese.IsChecked == true ? "zh" : English.IsChecked == true ? "en" : "auto", Dual.IsChecked == true,
+        SelectedInput);
 
     internal VoiceFile[] Missing()
     {

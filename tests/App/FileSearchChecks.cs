@@ -80,26 +80,54 @@ internal static partial class Checks
 
         var original = panel.Shortcuts;
         string before = panel.Editor.Text;
-        bool shown = false;
         try
         {
             panel.Shortcuts = KeyMap.Default;
             panel.UpdateShortcutHints();
             panel.Show();
+            panel.UpdateLayout();
+            var find = panel.Header.Children.OfType<Button>().First();
+            Expect(find.IsVisible && find.ToolTip is "查找文件" && find.ContentTemplate != null,
+                "Find files is the first icon after the logo");
+            void CheckDialog(Action open, string source)
+            {
+                bool shown = false;
+                var close = panel.Dispatcher.InvokeAsync(() =>
+                {
+                    var window = panel.OwnedWindows.OfType<FileSearchWindow>().SingleOrDefault();
+                    shown = window is { IsVisible: true } && window.Filter.Text.Length == 0;
+                    window?.Close();
+                }, DispatcherPriority.ApplicationIdle);
+                try { open(); }
+                finally { close.Abort(); }
+                Expect(shown && panel.Editor.Text == before && !panel.IsModal,
+                    source + " opens an empty Find files dialog and preserves the draft");
+            }
+            CheckDialog(() => find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)), "The header");
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var command = panel.More.ContextMenu!.Items.OfType<MenuItem>().Single(i => i.Tag is Feature.FileSearch);
-            var close = panel.Dispatcher.InvokeAsync(() =>
+            CheckDialog(() => command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)), "More");
+            foreach (bool cleared in new[] { false, true })
             {
-                var window = panel.OwnedWindows.OfType<FileSearchWindow>().SingleOrDefault();
-                shown = window is { IsVisible: true } && window.Filter.Text.Length == 0;
-                window?.Close();
-            }, DispatcherPriority.ApplicationIdle);
-            try { command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }
-            finally { close.Abort(); }
-            Expect(shown && panel.Editor.Text == before && !panel.IsModal,
-                "More opens an empty Find files dialog without sending the draft to a search engine");
+                panel.Shortcuts = KeyMap.Default.WithKeys(Feature.FileSearch, cleared ? [] :
+                    [new(System.Windows.Input.Key.J, System.Windows.Input.ModifierKeys.Control),
+                     new(System.Windows.Input.Key.F7, System.Windows.Input.ModifierKeys.Alt)]);
+                panel.UpdateShortcutHints();
+                panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var menu = panel.More.ContextMenu!;
+                var item = menu.Items.OfType<MenuItem>().Single(i => i.Tag is Feature.FileSearch);
+                menu.UpdateLayout();
+                item.ApplyTemplate();
+                var keyText = item.Template.FindName("Shortcut", item) as TextBlock;
+                Expect(keyText?.Text == (cleared ? "" : "Ctrl+J") &&
+                    (cleared ? item.ToolTip == null : item.ToolTip is "Ctrl+J / Alt+F7") &&
+                    (find.ToolTip as string)?.Contains("Ctrl+J") == !cleared,
+                    "More and the header reflect edited and cleared file shortcuts immediately");
+                menu.IsOpen = false;
+            }
             panel.Shortcuts = KeyMap.Default.WithPins([Feature.Search]).WithRemoval(true);
-            Expect(!panel.Shortcuts.Enabled(Feature.FileSearch) && panel.Shortcuts.Enabled(Feature.Search),
+            panel.UpdateShortcutHints();
+            Expect(!find.IsVisible && !panel.More.IsVisible && panel.WebSearch.IsVisible,
                 "local file lookup can be removed independently of web search");
         }
         finally

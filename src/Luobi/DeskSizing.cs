@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -18,6 +19,38 @@ public partial class Desk
     private bool sizingQueued, clayDirty;
     private sealed record ResizeDrag(string Edges, Point Start, Rect Window, Size? Previous, DpiScale Dpi);
     private ResizeDrag? resizeDrag;
+    private double? headerHintWidth;
+    private readonly List<(Button Button, double Width)> headerHints = new();
+
+    private void FitHeaderHints(double available)
+    {
+        if (headerHintWidth == null)
+        {
+            // RefreshFavorites starts each new map with all shortcut labels visible.
+            // Measure unconstrained once so a previous narrow layout cannot hide them forever.
+            Header.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            headerHints.Clear();
+            double width = Header.DesiredSize.Width;
+            foreach (UIElement child in Header.Children)
+            {
+                if (child is not Button button || button.Visibility != Visibility.Visible ||
+                    !button.Resources.Contains(FeatureIcons.ShortcutVisibility)) continue;
+                // The vector icon, padding and border take 36 DIPs before the label.
+                double extra = Math.Max(0, button.DesiredSize.Width - 36 - button.Margin.Left - button.Margin.Right);
+                headerHints.Add((button, extra));
+                width -= extra;
+            }
+            headerHintWidth = width;
+        }
+        double remaining = available - headerHintWidth.Value - 5;
+        foreach (var (button, width) in headerHints)
+        {
+            var state = width <= remaining ? Visibility.Visible : Visibility.Collapsed;
+            if (state == Visibility.Visible) remaining -= width;
+            if (!Equals(button.Resources[FeatureIcons.ShortcutVisibility], state))
+                button.Resources[FeatureIcons.ShortcutVisibility] = state;
+        }
+    }
 
     // Coalesce text changes, toolbar rebuilds and drawer measurements. Don't
     // reapply the palette, reset the IME or rebuild clay geometry per keystroke.
@@ -42,6 +75,7 @@ public partial class Desk
     {
         var margin = Body.Margin;
         var limit = new Size(Math.Max(1, width - margin.Left - margin.Right), double.PositiveInfinity);
+        FitHeaderHints(limit.Width);
         double height = margin.Top + margin.Bottom + DraftBox.Margin.Top + DraftBox.Margin.Bottom;
         foreach (UIElement element in Body.Children)
         {
@@ -69,8 +103,15 @@ public partial class Desk
         // Let several rows wrap before scrolling only the toolbar on very
         // small monitors. Normally it has no scroll bar at all.
         FavoriteScroll.MaxHeight = Math.Max(36, Math.Floor(maxHeight * .36 / 36) * 36);
-        // Balance the full toolbar across two rows before widening the workspace.
-        double preferred = Math.Min(820, Math.Ceiling(Favorites.Children.Count / 2d) * 37 + 48);
+        // Keep the stock shortcuts on one row. Long custom chords wrap without
+        // making the workspace arbitrarily wide or overriding a manual size.
+        double preferred = 48;
+        foreach (UIElement icon in Favorites.Children)
+        {
+            icon.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            preferred += icon.DesiredSize.Width;
+        }
+        preferred = Math.Min(580, Math.Ceiling(preferred));
         double w, h, overhead;
         ShapeLayout? shape = null;
         if (baseShape is { } basis)

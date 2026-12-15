@@ -21,6 +21,7 @@ final class DraftPanel: NSPanel {
             desk?.cancelLaunch()
         }
         if event.type == .keyDown, attachedSheet == nil, let desk {
+            if event.keyCode == 53 && desk.cancelIconMove() { return }
             if event.keyCode == 53 && desk.voice.cancel() { return }
             if desk.loadedTools?.captureKey(event) == true { return }
             if !desk.editor.hasMarkedText(), (firstResponder as? NSTextView)?.hasMarkedText() != true,
@@ -103,9 +104,13 @@ final class Desk: NSObject, NSTextViewDelegate {
     private let mark = NSImageView()
     private let message = NSTextField(wrappingLabelWithString: "")
     private let drag = DraftDrag()
-    private let more = NSButton()
-    let languageTheme = NSButton()
-    let pinWindow = NSButton()
+    let more = NSButton()
+    let languageTheme = FavoriteButton()
+    let pinWindow = FavoriteButton()
+    let settings = FavoriteButton()
+    private var headerButtons: [LeftyCommand: FavoriteButton] {
+        [.appearance: languageTheme, .pin: pinWindow, .settings: settings]
+    }
     private let fold = NSButton()
     let resizeHandle = WorkspaceResizeHandle()
     private var manualContentSize: CGSize?
@@ -117,12 +122,21 @@ final class Desk: NSObject, NSTextViewDelegate {
     private(set) var outerCount = 0
     private(set) var innerToolbarHeight: CGFloat = 0
     private var previewAnchors: [String: CGPoint]?
+    var hasIconPreview: Bool { previewAnchors != nil }
     var movedFavorite: ((LeftyCommand, CGPoint?) -> Void)?
+    var reordered: ((LeftyCommand, LeftyCommand) -> Void)?
     private let overflow = NSButton()
     private var studio: AppearanceStudio?
     private var notice: DispatchWorkItem?
     var appearanceChanged: ((Appearance) -> Void)?
     var runGlobal: ((LeftyCommand) -> Void)?
+    private(set) var registeredKeys: Set<UInt32>?
+    func updateShortcuts(_ value: Shortcuts, registered: Set<UInt32>) {
+        let changed = registeredKeys != registered
+        registeredKeys = registered
+        if shortcuts != value { shortcuts = value }
+        else if changed { configureTools(); layoutDesk() }
+    }
     var shortcuts: Shortcuts {
         didSet {
             var before = oldValue
@@ -207,12 +221,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         message.font = .systemFont(ofSize: 12)
         message.maximumNumberOfLines = 3
         for item in [mark, scroll, hint, message] as [NSView] { paper.addSubview(item) }
-        for button in [languageTheme, pinWindow, more, fold, overflow, resizeHandle] { paper.addSubview(button) }
+        for button in [languageTheme, pinWindow, settings, more, fold, overflow, resizeHandle] { paper.addSubview(button) }
         drag.isBordered = false
         drag.editor = editor
         paper.addSubview(drag)
         applyAppearance(style)
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(lostFocus(_:)), name: NSWindow.didResignKeyNotification, object: panel)
         center.addObserver(self, selector: #selector(screenChanged(_:)), name: NSWindow.didChangeScreenNotification, object: panel)
         center.addObserver(self, selector: #selector(screenChanged(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
@@ -234,7 +249,6 @@ final class Desk: NSObject, NSTextViewDelegate {
         editor.textColor = style.ink
         editor.insertionPointColor = style.ink
         icon(more, "ellipsis", style.l("更多工具", "More Tools"), #selector(showMenu))
-        icon(fold, "minus", style.l("收起", "Hide"), #selector(hide))
         resizeHandle.configure(style, owner: self)
         configureTools()
         drag.title = ""
@@ -252,24 +266,58 @@ final class Desk: NSObject, NSTextViewDelegate {
         appearanceChanged?(value)
     }
 
-    private func icon(_ button: NSButton, _ symbol: String, _ label: String, _ action: Selector) {
+    private func icon(_ button: NSButton, _ symbol: String, _ label: String, _ action: Selector,
+                      command: LeftyCommand? = nil) {
         button.title = ""
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
             .applying(NSImage.SymbolConfiguration(paletteColors: [style.ink]))
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?.withSymbolConfiguration(config)
         button.contentTintColor = style.ink
         button.isBordered = false
-        button.toolTip = label
+        let keys = command.map { shortcuts.hint($0, all: true, registered: registeredKeys) } ?? ""
+        button.toolTip = label + keys
+        button.setAccessibilityHelp(keys.isEmpty ? nil : button.toolTip)
         button.target = self
         button.action = action
         button.setAccessibilityLabel(label)
     }
 
     private var toolbar: [LeftyCommand] { shortcuts.toolbar }
+    @objc private func lostFocus(_ notification: Notification) { cancelIconMove() }
+    @discardableResult
+    func cancelIconMove() -> Bool {
+        let buttons = favoriteButtons + Array(headerButtons.values)
+        let pending = buttons.contains { $0.trackingIcon }
+        buttons.forEach { $0.cancelPress() }
+        if previewAnchors != nil { previewAnchors = nil; placeFavorites() }
+        return pending
+    }
+
+    func reorder(_ source: LeftyCommand, at point: CGPoint, final: Bool) {
+        let group = LeftyCommand.header.contains(source) ? headerButtons :
+            Dictionary(uniqueKeysWithValues: zip(toolbar, favoriteButtons))
+        var destination: LeftyCommand?
+        for (action, button) in group {
+            let hit = action != source && !button.isHidden && button.region == nil && button.frame.contains(point)
+            button.dropTarget = hit && !final
+            if hit { destination = action }
+        }
+        guard final, let destination else { return }
+        shortcuts.moveIcon(source, to: destination)
+        reordered?(source, destination)
+    }
+
+    @objc private func openSettings() { runShortcut(.settings) }
     private func configureTools() {
-        languageTheme.isHidden = !shortcuts.enabled(.appearance)
-        pinWindow.isHidden = !shortcuts.enabled(.pin)
-        icon(languageTheme, "paintpalette", LeftyCommand.appearance.name(style), #selector(customize))
+        cancelIconMove()
+        for (action, button) in headerButtons {
+            button.isHidden = !shortcuts.enabled(action)
+            button.configureMove(action, in: self)
+        }
+        more.isHidden = !LeftyCommand.allCases.contains { $0.inMore && shortcuts.enabled($0) }
+        icon(fold, "minus", style.l("收起", "Hide"), #selector(hide), command: .hide)
+        icon(settings, LeftyCommand.settings.symbol, LeftyCommand.settings.name(style), #selector(openSettings), command: .settings)
+        icon(languageTheme, "paintpalette", LeftyCommand.appearance.name(style), #selector(customize), command: .appearance)
         updatePinIcon()
         customLayout = nil
         previewAnchors = nil
@@ -278,7 +326,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         favoriteButtons.forEach { $0.region = nil; $0.removeFromSuperview() }
         favoriteButtons = toolbar.enumerated().map { index, action in
             let button = action == .voice ? voice.button : FavoriteButton()
-            button.style = style
+            button.configureMove(action, in: self)
             button.moveTool = { [weak self] point, final in
                 guard let self else { return }
                 var anchors = self.shortcuts.anchors
@@ -296,7 +344,7 @@ final class Desk: NSObject, NSTextViewDelegate {
                 let symbol = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "star" : action.symbol
                 let label = action == .scan && !shortcuts.enabled(.scan)
                     ? style.l("截图与录屏工具", "Capture & Record Tools") : action.name(style)
-                icon(button, symbol, label, #selector(favorite(_:)))
+                icon(button, symbol, label, #selector(favorite(_:)), command: action)
             }
             button.tag = index
             paper.addSubview(button)
@@ -333,13 +381,13 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
     fileprivate func handles(_ action: LeftyCommand) -> Bool {
         switch action.scope {
-        case .desk, .editors: return true
+        case .editors: return true
         case .correction: return mode == .correction
         case .capture: return mode == .words && tools.available(action)
         default: return false
         }
     }
-    fileprivate func runShortcut(_ action: LeftyCommand) {
+    func runShortcut(_ action: LeftyCommand) {
         guard shortcuts.enabled(action), panel.attachedSheet == nil else { return }
         if action.scope == .capture || action.scope == .correction {
             if handles(action) { tools.run(action) }
@@ -466,8 +514,12 @@ final class Desk: NSObject, NSTextViewDelegate {
         let body = content.insetBy(dx: 17, dy: 13)
         let top = body.maxY - 30, left = body.minX, right = body.maxX
         mark.frame = NSRect(x: left + 4, y: top + 6, width: 18, height: 18)
-        languageTheme.frame = NSRect(x: mark.frame.maxX + 8, y: top, width: 32, height: 30)
-        pinWindow.frame = NSRect(x: languageTheme.frame.minX + (languageTheme.isHidden ? 0 : 34), y: top, width: 32, height: 30)
+        var next = mark.frame.maxX + 8
+        for action in shortcuts.header {
+            guard let button = headerButtons[action], !button.isHidden else { continue }
+            button.frame = NSRect(x: next, y: top, width: 32, height: 30)
+            next += 34
+        }
         more.frame = NSRect(x: right - 66, y: top, width: 32, height: 30)
         fold.frame = NSRect(x: right - 32, y: top, width: 32, height: 30)
         let shareWidth = sizing.reservedWidth
@@ -542,6 +594,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         panel.makeFirstResponder(editor)
     }
     @objc func hide() {
+        cancelIconMove()
         simulatedTyping.cancel()
         scanGeneration += 1
         present(.draft)
@@ -558,7 +611,9 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
     private func addTool(_ action: LeftyCommand, to menu: NSMenu) {
         let name = action.name(style)
-        let item = menu.addItem(withTitle: name, action: #selector(chooseTool(_:)), keyEquivalent: "")
+        let item = menu.addItem(withTitle: name + shortcuts.hint(action, registered: registeredKeys),
+                                action: #selector(chooseTool(_:)), keyEquivalent: "")
+        item.toolTip = name + shortcuts.hint(action, all: true, registered: registeredKeys)
         item.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: name)
         item.representedObject = action.rawValue
         item.target = self
@@ -575,16 +630,11 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
     func toolMenu() -> NSMenu {
         let menu = NSMenu()
-        addTool(.settings, to: menu)
-        let available = LeftyCommand.allCases.filter { $0.parent == nil && $0 != .settings && !$0.isCaptureEntry && !$0.besideLogo }
+        let available = LeftyCommand.allCases.filter { $0.inMore }
         let pinned = shortcuts.favorites.filter { available.contains($0) }
-        if !pinned.isEmpty {
-            menu.addItem(.separator())
-            menu.addItem(withTitle: style.l("常用功能", "Favorites"), action: nil, keyEquivalent: "")
-            for action in pinned { addTool(action, to: menu) }
-        }
-        if !shortcuts.favoritesOnly {
-            menu.addItem(.separator())
+        for action in pinned { addTool(action, to: menu) }
+        if !shortcuts.favoritesOnly && pinned.count < available.count {
+            if !pinned.isEmpty { menu.addItem(.separator()) }
             let other = NSMenu(title: style.l("更多功能", "More Tools"))
             for action in available where !pinned.contains(action) {
                 addTool(action, to: action.scope == .global && !action.menuOnly ? other : menu)
@@ -627,7 +677,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     private func updatePinIcon() {
         let pinned = panel.level == .floating
         let name = pinned ? style.l("取消置顶", "Unpin Window") : style.l("置顶", "Pin Window")
-        icon(pinWindow, pinned ? "pin.fill" : "pin", name, #selector(pin))
+        icon(pinWindow, pinned ? "pin.fill" : "pin", name, #selector(pin), command: .pin)
     }
     @objc private func pin() {
         panel.level = panel.level == .floating ? .normal : .floating
@@ -640,7 +690,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         voice.toggle()
     }
     private func label(_ action: LeftyCommand) -> String {
-        let value = shortcuts.hint(action)
+        let value = shortcuts.hint(action, registered: registeredKeys)
         return value.isEmpty ? action.name(style) : value
     }
     @objc private func guide() {
@@ -648,9 +698,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         help.messageText = panel.title
         help.informativeText = style.l("""
         \(label(.write))  打开快写。\(label(.save)) 保存并复制，⌘V 粘贴。Esc 收起并保留未存内容。
-        \(label(.recent))  查看最近记录。右击菜单栏图标可自定义快捷键。
+        \(label(.recent))  查看最近记录。点标志旁的齿轮设置快捷键，长按并拖动同组图标排序。
         \(label(.workspace))  唤起或收起工作台。单击菜单栏图标可回到工作台。拖动空白处移动窗口。
-        \(label(.scan))  框选取词、置顶原图或复制截图与全文。滚轮缩放贴图，双击缩略或恢复，⇧⌘C 复制后关闭，Esc 关闭。
+        \(label(.scan))  框选后拖动选区或边角调整范围，按回车确认。可取词、置顶原图或复制截图与全文。滚轮缩放贴图，双击缩略或恢复，⇧⌘C 复制后关闭，Esc 关闭。
         回改\(shortcuts.hint(.revise))。点麦克风开始或结束离线听写，Esc 取消。
         语言与主题\(shortcuts.hint(.appearance))。Esc  关闭工具或收起窗口。
 
@@ -659,9 +709,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         「更多」中的模拟键盘输入需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """, """
         \(label(.write))   Open Quick Note. Save and copy with \(label(.save)). Paste with ⌘V. Esc hides unfinished text.
-        \(label(.recent))   Show recent notes. Right-click the menu bar icon to customize shortcuts.
+        \(label(.recent))   Show recent notes. Use the gear beside the logo to set shortcuts. Hold and drag icons to reorder within a group.
         \(label(.workspace))   Show or hide the workspace. Click the menu bar icon to return to it. Drag empty space to move it.
-        \(label(.scan))   Capture text, pin an image or copy the image or full text. Scroll to zoom, double-click to shrink or restore. ⇧⌘C copies and closes a pin. Esc closes it.
+        \(label(.scan))   Drag to move or resize the area, then press Return. Capture text, pin an image or copy the image or full text. Scroll to zoom, double-click to shrink or restore. ⇧⌘C copies and closes a pin. Esc closes it.
         Revise\(shortcuts.hint(.revise)). Click the mic to start or stop dictation. Esc cancels.
         Language & Theme\(shortcuts.hint(.appearance)). Esc   Close tools or hide the window.
 

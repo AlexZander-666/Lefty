@@ -38,6 +38,11 @@ internal static partial class Checks
                     "the home screen offers one labeled keyboard icon for old and pinned layouts");
             }
             panel.Editor.Clear();
+            panel.Voice.ShowLevel(System.TimeSpan.FromSeconds(1), .1);
+            panel.Simulate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Expect(panel.Voice.Active && panel.Status.Text.Contains("听写") && !panel.TypingRow.IsVisible,
+                "typing cannot start with a draft that is still being dictated");
+            panel.Voice.Cancel();
             panel.Simulate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Expect(panel.Status.Text == SimulatedTyping.Rejection("") && !panel.TypingRow.IsVisible,
                 "empty drafts cannot start a typing session");

@@ -60,7 +60,7 @@ func appearanceChecks() throws {
     let sculpted = Desk(style: style)
     try check(sculpted.favoriteButtons.allSatisfy { $0.title.isEmpty && $0.image != nil && $0.region != nil },
               "custom outlines turn favorites into shaped icon controls")
-    let mounted = sculpted.panel.contentView?.subviews.compactMap { $0 as? FavoriteButton } ?? []
+    let mounted = sculpted.panel.contentView?.subviews.compactMap { $0 as? FavoriteButton }.filter { $0.region != nil } ?? []
     try check(sculpted.outerCount == sculpted.favoriteButtons.count && sculpted.innerToolbarHeight == 0 &&
               mounted.count == sculpted.outerCount && Set(mounted.map(\.tag)).count == mounted.count,
               "outer icons use a single mounted view and release the entire inner toolbar")
@@ -69,18 +69,15 @@ func appearanceChecks() throws {
     let centers = existingButtons.compactMap { $0.region?.center }
     var dispatched: [LeftyCommand] = []
     sculpted.runGlobal = { dispatched.append($0) }
-    let pinnedMenu = sculpted.toolMenu()
-    guard let settingsIndex = pinnedMenu.items.firstIndex(where: {
-        ($0.representedObject as? String) == LeftyCommand.settings.rawValue
-    }), let scanIndex = sculpted.shortcuts.toolbar.firstIndex(of: .scan) else { throw OutlineError.invalid }
+    guard let scanIndex = sculpted.shortcuts.toolbar.firstIndex(of: .scan) else { throw OutlineError.invalid }
     existingButtons[scanIndex].performClick(nil)
-    pinnedMenu.performActionForItem(at: settingsIndex)
+    sculpted.settings.performClick(nil)
     try check(dispatched == [.scan, .settings] && !existingButtons.isEmpty &&
               centers.count == existingButtons.count && existingButtons.count == sculpted.favoriteButtons.count &&
               existingButtons.enumerated().allSatisfy { i, button in
                   button === sculpted.favoriteButtons[i] && !button.isHidden &&
                       button.region?.center == centers[i] && button.state == .off
-              }, "Favorites Only menu runs management and capture without clearing or latching shaped buttons")
+              }, "Favorites Only keeps header management and capture without clearing or latching shaped buttons")
     sculpted.shortcuts.favoritesOnly = false
     let shapedGrip = ResizeOrigin(window: size, content: inside)
     let larger = shapedGrip.resized(dx: 30, dy: -20)

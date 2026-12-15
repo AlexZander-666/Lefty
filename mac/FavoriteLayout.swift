@@ -233,12 +233,25 @@ final class SpringFeedback {
 
 final class FavoriteButton: NSButton {
     var region: FavoriteLayout.Region? { didSet { needsDisplay = true } }
-    var style = Appearance.standard
+    private var style = Appearance.standard
     var moveTool: ((CGPoint?, Bool) -> Void)?
+    private weak var desk: Desk?
+    private var command: LeftyCommand?
+    private var hold: DispatchWorkItem?
+    private var began: TimeInterval?
+    private static let delay = 0.45
+    var trackingIcon: Bool { began != nil }
+    var dropTarget = false { didSet { if dropTarget != oldValue { needsDisplay = true } } }
     private var draggingTool = false
     private var pressed = false
     private var pulse: CGFloat = 0
     private let spring = SpringFeedback()
+
+    func configureMove(_ action: LeftyCommand, in desk: Desk) {
+        self.desk = desk
+        command = action
+        style = desk.style
+    }
 
     override var isFlipped: Bool { region == nil ? super.isFlipped : false }
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -247,7 +260,14 @@ final class FavoriteButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let region, let context = NSGraphicsContext.current?.cgContext else { super.draw(dirtyRect); return }
+        guard let region, let context = NSGraphicsContext.current?.cgContext else {
+            if pressed || draggingTool || dropTarget {
+                style.ink.withAlphaComponent(dropTarget ? 0.25 : draggingTool ? 0.18 : 0.08).setFill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+            }
+            super.draw(dirtyRect)
+            return
+        }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         context.translateBy(x: -frame.minX, y: -frame.minY)
@@ -264,35 +284,66 @@ final class FavoriteButton: NSButton {
     }
 
     private func drag(_ event: NSEvent, final: Bool) {
-        guard let region, let parent = superview else { return }
+        guard let parent = superview, let command else { return }
         let point = parent.convert(event.locationInWindow, from: nil)
+        guard let region else {
+            desk?.reorder(command, at: point, final: final)
+            return
+        }
         let box = region.layout.canvas
         let normalized = CGPoint(x: min(1, max(0, (point.x - box.minX) / box.width)),
                                  y: min(1, max(0, (point.y - box.minY) / box.height)))
         moveTool?(normalized, final)
     }
+    func cancelPress() {
+        hold?.cancel()
+        hold = nil
+        began = nil
+        draggingTool = false
+        pressed = false
+        dropTarget = false
+        needsDisplay = true
+    }
+    private func beginMove() {
+        guard trackingIcon, !isHidden, isEnabled else { return }
+        pressed = false
+        draggingTool = true
+        needsDisplay = true
+    }
     override func mouseDown(with event: NSEvent) {
-        guard region != nil else { super.mouseDown(with: event); return }
-        if event.modifierFlags.contains(.option) && moveTool != nil {
+        guard let desk else { super.mouseDown(with: event); return }
+        guard isEnabled else { return }
+        desk.cancelIconMove()
+        if region != nil && event.modifierFlags.contains(.option) {
             if event.clickCount > 1 { moveTool?(nil, true); return }
-            draggingTool = true
-        } else { pressed = true }
+            began = event.timestamp
+            beginMove()
+            return
+        }
+        began = event.timestamp
+        pressed = true
+        let work = DispatchWorkItem { [weak self] in self?.beginMove() }
+        hold = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.delay, execute: work)
         needsDisplay = true
     }
     override func mouseDragged(with event: NSEvent) {
+        guard let began else { return }
+        if event.timestamp - began >= Self.delay { beginMove() }
         if draggingTool { drag(event, final: false) }
-        else if region == nil { super.mouseDragged(with: event) }
+        else if !bounds.contains(convert(event.locationInWindow, from: nil)) { cancelPress() }
     }
     override func mouseUp(with event: NSEvent) {
-        if draggingTool {
-            draggingTool = false
-            drag(event, final: true)
-        } else if pressed {
-            pressed = false
-            if let parent = superview, region?.contains(parent.convert(event.locationInWindow, from: nil)) == true,
-               isEnabled { sendAction(action, to: target) }
-        } else { super.mouseUp(with: event); return }
-        needsDisplay = true
+        guard let began else { return }
+        let moving = draggingTool || event.timestamp - began >= Self.delay
+        cancelPress()
+        guard let parent = superview, !isHidden, isEnabled else { desk?.cancelIconMove(); return }
+        if moving {
+            if region == nil || desk?.hasIconPreview == true { drag(event, final: true) }
+        } else if hitTest(parent.convert(event.locationInWindow, from: nil)) != nil {
+            sendAction(action, to: target)
+        }
+        guard region != nil else { return }
         spring.play { [weak self] value in
             self?.pulse = value
             self?.needsDisplay = true

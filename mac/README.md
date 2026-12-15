@@ -28,15 +28,15 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 - Control+2 打开最近记录。滚轮或上下键逐条选择，按回车或点按记录复制并收起。到目标输入框自行粘贴。复制会覆盖剪贴板，左助不会自动写入或发送。
 - 所有用户均可保留最近 50 条，超限会移除最早的记录。点「清空」确认删除历史。
 - 点快写左侧图标也能保存并复制，即使没有分配保存快捷键。若已移除「保存并复制」，请先从「常用功能与快捷键」恢复。
-- 工作台、快写和截图工具不再附带按键提示。右击菜单栏图标，打开「常用功能与快捷键」查看当前绑定。Control 加数字可能与系统切换桌面等操作冲突，左助不会修改系统设置。启动时注册失败的功能会在菜单中标记 ⚠︎，仍可点按。自定义方案与现有注册冲突时会保留原方案。
+- 菜单和工具按钮在名称旁显示首个可用快捷键。将指针停在图标或菜单项上可查看全部组合。点工作台齿轮进入「常用功能与快捷键」，修改、移除或恢复默认后点「应用」，已打开的工作台和快写会同步更新。截图模式中的单字母键只在相应界面生效。Control 加数字可能与系统切换桌面等操作冲突，左助不会修改系统设置。注册失败的组合标记为 ⚠︎，功能仍可点按。自定义方案与现有注册冲突时会保留原方案。
 
 ## 常用功能与快捷键（免费）
 
-工作台标志右侧依次是「语言与主题」和置顶按钮。点实心图钉可取消置顶。
+工作台标志右侧默认是「语言与主题」、置顶和「常用功能与快捷键」。点实心图钉可取消置顶。长按图标约半秒，拖到同一区域的另一图标上松开，即可调整顺序。顶部和底部常用区分别排序，松开后自动记住，按 Esc 取消。手绘轮廓上的图标可长按后直接拖到新位置。
 
-从工作台「更多」或右击菜单栏图标进入「常用功能与快捷键」。左侧勾选常用功能，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。「复制草稿」可从更多菜单使用，也可加入常用。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
+点标志旁的齿轮或右击菜单栏图标进入「常用功能与快捷键」。左侧勾选常用功能，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。「复制草稿」可从更多菜单使用，也可加入常用。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
 
-「显示或收起工作台」「保存并复制」「离线听写设置」「新手教程」「检查更新」「恢复默认外观」在工作台的「更多」菜单中纵向排列。将它们加入常用后会排到菜单的常用分组。截图和录屏工具共用一个截图图标。若已移除截图但保留了录屏等工具，点图标会列出仍启用的工具。
+「更多」列出「离线听写设置」「新手教程」「检查更新」「恢复默认外观」等工具，加入常用后会排到菜单上方。显示或收起工作台、保存并复制仍可使用各自的快捷键。截图和录屏工具共用一个截图图标。若已移除截图但保留了录屏等工具，点图标会列出仍启用的工具。
 
 在「语言与主题」中画出闭合轮廓，再拖动边缘圆点捏形，松手后可撤销。应用后，常用按钮自动分布到书写区外的可用空间。按住 Option 拖动图标调整位置，按住 Option 双击取消该定位。在「常用功能与快捷键」点「重排按钮」清空定位，或取消「按钮贴合手绘轮廓」恢复普通工具栏，然后点「应用」。空间不足或展开面板时自动使用普通布局。开启系统「减弱动态效果」后不播放回弹。
 
@@ -52,7 +52,7 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 - 常用图标增多时，工作台会先加宽，再换行。写长文时会随排版增高，删减后自动收紧。达到屏幕可用空间上限后，正文可滚动，余下图标收进下拉菜单。
 - 拖动书写区右下角的双向箭头可固定本次运行的大小。圆角窗口可分别调整宽高，异形窗口沿原轮廓等比缩放。回改或取词需要更大空间时会临时展开。双击箭头恢复自动调整，重新启动也会恢复自动模式。
 - 按 Control+3 唤起或收起工作台。也可从快写按 Control+Q 进入工作台。输入文字请使用系统输入法。
-- 按 Control+E 回改。Control+D 仅复制草稿，Control+F 打开模拟输入确认。Control+4 启动框选识别，需允许屏幕录制。可直接置顶原图或复制截图，识别完成后可复制全文。最多同时置顶 5 张图。拖动移动，滚轮缩放，双击切换缩略，Esc 关闭，⌘C 复制，⇧⌘C 复制成功后关闭。退出后不保留贴图。
+- 快写和工作台都可按 Control+E 回改、Control+D 仅复制当前草稿、Control+F 打开模拟输入确认。快写回改时按 Esc 关闭回改面板，两份草稿互不覆盖。Control+4 启动框选识别，需允许屏幕录制。可直接置顶原图或复制截图，识别完成后可复制全文。最多同时置顶 5 张图。拖动移动，滚轮缩放，双击切换缩略，Esc 关闭，⌘C 复制，⇧⌘C 复制成功后关闭。退出后不保留贴图。
 - 复制或拖放到目标应用。「拖出文字」会跳过开头的空行，保留正文缩进、段落和结尾，原稿保持不变。单行模拟输入需辅助功能权限。先选择普通可编辑文本框，再点确认输入。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
 - 在快写或工作台按 Control+R 切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题及预设轮廓。还可以手绘轮廓或导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义轮廓，并沿用当前主题和语言。
 - 以上组合用的是 Control（⌃）。复制、粘贴、撤销等系统编辑操作仍用 Command（⌘）。旧版自定义键优先，若占用了新加入的窗口快捷键，可以从菜单或按钮使用对应功能。
@@ -64,6 +64,7 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 | 阶段 | 按键与操作 |
 |---|---|
 | 拖动前 | A 框选、W 点窗口、F 点显示器、D 切换 3 秒延时、S 或 L 长图、R 打开系统录屏控件 |
+| 普通框选松开后 | 拖动框内移动，拖动四边或四角调整大小，在框外重新画框。按回车或双击框内确认，Esc 或右击取消 |
 | 截图结果 | C 或回车复制图片、P 贴图、E 标注、O 进入取词搜索、S 存储 PNG、T 识别表格、Q 只查看二维码、L 向下续接 |
 
 选择长图后拖出首屏范围，在 3 秒内向下滚动并保留重叠内容。截图结果面板还支持 ⌘C、⌘T、⌘S 或相应的 Control 组合。点入草稿或搜索框后，单字母恢复输入，Control+S 在编辑器中保存并复制文字。Esc 退出当前截图或结果，二维码只显示文本。
@@ -100,11 +101,11 @@ Press Control+1 to hide the workspace and show only Quick Note. You can also rig
 
 ### Favorites & Shortcuts (free)
 
-The workspace, Quick Note and capture tools omit shortcut hints. Right-click the menu bar icon and choose **Favorites & Shortcuts** to see your bindings. A ⚠︎ next to an action means a shortcut could not be registered. You can still click the action.
+Menus and tool buttons show the first available shortcut beside the action. Hover over an icon or menu item to see all its bindings. Use the gear to open **Favorites & Shortcuts**. Click **Apply** after changing, clearing or resetting keys to refresh the workspace and Quick Note immediately. Capture letters work only in the relevant capture view. A ⚠︎ marks a shortcut that could not be registered. You can still click the action.
 
-Language & Theme and Pin Window appear beside the workspace logo. Click the filled pin to unpin the window.
+Language & Theme, Pin Window and Favorites & Shortcuts appear beside the workspace logo by default. Click the filled pin to unpin the window. Hold an icon for about half a second, then drag it onto another icon in the same group. The header and favorites keep their own order. Release to save or press Esc to cancel. On custom outlines, hold and drag a button to place it.
 
-Toggle Workspace, Save & Copy, Dictation Settings, Getting Started, Check for Updates and Reset Appearance appear in More. Adding them to Favorites moves them up in the menu. Capture and recording tools share a single Capture icon. If you remove Capture and keep related tools, the icon opens a list of the remaining tools.
+Dictation Settings, Getting Started, Check for Updates and Reset Appearance appear in More. Adding them to Favorites moves them up in the menu. Toggle Workspace and Save & Copy keep their shortcuts. Capture and recording tools share a single Capture icon. If you remove Capture and keep related tools, the icon opens a list of the remaining tools.
 
 Icons placed in the outer shape do not repeat in the toolbar. Only the remaining icons affect toolbar sizing. When all fit outside, the toolbar collapses and Drag Text moves to the top right.
 
@@ -112,7 +113,7 @@ The workspace widens and wraps favorite icons as needed. It grows with longer dr
 
 Pull the dots on a hand-drawn outline in Language & Theme. After applying, favorites fill available space around the editor. Option-drag a button to reposition it, or Option-double-click it to reset. Choose Reset Positions or turn off Fit buttons to custom shapes and apply to return to automatic placement or the regular toolbar. Reduce Motion disables spring feedback. Hover over an icon for its name. Copy Draft is available from More or as a favorite.
 
-Open **Favorites & Shortcuts** from More in the workspace or by right-clicking the menu bar icon. Check your favorites, select a name to move it up or down, then click Apply. Extra tools appear in the overflow menu. Quick Note and Recent Notes actions stay in their own windows. Selecting one adds its parent. Removing the parent also removes those selections.
+Open **Favorites & Shortcuts** from the gear beside the logo or by right-clicking the menu bar icon. Check your favorites, select a name to move it up or down, then click Apply. Extra tools appear in the overflow menu. Quick Note and Recent Notes actions stay in their own windows. Selecting one adds its parent. Removing the parent also removes those selections.
 
 - Select a tool to add or remove shortcuts. Each tool can have multiple distinct bindings or none. Choose Ctrl, Option or Cmd with a letter, number or F1–F20. Shift is optional. Global keys use US key positions. Other shortcuts work only in the indicated windows. Keyboard navigation, standard editing and gestures keep their normal behavior. Click the icon at the left of Quick Note to save and copy without a shortcut. Simulate Typing still requires destination verification and confirmation.
 - Uncheck an item and apply to unpin it. To disable everything outside Favorites, click **Remove Unused** and confirm. This applies the current selection, removes the corresponding menu entries and releases disabled shortcuts. Click Cancel to keep the active configuration. Save any important capture or editing preview first. Basic editing, window controls, the menu bar route to the workspace, settings, recovery and quit remain available.
@@ -121,13 +122,15 @@ Open **Favorites & Shortcuts** from More in the workspace or by right-clicking t
 
 All features are free. The latest 50 notes stay in memory until you clear the list or quit. The separate workspace draft is lost when you quit.
 
-Press Control+R and select English to change the interface. You can draw an outline or import a sketch. Control+3 opens the workspace. In Quick Note, press Control+Q for the workspace. Type with the system keyboard or IME. Use Control+E for revision, Control+D to copy the draft, Control+F to begin the typing confirmation process and Control+4 for local OCR. Standard editing commands still use Command. Copy or drag your draft into the destination. Drag Text skips leading blank lines and preserves indentation. Simulated typing requires Accessibility permission and an editable non-password field.
+Press Control+R and select English to change the interface. You can draw an outline or import a sketch. Control+3 opens the workspace. In Quick Note, press Control+Q for the workspace. Type with the system keyboard or IME. In either editor, use Control+E for revision, Control+D to copy the current draft, Control+F to begin the typing confirmation process and Control+4 for local OCR. Esc closes revision. The two drafts stay separate. Standard editing commands still use Command. Copy or drag your draft into the destination. Drag Text skips leading blank lines and preserves indentation. Simulated typing requires Accessibility permission and an editable non-password field.
 
 Press Control+W in either editor to set up offline dictation. Qwen3-ASR 0.6B Q4 is recommended for Chinese and Transcribe 2 Nano Q8 for English. Choose Browser download next to a model, then Import File to verify it. Download & Verify also installs the local engine. Older Transcribe 2 selections switch to Nano Q8 without deleting files. Use Control+W to start and stop recording. Allow microphone access when prompted. Each clip is limited to one minute. Press Esc to cancel or Command+Z to undo an insertion. With Control+4 you can also pin or copy the image before text recognition finishes. Double-click a pin to shrink or restore it. Shift+Command+C copies and closes it on success.
 
 ### Capture & Record
 
 Click **Capture** or press **Control+4**, then release Control. Use the bottom-right controls to choose a capture mode, or open Tools for GIF, APNG, clipboard, pin and whiteboard actions. Before selecting, use A for an area, W for a window, F for a display, D to toggle a three-second delay, S or L for a scrolling capture, or R for macOS recording controls. For a scrolling capture, select the first area, then scroll down within three seconds and keep some overlap.
+
+After drawing an area, drag inside to move it, drag any edge or corner to resize it, or drag outside to redraw. Press Return or double-click inside to capture.
 
 In the focused capture results, C or Return copies the image, P pins it, E opens annotation, O focuses text search, S saves a PNG, T reads a table, Q shows QR text only and L extends the captured area. Command or Control with C, T or S also copies, pins or saves the image. Disabled tools stay inactive. Letter shortcuts stop when you focus a text field or leave capture. In an editor, Control+S saves and copies text.
 
@@ -143,6 +146,8 @@ In the focused capture results, C or Return copies the image, P pins it, E opens
 所有功能均可免费使用。退出前请保存重要文字。草稿不写入磁盘。外观和快捷键偏好保存在本机。当前为独立草稿工具，使用系统输入法。Windows 专有的双光标和跨进程写入逻辑不适用于 Mac。
 
 快写复用 AppKit 的 [NSVisualEffectView](https://developer.apple.com/documentation/appkit/nsvisualeffectview) 和 NSPanel。调研了 [FloatingFilter](https://github.com/CleanCocoa/FloatingFilter) 的面板交互，原生控件可直接满足语言、键盘和系统透明度偏好，无需打包第三方显示框架。快写面板在首次打开快写或最近记录时加载。
+
+工作台为无边框面板。参考 [NSWindowStyles](https://github.com/lukakerr/NSWindowStyles) 的原生工具栏示例（Apache-2.0），标准标题栏难以兼顾手绘轮廓和底部换行图标，因此沿用现有按钮和 AppKit [局部拖动事件](https://developer.apple.com/documentation/appkit/nsresponder/mousedragged(with:))。排序仅在本机保存命令顺序和轮廓位置，截图框调整只保留当前选择的坐标，不增加外部依赖或全局鼠标监听。
 
 截图功能参考 [Snow Shot](https://github.com/mg-chao/snow-shot) 的交互。Mac 端延续 AppKit 和 ScreenCaptureKit，使用 [Vision](https://developer.apple.com/documentation/vision/vndetectbarcodesrequest) 识别二维码，Core Image 生成效果，[Image I/O](https://developer.apple.com/documentation/imageio/cgimagedestination) 编码动图，[系统截屏工具](https://support.apple.com/en-us/102618) 处理视频。沿用 macOS 13 目标，未复制 Snow Shot 的源码或资源，未增添 Qt、Rust 或其他运行时。
 

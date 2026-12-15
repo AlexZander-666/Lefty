@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Interop;
 using GregsStack.InputSimulatorStandard;
 using Luobi.Delivery;
 
@@ -81,96 +83,157 @@ internal static class SimulatedTyping
 
 public partial class Desk
 {
-    private CancellationTokenSource? typing;
-    private bool armed;
-    private readonly System.Collections.Generic.HashSet<int> confirmationKeys = new();
+    private TypingSession? typing;
 
-    private void ReleaseConfirmationKeys()
+    private void SimulateClick(object sender, RoutedEventArgs e)
     {
-        foreach (int id in confirmationKeys) Native.UnregisterHotKey(hwnd, id);
-        confirmationKeys.Clear();
-    }
-
-    private async void SimulateClick(object sender, RoutedEventArgs e)
-    {
+        if (busy || quitting) return;
+        if (Voice.Active)
+        {
+            Inform(appearance.English ? "Finish or cancel dictation first." : "请先完成或取消听写。", true);
+            return;
+        }
         StopFollowing();
         EndPick();
         CloseDrawer();
-        if (SimulatedTyping.Rejection(Editor.Text) is { } error)
+        typing ??= new TypingSession(this, Editor, TypingRow, TypingGuide, (message, error) =>
         {
-            Inform(error, true);
-            return;
-        }
-        if (typing != null || busy) return;
-        if (!Shortcuts.Enabled(Feature.Simulate) || !Shortcuts.Simulate.Valid)
+            if (quitting) return;
+            if (message.Length == 0) ClearStatus();
+            else Inform(message, error);
+        });
+        if (!typing.Start(Shortcuts, appearance.English, EditConfirmationShortcut)) return;
+        target = null;
+        RefreshTarget();
+        FitEditor();
+        TypingRow.BringIntoView();
+    }
+
+    private void EditConfirmationShortcut(string message)
+    {
+        bool edit;
+        busy = true;
+        try { edit = Confirmation.Ask(this, appearance, message, appearance.English ? "Edit shortcuts" : "修改快捷键"); }
+        finally { busy = false; }
+        if (edit) CommandRequested?.Invoke(Feature.Shortcuts);
+    }
+
+    private void CancelTypingClick(object sender, RoutedEventArgs e) => CancelTyping();
+    private bool CancelTyping() => typing?.Cancel() == true;
+}
+
+// Keep confirmation bound to the editor that initiated it. Switching surfaces,
+// changing the text or hiding the editor must disarm the pending operation.
+internal sealed class TypingSession(Window owner, TextBox editor, DockPanel row, TextBlock guide,
+    Action<string, bool> notify)
+{
+    private CancellationTokenSource? typing;
+    private HwndSource? source;
+    private readonly System.Collections.Generic.HashSet<int> confirmationKeys = new();
+    private string stopKey = "";
+
+    private void ReleaseConfirmationKeys()
+    {
+        if (source is { IsDisposed: false } window)
         {
-            Inform(appearance.English ? "Assign a confirmation key in Shortcuts." : "请先在「快捷键」中设置确认模拟输入的按键。", true);
-            return;
+            foreach (int id in confirmationKeys) Native.UnregisterHotKey(window.Handle, id);
+            window.RemoveHook(Hotkey);
         }
-        foreach (var chord in Shortcuts.KeysFor(Feature.Simulate))
+        confirmationKeys.Clear();
+        source = null;
+    }
+
+    internal bool Start(KeyMap map, bool english, Action<string>? conflict = null)
+    {
+        if (typing != null || !editor.IsVisible || !map.Enabled(Feature.StartTyping)) return false;
+        if (SimulatedTyping.Rejection(editor.Text) is { } error)
+        {
+            notify(error, true);
+            return false;
+        }
+        if (!map.Enabled(Feature.Simulate) || !map.Simulate.Valid)
+        {
+            notify(english ? "Assign a confirmation key in Shortcuts." : "请先在「快捷键」中设置确认模拟输入的按键。", true);
+            return false;
+        }
+        source = HwndSource.FromHwnd(owner.Handle());
+        if (source == null) return false;
+        source.AddHook(Hotkey);
+        foreach (var chord in map.KeysFor(Feature.Simulate))
         {
             int id = 300 + confirmationKeys.Count;
-            if (!chord.Register(hwnd, id))
+            if (!chord.Register(source.Handle, id))
             {
                 ReleaseConfirmationKeys();
-                string message = appearance.English
+                string message = english
                     ? $"Shortcut conflict. {chord} is unavailable. Typing did not start. Change “Confirm typing” in Keyboard shortcuts."
                     : $"快捷键冲突，{chord} 已被占用，未开始模拟输入。请在「快捷键」中修改「确认模拟输入」。";
-                Inform(message, true);
-                bool edit;
-                busy = true;
-                try { edit = Confirmation.Ask(this, appearance, message, appearance.English ? "Edit shortcuts" : "修改快捷键"); }
-                finally { busy = false; }
-                if (edit) CommandRequested?.Invoke(Feature.Shortcuts);
-                return;
+                notify(message, true);
+                conflict?.Invoke(message);
+                return false;
             }
             confirmationKeys.Add(id);
         }
         // Tests exercise registration conflicts but never arm a real typing session.
-        if (Program.Testing) { ReleaseConfirmationKeys(); return; }
-        armed = true;
-        target = null;
-        RefreshTarget();
-        ClearStatus();
-        var request = typing = new CancellationTokenSource();
-        TypingRow.Visibility = Visibility.Visible;
-        FitEditor();
-        TypingGuide.Text = HintKeys(this.T("30 秒内点选允许模拟输入的文本框，按 {simulate} 确认。"));
-        TypingRow.BringIntoView();
+        if (Program.Testing) { ReleaseConfirmationKeys(); return false; }
+        stopKey = map.Enabled(Feature.Desk) && map.Desk.Valid ? map.Desk.ToString() :
+            (english ? "the tray icon" : "托盘图标");
+        typing = new CancellationTokenSource();
+        editor.TextChanged += Changed;
+        editor.IsVisibleChanged += VisibilityChanged;
+        notify("", false);
+        guide.Text = owner.T("30 秒内点选允许模拟输入的文本框，按 {simulate} 确认。").Replace("{simulate}", map.Simulate.ToString());
+        row.Visibility = Visibility.Visible;
+        Expire(typing);
+        return true;
+    }
+
+    private void Changed(object sender, TextChangedEventArgs e) => Cancel();
+    private void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!editor.IsVisible) Cancel();
+    }
+
+    private async void Expire(CancellationTokenSource request)
+    {
         try { await Task.Delay(TimeSpan.FromSeconds(30), request.Token); }
         catch (OperationCanceledException) { return; }
-        if (typing == request && armed) CancelTyping();
+        if (typing == request && source != null) Cancel();
     }
 
-    private async void ConfirmTyping()
+    private nint Hotkey(nint h, int msg, nint w, nint l, ref bool handled)
     {
-        if (!armed || typing is not { } request) return;
-        armed = false;
+        if (msg == 0x0312 && !Program.Testing && typing != null && confirmationKeys.Contains((int)w))
+        {
+            handled = true;
+            ConfirmTyping(typing);
+        }
+        return 0;
+    }
+
+    private async void ConfirmTyping(CancellationTokenSource request)
+    {
         ReleaseConfirmationKeys();
-        var window = Native.GetForegroundWindow();
-        string text = Editor.Text;
-        var token = request.Token;
-        var operation = SimulatedTyping.Run(text, window, token);
-        TypingGuide.Text = HintKeys(this.T("正在逐字输入，按 {desk} 停止。"));
+        var operation = SimulatedTyping.Run(editor.Text, Native.GetForegroundWindow(), request.Token);
+        guide.Text = owner.T("正在逐字输入，按 {desk} 停止。").Replace("{desk}", stopKey);
         var result = await operation;
         if (typing != request) return;
-        CancelTyping();
-        if (result.Length > 0) Inform(result, true);
-        else ClearStatus();
+        Cancel();
+        notify(result, result.Length > 0);
     }
 
-    private void CancelTypingClick(object sender, RoutedEventArgs e) => CancelTyping();
-    private bool CancelTyping()
+    internal bool Cancel()
     {
         if (typing == null) return false;
-        if (armed) ReleaseConfirmationKeys();
-        armed = false;
+        ReleaseConfirmationKeys();
+        editor.TextChanged -= Changed;
+        editor.IsVisibleChanged -= VisibilityChanged;
         var request = typing;
         typing = null;
         request.Cancel();
         request.Dispose();
-        TypingRow.Visibility = Visibility.Collapsed;
-        if (!quitting) Inform("已取消模拟输入。");
+        row.Visibility = Visibility.Collapsed;
+        if (editor.IsVisible) notify("已取消模拟输入。", false);
         return true;
     }
 }

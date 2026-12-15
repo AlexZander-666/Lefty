@@ -190,6 +190,7 @@ code { font: 16px/1.65 Consolas, "SFMono-Regular", "Liberation Mono", monospace;
   font-size: 13px;
 }
 #version { min-height: 44px; color: var(--accent); }
+#language { min-height: 44px; margin-left: 14px; }
 #fallback, noscript {
   position: absolute;
   top: calc(100% + 54px);
@@ -209,6 +210,11 @@ dialog {
   padding: 30px;
 }
 dialog::backdrop { background: #01090dbb; backdrop-filter: blur(6px); }
+#tutorial { width: min(1120px, 96vw); padding: 0; overflow: hidden; border-radius: 14px; }
+#tutorial form { padding: 6px 10px 6px 18px; }
+#tutorial h2 { font-size: 16px; line-height: 36px; }
+#tutorial video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: calc(90dvh - 96px); background: black; }
+#tutorial a { padding: 10px 18px; }
 .downloads { clear: both; padding: 12px 0; }
 .downloads a {
   display: flex;
