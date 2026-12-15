@@ -5,7 +5,7 @@ final class InputPanel: NSView {
     private enum Mode: Int { case pinyin, latin, ink, symbols }
     weak var editor: NSTextView?
     private let accept: (String) -> Void
-    private let modes = NSSegmentedControl(labels: ["拼音", "英文", "手写", "符号"], trackingMode: .selectOne,
+    private let modes = NSSegmentedControl(labels: ["", "", "", ""], trackingMode: .selectOne,
                                             target: nil, action: nil)
     private let prompt = NSTextField(labelWithString: "")
     private let guide = NSTextField(labelWithString: "")
@@ -13,10 +13,12 @@ final class InputPanel: NSView {
     private let previous = NSButton(title: "‹", target: nil, action: nil)
     private let next = NSButton(title: "›", target: nil, action: nil)
     private let canvas = InkCanvas(frame: .zero)
-    private let inkActions = ["撤一笔", "清空", "识别"].map { NSButton(title: $0, target: nil, action: nil) }
+    private let inkActions = (0..<3).map { _ in NSButton(title: "", target: nil, action: nil) }
     private var symbols: [(String, String)] { [
-        (style.l("常用标点", "Punctuation"), "，。！？、；：…“”‘’（）《》〈〉【】「」『』—·～￥％＆＠＃"),
-        (style.l("数学与单位", "Math and units"), "＋−×÷＝≠≈±＜＞≤≥∞∑√π∫∈∩∪∅Δ℃°‰㎡㎏㎞²³αβ"),
+        (style.l("常用标点", "Punctuation"), style.l("，。！？、；：…“”‘’（）《》〈〉【】「」『』—·～￥％＆＠＃",
+                                               ",.!?;:…“”‘’()[]{}<>—-~$%&@#*/_")),
+        (style.l("数学与单位", "Math and units"), style.l("＋−×÷＝≠≈±＜＞≤≥∞∑√π∫∈∩∪∅Δ℃°‰㎡㎏㎞²³αβ",
+                                                "+−×÷=≠≈±<>≤≥∞∑√π∫∈∩∪∅Δ°‰²³αβ")),
         (style.l("方向与图形", "Arrows and shapes"), "←↑→↓↔↕↖↗↘↙⇒⇔○●□■△▲▽▼◇◆☆★♡♥✓✗※◎⊕⊙"),
         (style.l("表情", "Emoji"), "😀😊😂😄😅🥰😍🤔🫡🥳😎😢😭🙃🙏👍👏🤝💪🎉🌹❤️✨🔥💡☕🌙🍀")
     ] }
@@ -94,6 +96,7 @@ final class InputPanel: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(style: Appearance) {
+        let languageChanged = self.style.english != style.english
         self.style = style
         appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         layer?.backgroundColor = style.layer.cgColor
@@ -111,6 +114,12 @@ final class InputPanel: NSView {
         }
         previous.setAccessibilityLabel(style.l("上一页", "Previous page"))
         next.setAccessibilityLabel(style.l("下一页", "Next page"))
+        if languageChanged {
+            mode = style.english ? .latin : .pinyin
+            modes.selectedSegment = mode.rawValue
+            currentPage = 0
+            shifted = false
+        }
         refresh()
     }
 
@@ -118,7 +127,7 @@ final class InputPanel: NSView {
     override func mouseDown(with event: NSEvent) { begin() }
 
     func reset() {
-        mode = .pinyin
+        mode = style.english ? .latin : .pinyin
         modes.selectedSegment = mode.rawValue
         shifted = false
         currentPage = 0
@@ -131,11 +140,12 @@ final class InputPanel: NSView {
 
     func showMode(_ index: Int) {
         guard let selected = Mode(rawValue: index) else { return }
+        let pending = selected == .pinyin && mode == .latin ? composition : ""
         reset()
         mode = selected
         modes.selectedSegment = index
         inkHint = .ready
-        refresh()
+        if pending.isEmpty { refresh() } else { update(pending) }
         begin()
     }
 
@@ -195,7 +205,7 @@ final class InputPanel: NSView {
             else if choices.isEmpty { guide.stringValue = style.l("没有候选词，按回车输入原文", "No matches. Return inserts the spelling.") }
             else if choices[currentPage * 6].text.count >= 6 {
                 let word = choices[currentPage * 6].text
-                guide.stringValue = style.l("空格输入「\(word)」", "Space inserts “\(word)”")
+                guide.stringValue = style.l("空格输入「\(word)」", "Press Space to insert the first candidate.")
             }
             else { guide.stringValue = style.l("空格首选　1–6 选词　− / = 翻页", "Space for first · 1–6 to pick · − / = to page") }
         }
@@ -390,7 +400,8 @@ final class InputPanel: NSView {
             return
         }
         let punctuation = [",": "，", ".": "。", ";": "；", ":": "：", "?": "？", "!": "！"]
-        if let mark = punctuation[text] {
+        if let chineseMark = punctuation[text] {
+            let mark = style.l(chineseMark, text)
             if composition.isEmpty { accept(mark); begin() }
             else { select(0, suffix: mark) }
             return
@@ -427,6 +438,15 @@ func inputChecks() throws {
         style.english = english
         pad.configure(style: style)
         output = ""
+        if english {
+            pad.key("n")
+            pad.key("h")
+            try check(output == "nh", "switching to English types directly without Pinyin")
+            pad.reset()
+            pad.key("X")
+            try check(output == "nhX", "reopening English input defaults to direct text")
+            output = ""
+        }
         pad.showMode(1)
         for c in "Draft 42, A+B=OK!" { pad.key(String(c)) }
         try check(output == "Draft 42, A+B=OK!", "free direct English input preserves punctuation and case")

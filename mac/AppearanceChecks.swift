@@ -106,7 +106,8 @@ func appearanceChecks() throws {
     try check(readable(apply) && readable(lang), "dark studio button and segment labels contrast with their backgrounds")
     lang.selectedSegment = 1
     lang.sendAction(lang.action, to: lang.target)
-    try check(editor.window?.title == "Zephyr" && apply.title == "Apply" && !restored.english, "instant local language preview")
+    try check(editor.window?.title == "Zephyr" && apply.title == "Apply" &&
+              lang.label(forSegment: 0) == "Chinese" && !restored.english, "instant local language preview")
     editor.close()
     let englishStudio = AppearanceStudio(style: style) { _ in }
     try check(englishStudio.window?.title == "Zephyr" && englishStudio.window?.backgroundColor == style.paper,

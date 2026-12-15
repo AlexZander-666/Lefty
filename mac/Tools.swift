@@ -153,16 +153,36 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         return Suggestion(range: range, text: replacement, label: label.replacingOccurrences(of: "\n", with: "↵"))
     }
 
+    static func punctuation(in text: String, range: NSRange, wrap: Bool, english: Bool) -> String {
+        let source = text as NSString
+        let selected = source.substring(with: range)
+        if !english { return wrap ? "（" + selected + "）" : "，" }
+        func word(_ char: Character?) -> Bool {
+            guard let char = char else { return false }
+            return char.isLetter || char.isNumber
+        }
+        let before = word(source.substring(to: range.location).last)
+        let after = word(source.substring(from: NSMaxRange(range)).first)
+        if !wrap { return after ? ", " : "," }
+        return (before ? " (" : "(") + selected + (after ? ") " : ")")
+    }
+
     @objc private func operation(_ sender: NSButton) {
         let text = desk.editor.string
         guard !text.isEmpty else { return }
         var range = desk.editor.selectedRange()
         var value = ""
         switch sender.tag {
-        case 0: value = "，"; range.length = 0
-        case 1:
-            if range.length == 0 { range = (text as NSString).lineRange(for: range) }
-            value = "（" + (text as NSString).substring(with: range) + "）"
+        case 0, 1:
+            if sender.tag == 0 { range.length = 0 }
+            else if range.length == 0 {
+                let source = text as NSString
+                range = source.lineRange(for: range)
+                while range.length > 0 && [10, 13].contains(Int(source.character(at: NSMaxRange(range) - 1))) {
+                    range.length -= 1
+                }
+            }
+            value = Self.punctuation(in: text, range: range, wrap: sender.tag == 1, english: desk.style.english)
         default:
             let end = text.lastIndex(where: { !$0.isNewline }) ?? text.startIndex
             let start = text[..<end].lastIndex(where: \.isNewline).map { text.index(after: $0) } ?? text.startIndex
@@ -229,10 +249,10 @@ final class DraftTools: NSView, NSTextFieldDelegate {
 }
 
 enum ScreenWords {
-    static func recognize(_ image: CGImage) throws -> [String] {
+    static func recognize(_ image: CGImage, english: Bool = false) throws -> [String] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+        request.recognitionLanguages = english ? ["en-US", "zh-Hans", "zh-Hant"] : ["zh-Hans", "zh-Hant", "en-US"]
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
@@ -380,7 +400,8 @@ extension Desk {
                     try await Task.sleep(nanoseconds: 120_000_000)
                     guard token == self.scanGeneration && !self.panel.isVisible else { return }
                     let image = try await ScreenWords.capture(area.display, region: area.rect, scale: area.scale)
-                    let lines = try await Task.detached { try ScreenWords.recognize(image) }.value
+                    let preferEnglish = self.style.english
+                    let lines = try await Task.detached { try ScreenWords.recognize(image, english: preferEnglish) }.value
                     guard token == self.scanGeneration && version == self.revision && !self.panel.isVisible else { return }
                     self.show()
                     if lines.isEmpty { self.inform(self.style.l("没有识别到文字，请缩小范围。", "No text found. Try a smaller area.")) }

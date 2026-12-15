@@ -143,7 +143,7 @@ final class AppearanceStudio: NSWindowController {
             for (i, value) in text.enumerated() { control.setLabel(value, forSegment: i) }
             control.setAccessibilityLabel(name)
         }
-        labels(language, ["中文", "English"], l("界面语言", "Interface language"))
+        labels(language, [l("中文", "Chinese"), "English"], l("界面语言", "Interface language"))
         labels(plan, [l("免费版", "Free"), l("Pro 预览", "Pro Preview")], l("版本", "Plan"))
         labels(presets, [l("圆角", "Rounded"), l("椭圆", "Oval"), l("对话框", "Bubble")], l("外形", "Shape"))
         labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))

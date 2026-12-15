@@ -12,7 +12,7 @@ enum InkStatus {
         case .reading: return style.l("正在本机识别…", "Reading handwriting on this Mac…")
         case .retry: return style.l("未识别，请写大些或重写", "Try writing larger or more clearly.")
         case .candidates: return style.l("点选候选词插入草稿", "Choose a word to insert it.")
-        case .unavailable: return style.l("识别不可用，请改用拼音", "Recognition unavailable. Try Pinyin.")
+        case .unavailable: return style.l("识别不可用，请改用拼音", "Recognition unavailable. Try typing instead.")
         }
     }
 }
@@ -28,6 +28,7 @@ final class InkCanvas: NSView {
     var empty: Bool { strokes.isEmpty }
     private var paper = NSColor.textBackgroundColor
     private var ink = NSColor.labelColor
+    private var english = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -39,6 +40,7 @@ final class InkCanvas: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(style: Appearance) {
+        english = style.english
         paper = style.paper
         ink = style.ink
         layer?.borderColor = style.edge.cgColor
@@ -109,8 +111,9 @@ final class InkCanvas: NSView {
         generation += 1
         let token = generation
         results?([], .reading)
+        let preferEnglish = english
         queue.async { [weak self] in
-            let words = try? InkRecognition.read(image)
+            let words = try? InkRecognition.read(image, english: preferEnglish)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, token == self.generation else { return }
                 if let words = words {
@@ -155,10 +158,10 @@ enum InkRecognition {
         return context.makeImage()
     }
 
-    static func read(_ image: CGImage) throws -> [String] {
+    static func read(_ image: CGImage, english: Bool = false) throws -> [String] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.recognitionLanguages = english ? ["en-US", "zh-Hans"] : ["zh-Hans", "en-US"]
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         let results = (request.results ?? []).sorted { $0.boundingBox.minX < $1.boundingBox.minX }

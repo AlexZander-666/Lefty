@@ -1,0 +1,3 @@
+"CFBundleName" = "Zephyr";
+"CFBundleDisplayName" = "Zephyr";
+"NSScreenCaptureUsageDescription" = "Recognize text only in the screen area you select.";

@@ -3,8 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>com.alexzander666.Luobi</string>
-    <key>CFBundleName</key><string>纸波纹</string>
-    <key>CFBundleDisplayName</key><string>纸波纹 · Zephyr</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleName</key><string>Zephyr</string>
+    <key>CFBundleDisplayName</key><string>Zephyr</string>
     <key>CFBundleExecutable</key><string>ZBW</string>
     <key>CFBundleIconFile</key><string>ZBW.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -14,6 +15,6 @@
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSScreenCaptureUsageDescription</key><string>仅识别你主动框选区域中的文字。</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Recognize text only in the screen area you select.</string>
 </dict>
 </plist>

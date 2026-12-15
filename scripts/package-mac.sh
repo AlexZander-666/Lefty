@@ -10,6 +10,8 @@ res="$app/Contents/Resources"
 bin="$app/Contents/MacOS/ZBW"
 mkdir -p "$res" "$(dirname "$bin")"
 cp mac/Info.plist "$app/Contents/"
+cp -R mac/en.lproj mac/zh-Hans.lproj "$res/"
+plutil -lint "$res/"*.lproj/InfoPlist.strings
 plutil -lint "$app/Contents/Info.plist"
 gzip -dc src/Luobi/Lexicon/pinyin.gz > "$res/pinyin"
 cp docs/licenses/PinyinIME-NOTICE.txt "$res/"

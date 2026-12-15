@@ -11,9 +11,26 @@ func macChecks(arguments: [String]) throws {
     // Exercise offscreen sample views only. No status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
     let desk = Desk(style: .standard)
+    // This guard applies only to synthetic English fixtures. User drafts, real
+    // OCR output and explicitly chosen Pinyin candidates must remain verbatim.
+    func containsHan(_ view: NSView) -> Bool {
+        guard !view.isHidden else { return false }
+        var labels = [view.toolTip ?? ""]
+        if let field = view as? NSTextField { labels += [field.stringValue, field.placeholderString ?? ""] }
+        if let text = view as? NSTextView { labels.append(text.string) }
+        if let button = view as? NSButton { labels.append(button.title) }
+        if let segments = view as? NSSegmentedControl {
+            for index in 0..<segments.segmentCount { labels.append(segments.label(forSegment: index) ?? "") }
+        }
+        return labels.joined().unicodeScalars.contains(where: { (0x3400...0x9FFF).contains($0.value) })
+            || view.subviews.contains(where: containsHan)
+    }
     func snapshot(_ name: String, view: NSView? = nil) throws {
-        guard let i = arguments.firstIndex(of: "--snapshots"), i + 1 < arguments.count,
-              let surface = view ?? desk.panel.contentView else { return }
+        guard let surface = view ?? desk.panel.contentView else { throw CocoaError(.fileReadUnknown) }
+        if name.hasSuffix("-en") || name.hasSuffix("ivory") || name == "english" {
+            try check(!containsHan(surface), "English-only interface fixture \(name)")
+        }
+        guard let i = arguments.firstIndex(of: "--snapshots"), i + 1 < arguments.count else { return }
         let directory = URL(fileURLWithPath: arguments[i + 1], isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         surface.layoutSubtreeIfNeeded()
@@ -167,7 +184,7 @@ func macChecks(arguments: [String]) throws {
     try check(quick.history.count == 5 && quick.history.last == "记录 48", "changing theme retains remaining notes")
     quick.prepare(.write)
     try snapshot("quick-ivory", view: quick.panel.contentView)
-    for line in ["Check print layout", "周五下午四点开会", "Pick up the studio keys", "确认下周行程", "Call Alex"] {
+    for line in ["Check print layout", "Team meeting on Friday at four", "Pick up the studio keys", "Confirm next week’s itinerary", "Call Alex"] {
         quick.editor.string = line
         quick.submit()
     }
@@ -211,7 +228,7 @@ func macChecks(arguments: [String]) throws {
     try check(desk.editor.string.hasPrefix("北京大学"), "insert selected OCR result")
     let saved = desk.editor.string
     desk.present(.input)
-    for (index, name) in ["pinyin", "english", "handwriting", "symbols"].enumerated() {
+    for (index, name) in ["pinyin", "latin-zh", "handwriting", "symbols"].enumerated() {
         desk.input.showMode(index)
         if index == 0 { desk.input.key("n") }
         try check(desk.input.frame.width >= 300 && desk.input.frame.height == 250, "input layout \(name)")
@@ -226,18 +243,36 @@ func macChecks(arguments: [String]) throws {
     desk.applyAppearance(english)
     try check(desk.panel.title == "Zephyr" && desk.editor.string == saved && desk.editor.selectedRange() == selected &&
               desk.style.paper != Appearance.standard.paper && !desk.style.dark, "English and ivory preserve the selected draft")
-    try snapshot("ivory")
     desk.present(.correction)
     try check(desk.tools.query.placeholderString == "Find" && desk.tools.query.stringValue == "北京大学",
               "translated prompts preserve selection contents")
-    try snapshot("edit-en")
-    desk.present(.words, lines: ["北京大学", "Shanghai"])
-    try check(desk.tools.suggestions.first?.label == "Insert all text", "localized OCR action")
-    desk.present(.input)
-    desk.input.showMode(0)
-    desk.input.key("n")
-    try snapshot("pinyin-en")
     desk.present(.draft)
+    let englishDesk = Desk(style: english)
+    let sampleText = "Check the draft before lunch."
+    englishDesk.insert(sampleText)
+    try snapshot("ivory", view: englishDesk.panel.contentView)
+    englishDesk.editor.setSelectedRange((sampleText as NSString).range(of: "draft"))
+    englishDesk.present(.correction)
+    englishDesk.tools.replacement.stringValue = "outline"
+    englishDesk.tools.update()
+    try snapshot("edit-en", view: englishDesk.panel.contentView)
+    let at = NSRange(location: 3, length: 0)
+    let word = NSRange(location: 3, length: 4)
+    try check(DraftTools.punctuation(in: "onetwo", range: at, wrap: false, english: true) == ", " &&
+              DraftTools.punctuation(in: "one two", range: at, wrap: false, english: true) == "," &&
+              DraftTools.punctuation(in: "onenotetwo", range: word, wrap: true, english: true) == " (note) " &&
+              DraftTools.punctuation(in: "onenotetwo", range: word, wrap: true, english: false) == "（note）",
+              "language-aware correction punctuation and spacing")
+    englishDesk.present(.words, lines: ["Workshop notes", "Presentation slides"])
+    try check(englishDesk.tools.suggestions.first?.label == "Insert all text", "localized OCR action")
+    try snapshot("words-en", view: englishDesk.panel.contentView)
+    englishDesk.present(.input)
+    try snapshot("english", view: englishDesk.panel.contentView)
+    for (mode, name) in [(0, "pinyin-en"), (2, "ink-en"), (3, "symbols-en")] {
+        englishDesk.input.showMode(mode)
+        try snapshot(name, view: englishDesk.panel.contentView)
+    }
+    englishDesk.hide()
     var dark = Appearance.standard
     dark.dark = true
     dark.current.shape = .bubble
@@ -276,7 +311,7 @@ func macChecks(arguments: [String]) throws {
     guard let image = sample.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         throw CocoaError(.fileReadUnknown)
     }
-    let lines = try ScreenWords.recognize(image)
+    let lines = try ScreenWords.recognize(image, english: true)
     try check(lines.joined().localizedCaseInsensitiveContains("Resolve"), "local Vision OCR on synthetic text")
     try appearanceChecks()
     try inputChecks()
