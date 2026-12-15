@@ -27,8 +27,12 @@ func macChecks(arguments: [String]) throws {
     }
 
     try check(desk.mode == .draft && desk.editor.string.isEmpty && !desk.panel.isVisible, "minimal initial draft")
+    try check(desk.editor.frame.width >= 300 && desk.editor.frame.width <= desk.panel.frame.width,
+              "editor tracks panel width")
     try snapshot("start")
     desk.insert("明天下午三点见。")
+    // There is no AppKit event loop between these independent editing actions.
+    desk.editor.undoManager?.removeAllActions()
     desk.editor.setSelectedRange(NSRange(location: 4, length: 2))
     desk.present(.correction)
     desk.tools.replacement.stringValue = "四点"
@@ -51,6 +55,7 @@ func macChecks(arguments: [String]) throws {
     desk.present(.input)
     for (index, name) in ["pinyin", "handwriting", "symbols"].enumerated() {
         desk.input.showMode(index)
+        if index == 0 { desk.input.key("n") }
         try check(desk.input.frame.width >= 300 && desk.input.frame.height == 250, "input layout \(name)")
         try snapshot(name)
     }
@@ -67,6 +72,7 @@ func macChecks(arguments: [String]) throws {
     let studio = AppearanceStudio(style: desk.style) { _ in }
     try snapshot("studio", view: studio.window?.contentView)
     studio.close()
+    desk.editor.undoManager?.removeAllActions()
     desk.clearDraft()
     try check(desk.editor.string.isEmpty, "clear draft")
     desk.undoDraft()

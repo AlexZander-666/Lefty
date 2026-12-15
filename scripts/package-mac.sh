@@ -15,7 +15,8 @@ gzip -dc src/Luobi/Lexicon/pinyin.gz > "$res/pinyin"
 cp docs/licenses/PinyinIME-NOTICE.txt "$res/"
 cp mac/README.md "$res/"
 for arch in arm64 x86_64; do
-    xcrun swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macosx13.0" mac/*.swift -o "$stage/$arch"
+    xcrun swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization \
+        -target "$arch-apple-macosx13.0" mac/*.swift -o "$stage/$arch"
 done
 lipo -create "$stage/arm64" "$stage/x86_64" -output "$bin"
 lipo -verify_arch arm64 x86_64 "$bin"

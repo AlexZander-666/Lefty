@@ -19,6 +19,7 @@ final class SimulatedTyping: NSObject {
     static func rejection(_ text: String, pro: Bool) -> String? {
         if !pro { return "模拟键盘输入仅限 Pro。可在外观中开启 Pro 预览。" }
         if text.isEmpty || text.utf16.count > 4096 { return "请先写下 1 至 4096 个字符。" }
+        if text.contains(where: { String($0).utf16.count > 20 }) { return "请先移除过长的组合字符。" }
         if text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) != nil {
             return "仅模拟单行文字，请先移除换行、制表符和控制字符。"
         }
@@ -78,7 +79,7 @@ final class SimulatedTyping: NSObject {
         guard pid != ProcessInfo.processInfo.processIdentifier,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
+        guard AXUIElementSetMessagingTimeout(app, 0.25) == .success else { return nil }
         func read(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
             var result: CFTypeRef?
             return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
@@ -86,12 +87,17 @@ final class SimulatedTyping: NSObject {
         guard let raw = read(app, kAXFocusedUIElementAttribute),
               CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
         let field = raw as! AXUIElement
+        guard AXUIElementSetMessagingTimeout(field, 0.25) == .success else { return nil }
         var editable = DarwinBoolean(false)
         var owner: pid_t = 0
+        var subrole: CFTypeRef?
+        let subroleStatus = AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
+        guard subroleStatus == .noValue || subroleStatus == .attributeUnsupported ||
+              (subroleStatus == .success && subrole is String && subrole as? String != kAXSecureTextFieldSubrole)
+              else { return nil }
         guard AXUIElementGetPid(field, &owner) == .success, owner == pid,
               let role = read(field, kAXRoleAttribute) as? String,
               role == kAXTextFieldRole || role == kAXTextAreaRole,
-              read(field, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole,
               read(field, kAXEnabledAttribute) as? Bool == true,
               read(field, kAXFocusedAttribute) as? Bool == true,
               AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &editable) == .success,
@@ -139,6 +145,7 @@ func simulationChecks() throws {
           SimulatedTyping.rejection("中文 👋", pro: true) == nil,
           SimulatedTyping.rejection("a\rb", pro: true) != nil,
           SimulatedTyping.rejection("a\tb", pro: true) != nil,
+          SimulatedTyping.rejection("a" + String(repeating: "\u{301}", count: 21), pro: true) != nil,
           SimulatedTyping.rejection(String(repeating: "a", count: 4097), pro: true) != nil else {
         throw NSError(domain: "TypingChecks", code: 1)
     }

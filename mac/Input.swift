@@ -15,10 +15,13 @@ final class InputPanel: NSView {
     private let symbols = [
         ("常用标点", "，。！？、；：…“”‘’（）《》〈〉【】「」『』—·～￥％＆＠＃"),
         ("数学与单位", "＋−×÷＝≠≈±＜＞≤≥∞∑√π∫∈∩∪∅Δ℃°‰㎡㎏㎞²³αβ"),
-        ("方向与图形", "←↑→↓↔↕↖↗↘↙⇒⇔○●□■△▲▽▼◇◆☆★♡♥✓✗※◎⊕⊙")
+        ("方向与图形", "←↑→↓↔↕↖↗↘↙⇒⇔○●□■△▲▽▼◇◆☆★♡♥✓✗※◎⊕⊙"),
+        ("表情", "😀😊😂😄😅🥰😍🤔🫡🥳😎😢😭🙃🙏👍👏🤝💪🎉🌹❤️✨🔥💡☕🌙🍀")
     ]
     private var buttons = [NSButton]()
     private var accent = NSColor.labelColor
+    private var onAccent = NSColor.white
+    private var tile = NSColor.secondaryLabelColor
     private var mode = 0, currentPage = 0
     private var composition = ""
     private var choices = [Pinyin.Candidate]()
@@ -81,6 +84,11 @@ final class InputPanel: NSView {
 
     func configure(dark: Bool, accent: NSColor) {
         self.accent = accent
+        func linear(_ c: CGFloat) -> CGFloat { c < 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let rgb = accent.usingColorSpace(.sRGB) ?? .black
+        let luma = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        onAccent = luma > 0.179 ? .black : .white
+        tile = NSColor(white: dark ? 0.21 : 1, alpha: 1)
         appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         layer?.backgroundColor = NSColor(white: dark ? 0.13 : 0.95, alpha: 1).cgColor
         canvas.needsDisplay = true
@@ -161,6 +169,9 @@ final class InputPanel: NSView {
             if composition.isEmpty { guide.stringValue = "试试 nihao 或 nh　用 v 输入 ü" }
             else if !Pinyin.available { guide.stringValue = "未找到词库，请使用系统输入法" }
             else if choices.isEmpty { guide.stringValue = "没有候选词，按回车输入原文" }
+            else if choices[currentPage * 6].text.count >= 6 {
+                guide.stringValue = "空格输入「\(choices[currentPage * 6].text)」"
+            }
             else { guide.stringValue = "空格首选　1–6 选词　− / = 翻页" }
         }
         for (slot, button) in buttons.enumerated() {
@@ -171,9 +182,7 @@ final class InputPanel: NSView {
                 continue
             }
             let primary = mode == 0 && slot == 0
-            let color = accent.usingColorSpace(.sRGB) ?? .black
-            let onAccent: NSColor = color.brightnessComponent > 0.65 ? .black : .white
-            button.layer?.backgroundColor = primary ? accent.cgColor : NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            button.layer?.backgroundColor = primary ? accent.cgColor : tile.cgColor
             button.attributedTitle = NSAttributedString(string: labels[slot], attributes: [
                 .font: NSFont.systemFont(ofSize: mode == 2 ? 17 : 14, weight: primary ? .medium : .regular),
                 .foregroundColor: primary ? onAccent : NSColor.labelColor
@@ -269,7 +278,7 @@ final class InputPanel: NSView {
         }
     }
 
-    fileprivate func key(_ text: String) {
+    func key(_ text: String) {
         if text == "-" || text == "=" { movePage(text == "-" ? -1 : 1); return }
         if mode != 2, let number = Int(text), (1...6).contains(number), mode == 1 || !composition.isEmpty {
             select(number - 1)
@@ -300,7 +309,7 @@ func inputChecks() throws {
         guard condition else { throw NSError(domain: "Input", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
         print("PASS \(name)")
     }
-    try check(Pinyin.available && Pinyin.find("nh").first?.text == "你好" &&
+    try check(Pinyin.available && Pinyin.find("n").first?.text == "你" && Pinyin.find("nh").first?.text == "你好" &&
               Pinyin.find("srf").first?.text == "输入法", "bundled pinyin dictionary and initials")
     try check(Pinyin.find("xi'an").first?.text == "西安" && Pinyin.find("nü").first?.text == "女" &&
               Pinyin.find("n1").isEmpty, "pinyin boundaries and validation")

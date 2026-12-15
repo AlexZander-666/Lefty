@@ -69,7 +69,7 @@ enum Pinyin {
                 let used = word.match(keys, from: start)
                 if start == 0 {
                     let full = Candidate(text: word.text, used: n)
-                    if used == n { direct.append(full) }
+                    if used == n && n > 1 { direct.append(full) }
                     else if word.initials == keys { abbreviated.append(full) }
                     else if used < 0 && completions.count < 6 { completions.append(full) }
                     else if used > 0 { parts.append(Candidate(text: word.text, used: used)) }
@@ -82,7 +82,7 @@ enum Pinyin {
                 }
             }
         }
-        if direct.isEmpty && !phrases[0].isEmpty {
+        if n > 1 && direct.isEmpty && !phrases[0].isEmpty {
             direct.append(Candidate(text: phrases[0], used: n))
         }
         var seen = Set<String>()

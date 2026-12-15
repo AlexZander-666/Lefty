@@ -65,7 +65,7 @@ final class Desk: NSObject, NSTextViewDelegate {
                            styleMask: [.borderless], backing: .buffered, defer: false)
     private let paper = PaperView()
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
-    private let scroll = NSScrollView()
+    private let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
     private let hint = HintLabel(labelWithString: "写下此刻的想法…")
     private let brand = NSTextField(labelWithString: "落笔")
     private let amount = NSTextField(labelWithString: "")
@@ -206,11 +206,15 @@ final class Desk: NSObject, NSTextViewDelegate {
         message.frame = NSRect(x: left + 4, y: low, width: body.width - 8, height: 18)
         let originY = low + (message.stringValue.isEmpty ? 0 : 20)
         scroll.frame = NSRect(x: left, y: originY, width: body.width, height: max(35, top - originY - 10))
+        scroll.tile()
+        editor.minSize = NSSize(width: 0, height: scroll.contentSize.height)
+        editor.setFrameSize(NSSize(width: scroll.contentSize.width,
+                                  height: max(scroll.contentSize.height, editor.frame.height)))
         hint.frame = NSRect(x: left + 5, y: scroll.frame.maxY - 29, width: body.width - 10, height: 25)
     }
 
     @objc func show() {
-        selection?.cancel()
+        if let selection = selection { selection.cancel(); return }
         if #available(macOS 14, *) { NSApp.activate() }
         else { NSApp.activate(ignoringOtherApps: true) }
         layoutDesk()
@@ -218,6 +222,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         if mode == .input { input.begin() } else { panel.makeFirstResponder(editor) }
     }
     @objc func hide() {
+        simulatedTyping.cancel()
         scanGeneration += 1
         present(.draft)
         panel.orderOut(nil)
@@ -239,6 +244,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc func customize() {
+        simulatedTyping.cancel()
         show()
         if studio?.window?.isVisible == true { studio?.showWindow(nil); return }
         studio = AppearanceStudio(style: style) { [weak self] value in
@@ -264,6 +270,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         show()
     }
     @objc private func simulate() {
+        present(.draft)
         simulatedTyping.start(text: editor.string, pro: style.proPreview, owner: panel) { [weak self] text in
             self?.inform(text)
         }
@@ -279,7 +286,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         ⌃⌥O  框选取词。⌘E  回改。⌘1  打开输入工具。
         ⌘,  外观与形状。Esc  关闭工具或收起窗口。
 
-        拖出文字到输入框，或点「复制」后自行粘贴。请确认写入位置和内容。草稿仅保存在内存，退出时清除。
+        基础输入、复制和拖放免费。请核对目标和文字。草稿只保存在内存，退出时清除。
+
+        「更多」中的模拟键盘输入仅限 Pro 预览，需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """
         help.beginSheetModal(for: panel, completionHandler: nil)
     }
@@ -314,6 +323,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        simulatedTyping.cancel()
         revision += 1
         if mode == .correction || mode == .words { present(.draft) }
         refresh()
@@ -329,6 +339,9 @@ final class Desk: NSObject, NSTextViewDelegate {
     func insert(_ text: String, replacing range: NSRange? = nil) {
         let target = range ?? editor.selectedRange()
         guard target.location != NSNotFound, NSMaxRange(target) <= editor.string.utf16.count else { return }
+        // Cancel before any programmatic edit too, including correction and
+        // candidate insertion when the editor is not the first responder.
+        simulatedTyping.cancel()
         editor.breakUndoCoalescing()
         editor.insertText(text, replacementRange: target)
         editor.breakUndoCoalescing()
@@ -340,7 +353,11 @@ final class Desk: NSObject, NSTextViewDelegate {
         present(.draft)
         if !editor.string.isEmpty { insert("", replacing: NSRange(location: 0, length: editor.string.utf16.count)) }
     }
-    @objc func undoDraft() { present(.draft); editor.undoManager?.undo() }
+    @objc func undoDraft() {
+        simulatedTyping.cancel()
+        present(.draft)
+        editor.undoManager?.undo()
+    }
     @objc private func copyDraft() {
         guard !editor.string.isEmpty else { inform("请先写下要复制的内容。"); return }
         let board = NSPasteboard.general
