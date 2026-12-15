@@ -6,7 +6,7 @@ private enum Lesson: Int, CaseIterable {
 
 @MainActor
 final class Tutorial: NSPanel {
-    private let style: Appearance
+    private var style: Appearance
     private let shortcuts: Shortcuts
     private let active: Set<UInt32>
     private var dismissed: (() -> Void)?
@@ -16,9 +16,11 @@ final class Tutorial: NSPanel {
     private let heading = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
     private let demo = TutorialDemo(frame: NSRect(x: 24, y: 164, width: 488, height: 168))
-    private let back = NSButton()
-    private let forward = NSButton()
-    private let replay = NSButton()
+    private let skip = StudioButton(frame: .zero)
+    private let languageButton = StudioButton(frame: .zero)
+    private let back = StudioButton(frame: .zero)
+    private let forward = StudioButton(frame: .zero)
+    private let replay = StudioButton(frame: .zero)
     private var animation: Task<Void, Never>?
     private(set) var stepIndex = 0
     override var canBecomeKey: Bool { true }
@@ -30,8 +32,7 @@ final class Tutorial: NSPanel {
         self.dismissed = dismissed
         super.init(contentRect: NSRect(x: 0, y: 0, width: 536, height: 438),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        let l = style.l
-        title = l("纸波纹 · 新手教程", "Zephyr · Getting Started")
+        contentView = StudioPaper(frame: NSRect(x: 0, y: 0, width: 536, height: 438))
         appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         backgroundColor = style.paper
         level = .floating
@@ -54,20 +55,21 @@ final class Tutorial: NSPanel {
         demo.reviseHint = shortcuts.hint(.revise)
         contentView?.addSubview(demo)
         label(detail, NSRect(x: 24, y: 70, width: 488, height: 78), 15, .regular, style.ink)
-        func button(_ control: NSButton, _ title: String, _ x: CGFloat, _ width: CGFloat, _ action: Selector) {
+        func button(_ control: StudioButton, _ x: CGFloat, _ width: CGFloat, _ action: Selector) {
             control.frame = NSRect(x: x, y: 18, width: width, height: 34)
-            control.title = title
-            control.bezelStyle = .rounded
+            control.style = style
+            control.isBordered = false
             control.target = self
             control.action = action
             contentView?.addSubview(control)
         }
-        let skip = NSButton()
-        button(skip, l("跳过", "Skip"), 16, 82, #selector(skipTour))
+        button(skip, 24, 65, #selector(skipTour))
         skip.keyEquivalent = "\u{1b}"
-        button(replay, l("重播动画", "Replay"), 98, 100, #selector(play))
-        button(back, l("上一步", "Back"), 311, 100, #selector(goBack))
-        button(forward, "", 411, 109, #selector(advance))
+        button(replay, 97, 86, #selector(play))
+        button(languageButton, 191, 82, #selector(switchLanguage))
+        button(back, 315, 88, #selector(goBack))
+        button(forward, 411, 101, #selector(advance))
+        forward.primary = true
         forward.keyEquivalent = "\r"
         center()
         refresh()
@@ -96,6 +98,11 @@ final class Tutorial: NSPanel {
 
     override func cancelOperation(_ sender: Any?) { close() }
     @objc private func skipTour() { close() }
+    @objc func switchLanguage() {
+        style.english.toggle()
+        demo.style = style
+        refresh()
+    }
     override func close() {
         animation?.cancel()
         let restoreFocus = isKeyWindow && NSApp.isActive
@@ -120,6 +127,11 @@ final class Tutorial: NSPanel {
 
     private func refresh() {
         let l = style.l
+        title = l("纸波纹 · 新手教程", "Zephyr · Getting Started")
+        languageButton.title = l("English", "Chinese")
+        skip.title = l("跳过", "Skip")
+        replay.title = l("重播动画", "Replay")
+        back.title = l("上一步", "Back")
         let count = Lesson.allCases.count
         counter.stringValue = l("第 \(stepIndex + 1) / \(count) 步", "Step \(stepIndex + 1) of \(count)")
         back.isEnabled = stepIndex > 0

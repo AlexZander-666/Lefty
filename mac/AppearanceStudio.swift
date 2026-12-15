@@ -9,7 +9,7 @@ private extension NSColor {
 
 // A macOS 26 offscreen capture can omit the sheet backing and the text in
 // glass controls. Draw the same opaque surfaces for live and cached views.
-private final class StudioPaper: NSView {
+final class StudioPaper: NSView {
     override func draw(_ dirtyRect: NSRect) {
         (window?.backgroundColor ?? .windowBackgroundColor).setFill()
         dirtyRect.fill()
@@ -24,7 +24,7 @@ private func drawStudioLabel(_ text: String, in rect: CGRect, ink: NSColor) {
     label.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attrs)
 }
 
-private final class StudioButton: NSButton {
+final class StudioButton: NSButton {
     var style = Appearance.standard { didSet { needsDisplay = true } }
     var primary = false
 

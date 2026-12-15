@@ -129,6 +129,25 @@ func macChecks(arguments: [String]) throws {
             tour.advance()
             try check(tour.stepIndex == 1 && tour.command.stringValue.contains(custom.recent.label),
                       "tour clamps first step and shows current history shortcut")
+            tour.switchLanguage()
+            try check(tour.stepIndex == 1 && tour.title == (english ? "纸波纹 · 新手教程" : "Zephyr · Getting Started"),
+                      "switch tour language without advancing")
+            tour.switchLanguage()
+            let actions = surface.subviews.compactMap { $0 as? StudioButton }.filter { !$0.isHidden }
+            try check(actions.count >= 4 && actions.allSatisfy { button in
+                guard let image = button.bitmapImageRepForCachingDisplay(in: button.bounds) else { return false }
+                button.cacheDisplay(in: button.bounds, to: image)
+                var low: CGFloat = 1, high: CGFloat = 0
+                for x in image.pixelsWide / 5 ..< image.pixelsWide * 4 / 5 {
+                    for y in image.pixelsHigh / 4 ..< image.pixelsHigh * 3 / 4 {
+                        guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                              color.alphaComponent > 0.95 else { continue }
+                        low = min(low, color.greenComponent)
+                        high = max(high, color.greenComponent)
+                    }
+                }
+                return high - low > 0.4
+            }, "tutorial actions have legible labels on opaque backgrounds")
             tour.goBack()
             for step in 0..<6 {
                 guard tour.stepIndex == step, !english || !containsHan(surface),
