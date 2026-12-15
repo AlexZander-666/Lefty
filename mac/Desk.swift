@@ -69,6 +69,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
     private let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
     private let hint = HintLabel(labelWithString: "")
+    private let mark = NSImageView()
     private let brand = NSTextField(labelWithString: "")
     private let amount = NSTextField(labelWithString: "")
     private let message = NSTextField(wrappingLabelWithString: "")
@@ -81,7 +82,8 @@ final class Desk: NSObject, NSTextViewDelegate {
     private let inputButton = NSButton()
     private var studio: AppearanceStudio?
     private var notice: DispatchWorkItem?
-    var languageChanged: (() -> Void)?
+    var appearanceChanged: ((Appearance) -> Void)?
+    var shortcuts = Shortcuts() { didSet { configureScan() } }
     private var located = false
     private(set) var revision = 0
     let simulatedTyping = SimulatedTyping()
@@ -131,7 +133,8 @@ final class Desk: NSObject, NSTextViewDelegate {
         amount.font = .systemFont(ofSize: 12)
         message.font = .systemFont(ofSize: 12)
         message.maximumNumberOfLines = 3
-        for item in [brand, amount, scroll, hint, message] as [NSView] { paper.addSubview(item) }
+        mark.image = LuobiMark.template(18, label: "Luobi")
+        for item in [mark, brand, amount, scroll, hint, message] as [NSView] { paper.addSubview(item) }
         for button in [more, fold, inputButton, scanButton, editButton] { paper.addSubview(button) }
         drag.isBordered = false
         drag.editor = editor
@@ -153,6 +156,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         panel.title = style.l("落笔", "Luobi")
         brand.stringValue = panel.title
         brand.textColor = style.ink
+        mark.contentTintColor = style.ink
         hint.stringValue = style.l("写下此刻的想法…", "Write down a thought…")
         for label in [amount, hint, message] { label.textColor = style.secondary }
         paper.paper = style.paper
@@ -163,7 +167,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         icon(more, "ellipsis", style.l("更多工具与外观", "More Tools & Appearance"), #selector(showMenu))
         icon(fold, "minus", style.l("收起  Esc", "Hide  Esc"), #selector(hide))
         icon(inputButton, "keyboard", style.l("输入方式", "Input Tools") + "  ⌘1", #selector(typeText))
-        icon(scanButton, "text.viewfinder", style.l("屏幕取词", "Capture Text") + "  ⌃⌥O", #selector(scan))
+        configureScan()
         icon(editButton, "pencil", style.l("回改", "Revise") + "  ⌘E", #selector(edit))
         drag.title = style.l("拖出文字", "Drag Text")
         drag.toolTip = style.l("拖到支持文字拖放的输入框，松开后请核对", "Drag the draft to a text field and check the result.")
@@ -175,11 +179,11 @@ final class Desk: NSObject, NSTextViewDelegate {
         if changed {
             message.stringValue = ""
             message.toolTip = nil
-            languageChanged?()
         }
         if mode == .correction || mode == .words { tools.applyAppearance() }
         refresh()
         layoutDesk()
+        appearanceChanged?(value)
     }
 
     private func icon(_ button: NSButton, _ symbol: String, _ label: String, _ action: Selector) {
@@ -193,6 +197,10 @@ final class Desk: NSObject, NSTextViewDelegate {
         button.target = self
         button.action = action
         button.setAccessibilityLabel(label)
+    }
+
+    private func configureScan() {
+        icon(scanButton, "text.viewfinder", style.l("屏幕取词", "Capture Text") + "  " + shortcuts.scan.label, #selector(scan))
     }
 
     func layoutDesk() {
@@ -211,8 +219,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         let body = style.content(in: paper.bounds).insetBy(dx: 17, dy: 13)
         let top = body.maxY - 30, left = body.minX, right = body.maxX
         let brandWidth: CGFloat = style.english ? 55 : 44
-        brand.frame = NSRect(x: left + 4, y: top + 3, width: brandWidth, height: 23)
-        amount.frame = NSRect(x: left + 5 + brandWidth, y: top + 5, width: body.width - brandWidth - 76, height: 18)
+        mark.frame = NSRect(x: left + 4, y: top + 6, width: 18, height: 18)
+        brand.frame = NSRect(x: left + 29, y: top + 3, width: brandWidth, height: 23)
+        amount.frame = NSRect(x: left + 30 + brandWidth, y: top + 5, width: body.width - brandWidth - 101, height: 18)
         more.frame = NSRect(x: right - 66, y: top, width: 32, height: 30)
         fold.frame = NSRect(x: right - 32, y: top, width: 32, height: 30)
         for (i, item) in [inputButton, scanButton, editButton].enumerated() {
@@ -307,16 +316,20 @@ final class Desk: NSObject, NSTextViewDelegate {
         let help = NSAlert()
         help.messageText = panel.title
         help.informativeText = style.l("""
-        ⌃⌥L  唤起或收起草稿。拖动空白处移动窗口。
-        ⌃⌥O  框选取词。⌘E  回改。⌘1  打开输入工具。
+        \(shortcuts.write.label)  打开快写。按 \(shortcuts.save.label)、⌃↩ 或 ⌘↩ 暂存，Esc 收起并保留未存内容。
+        \(shortcuts.recent.label)  查看最近记录。右击菜单栏笔尖可自定义快捷键。
+        \(shortcuts.workspace.label)  唤起或收起工作台。拖动空白处移动窗口。
+        \(shortcuts.scan.label)  框选取词。⌘E  回改。⌘1  打开输入工具。
         ⌘,  外观与形状。Esc  关闭工具或收起窗口。
 
         基础输入、复制和拖放免费。请核对目标和文字。草稿只保存在内存，退出时清除。
 
         「更多」中的模拟键盘输入仅限 Pro 预览，需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """, """
-        ⌃⌥L   Show or hide your draft. Drag the empty space to move the window.
-        ⌃⌥O   Capture text. ⌘E   Revise. ⌘1   Input tools.
+        \(shortcuts.write.label)   Open Quick Note. Save with \(shortcuts.save.label), ⌃↩ or ⌘↩. Esc hides unfinished text.
+        \(shortcuts.recent.label)   Show recent notes. Right-click the menu bar pen to customize shortcuts.
+        \(shortcuts.workspace.label)   Show or hide the workspace. Drag the empty space to move the window.
+        \(shortcuts.scan.label)   Capture text. ⌘E   Revise. ⌘1   Input tools.
         ⌘,   Appearance and shape. Esc   Close tools or hide the window.
 
         Typing, copying and dragging text are free. Check the destination and result. Your draft stays in memory until you quit.

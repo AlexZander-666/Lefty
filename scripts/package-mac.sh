@@ -14,6 +14,14 @@ plutil -lint "$app/Contents/Info.plist"
 gzip -dc src/Luobi/Lexicon/pinyin.gz > "$res/pinyin"
 cp docs/licenses/PinyinIME-NOTICE.txt "$res/"
 cp mac/README.md "$res/"
+cp assets/Mark.png "$res/"
+icons="$stage/Luobi.iconset"
+mkdir -p "$icons"
+for n in 16 32 128 256 512; do
+    sips -z "$n" "$n" assets/Luobi.png --out "$icons/icon_${n}x${n}.png" >/dev/null
+    sips -z "$((2*n))" "$((2*n))" assets/Luobi.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$res/Luobi.icns"
 for arch in arm64 x86_64; do
     xcrun swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization \
         -target "$arch-apple-macosx13.0" mac/*.swift -o "$stage/$arch"

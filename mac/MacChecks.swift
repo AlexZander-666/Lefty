@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 @MainActor
 func macChecks(arguments: [String]) throws {
@@ -30,6 +31,127 @@ func macChecks(arguments: [String]) throws {
     try check(desk.editor.frame.width >= 300 && desk.editor.frame.width <= desk.panel.frame.width,
               "editor tracks panel width")
     try snapshot("start")
+    let defaults = Shortcuts()
+    try check(defaults.all.map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4", "⌃S"] &&
+              defaults.problem(.standard) == nil, "one-hand shortcuts for all five actions")
+    var custom = defaults
+    custom.write = KeyChord("D", UInt32(controlKey | shiftKey))
+    custom.recent = KeyChord("5", UInt32(cmdKey | optionKey))
+    custom.save = KeyChord("F", UInt32(optionKey))
+    let encoded = try JSONEncoder().encode(custom)
+    try check(Shortcuts.decode(encoded) == custom && Shortcuts.decode(Data([0])) == defaults,
+              "custom bindings round-trip and damaged preferences recover")
+    var duplicate = custom
+    duplicate.scan = custom.save
+    try check(duplicate.problem(.standard) != nil && !KeyChord("A", 0).valid &&
+              !KeyChord("B", UInt32(shiftKey)).valid && !KeyChord("AA").valid, "reject duplicate or unmodified shortcuts")
+    var registry = RegisteredKeys<UInt32>()
+    var released: [UInt32] = []
+    _ = registry.change(defaults, register: { $0.id }, release: { released.append($0) })
+    let original = registry.active
+    let conflict = registry.change(custom, register: { $0 == custom.recent ? nil : $0.id },
+                                   release: { released.append($0) })
+    try check(conflict == custom.recent && original == registry.active && released == [custom.write.id],
+              "conflict rolls back staged keys and retains original handles")
+    var swapped = defaults
+    swapped.write = defaults.recent
+    swapped.recent = defaults.write
+    let result = registry.change(swapped, register: { _ in nil }, release: { released.append($0) })
+    try check(result == nil && registry.active == original, "swap two hotkeys without re-registering")
+    let updated = registry.change(custom, register: { $0.id }, release: { released.append($0) })
+    try check(updated == nil && registry.active.count == 4 && registry.active[custom.save.id] == nil,
+              "save stays local to the quick editor")
+    var applied: Shortcuts?
+    let editor = ShortcutEditor(style: .standard, current: custom) { applied = $0; return nil }
+    try check(editor.read() == custom, "hotkey editor displays all modifiers and keys")
+    editor.display(duplicate)
+    editor.commit()
+    try check(applied == nil, "shortcut editor blocks duplicate assignments")
+    editor.resetKeys()
+    try check(editor.read() == defaults, "restore left-hand defaults")
+    try snapshot("shortcuts", view: editor.window?.contentView)
+    editor.commit()
+    try check(applied == defaults, "shortcut editor commits only after Apply")
+    let quick = Quick(style: .standard)
+    try check(LuobiMark.installed && LuobiMark.template(21, label: "Luobi")?.isTemplate == true,
+              "bundled nib template for the input and status bar")
+    try check(!quick.hasDraft && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
+              "quick launch uses a native glass editor")
+    try snapshot("quick", view: quick.panel.contentView)
+    quick.editor.string = "草稿"
+    try check(quick.key(UInt16(kVK_ANSI_S), modifiers: [.control]) && quick.history == ["草稿"],
+              "Control S saves a quick note")
+    quick.shortcuts = custom
+    quick.editor.string = "保存"
+    try check(!quick.key(UInt16(kVK_ANSI_S), modifiers: [.control]) &&
+              quick.key(UInt16(kVK_ANSI_F), modifiers: [.option]) && quick.history.first == "保存",
+              "custom save replaces Control S")
+    quick.clear()
+    quick.shortcuts = defaults
+    quick.prepare(.write)
+    quick.editor.string = "不应丢失"
+    quick.hide()
+    quick.prepare(.write)
+    try check(quick.hasDraft && quick.editor.string == "不应丢失" && quick.history.isEmpty, "Escape preserves unsaved quick text")
+    try check(quick.key(36, modifiers: [.control]) && quick.history == ["不应丢失"] &&
+              quick.editor.string.isEmpty && quick.hasDraft, "Control Return saves in memory and clears editor")
+    quick.editor.string = "  "
+    _ = quick.key(76, modifiers: [.command])
+    try check(quick.history.count == 1 && quick.editor.string == "  ", "empty records are not saved")
+    let long = String(repeating: "👋", count: 16384)
+    quick.editor.string = long
+    quick.submit()
+    try check(quick.history.count == 1 && quick.editor.string == long, "UTF-16 limit rejects without truncating")
+    quick.editor.string = String(long.dropLast()) + "a"
+    quick.submit()
+    try check(quick.history.first?.utf16.count == 32767, "maximum quick record accepted")
+    for i in 1...52 {
+        quick.editor.string = "记录 \(i)"
+        _ = quick.key(36, modifiers: [.command])
+    }
+    try check(quick.history.count == 50 && quick.history.last == "记录 3", "Pro recents bounded newest first")
+    quick.prepare(.recent)
+    quick.wheel(-4, precise: false)
+    try check(quick.selected == 1, "one wheel event advances one entry")
+    _ = quick.key(126, modifiers: [])
+    for _ in 0..<55 { _ = quick.key(125, modifiers: []) }
+    try check(quick.selected == 49, "keyboard history navigation stops at last item")
+    var copied = ""
+    quick.copy = { copied = $0; return false }
+    _ = quick.key(36, modifiers: [])
+    try check(copied == "记录 3" && quick.history.count == 50, "copy failure retains recents")
+    quick.copy = { copied = $0; return true }
+    _ = quick.key(126, modifiers: [])
+    _ = quick.key(36, modifiers: [])
+    try check(copied == "记录 4" && quick.history.count == 50, "Return copies selected text only")
+    var free = Appearance.standard
+    free.switchPlan(pro: false)
+    free.ivory = true
+    free.english = true
+    let keysEnglish = ShortcutEditor(style: free, current: custom) { _ in nil }
+    try snapshot("shortcuts-en", view: keysEnglish.window?.contentView)
+    keysEnglish.close()
+    quick.apply(free)
+    try check(quick.history.count == 5 && quick.history.last == "记录 48", "downgrade immediately discards older records")
+    quick.prepare(.write)
+    try snapshot("quick-ivory", view: quick.panel.contentView)
+    for line in ["Check print layout", "周五下午四点开会", "Pick up the studio keys", "确认下周行程", "Call Alex"] {
+        quick.editor.string = line
+        quick.submit()
+    }
+    quick.prepare(.recent)
+    quick.wheel(-42, precise: true)
+    try check(quick.selected == 1 && quick.history.count == 5, "trackpad advances a free account one item")
+    try snapshot("recent-ivory", view: quick.panel.contentView)
+    var night = Appearance.standard
+    night.dark = true
+    quick.apply(night)
+    try snapshot("recent-dark", view: quick.panel.contentView)
+    quick.clear()
+    try check(!quick.hasDraft && quick.history.isEmpty && quick.selected == 0, "clear all recents")
+    try snapshot("recent-empty", view: quick.panel.contentView)
+    quick.prepare(.write)
+    try snapshot("quick-dark", view: quick.panel.contentView)
     desk.insert("明天下午三点见。")
     // There is no AppKit event loop between these independent editing actions.
     desk.editor.undoManager?.removeAllActions()

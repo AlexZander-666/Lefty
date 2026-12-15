@@ -111,5 +111,7 @@ func appearanceChecks() throws {
     let englishStudio = AppearanceStudio(style: style) { _ in }
     try check(englishStudio.window?.title == "Luobi" && englishStudio.window?.backgroundColor == style.paper,
               "English Ivory editor renders without applying or saving preferences")
+    let fields = englishStudio.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
+    try check(fields.contains(where: { $0.stringValue == "#302D26" }), "Ivory accent field matches the visible swatch")
     englishStudio.close()
 }

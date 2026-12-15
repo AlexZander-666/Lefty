@@ -1,5 +1,12 @@
 import AppKit
 
+private extension NSColor {
+    var studioHex: String {
+        [redComponent, greenComponent, blueComponent]
+            .map { String(format: "%02X", Int((min(1, max(0, $0)) * 255).rounded())) }.joined()
+    }
+}
+
 // A macOS 26 offscreen capture can omit the sheet backing and the text in
 // glass controls. Draw the same opaque surfaces for live and cached views.
 private final class StudioPaper: NSView {
@@ -147,7 +154,7 @@ final class AppearanceStudio: NSWindowController {
             : l("免费版可选三种外形和主题。切换到 Pro 预览可手绘、导入素描和自定义颜色。",
                 "Free includes three shapes and themes. Try Pro Preview to draw, import or pick a custom accent.")
         accentLabel.stringValue = l("强调色", "Accent")
-        code.toolTip = l("六位十六进制颜色，例如 #45807A", "Six-digit hex color, e.g. #45807A")
+        code.toolTip = l("输入六位颜色值，留空跟随主题。", "Enter six hex digits. Leave blank to follow the theme.")
         code.setAccessibilityLabel(l("强调色 HEX", "Accent hex code"))
         color.setAccessibilityLabel(l("选择强调色", "Choose an accent color"))
         defaults.title = l("恢复默认", "Restore Defaults")
@@ -174,7 +181,7 @@ final class AppearanceStudio: NSWindowController {
         plan.selectedSegment = pro ? 1 : 0
         presets.selectedSegment = [DraftShape.round, .oval, .bubble].firstIndex(of: style.current.shape) ?? -1
         color.color = style.accent
-        code.stringValue = "#" + style.current.hex
+        code.stringValue = "#" + style.accent.studioHex
         code.isEnabled = pro && !importing
         color.isEnabled = code.isEnabled
         sketch.isEnabled = code.isEnabled
@@ -225,19 +232,20 @@ final class AppearanceStudio: NSWindowController {
 
     @objc private func pickColor() {
         guard style.proPreview, let rgb = color.color.usingColorSpace(.sRGB) else { return }
-        let hex = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
-            .map { String(format: "%02X", Int((min(1, max(0, $0)) * 255).rounded())) }.joined()
-        change { $0.hex = hex }
+        change { $0.hex = rgb.studioHex }
     }
 
     @objc private func editColor() {
         guard style.proPreview else { return }
         let input = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if input.isEmpty { change { $0.hex = "202020" }; return }
         let hex = (input.hasPrefix("#") ? String(input.dropFirst()) : input).uppercased()
         guard hex.count == 6, hex.allSatisfy({ $0.isHexDigit }) else {
             message.stringValue = style.l("请输入六位颜色值，例如 #45807A。", "Enter six hex digits, e.g. #45807A.")
             return
         }
+        // Applying an unchanged adaptive color must not freeze it as a custom one.
+        if hex == style.accent.studioHex { refresh(); return }
         change { $0.hex = hex }
     }
 

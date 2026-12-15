@@ -6,6 +6,7 @@
     <key>CFBundleName</key><string>落笔</string>
     <key>CFBundleDisplayName</key><string>落笔</string>
     <key>CFBundleExecutable</key><string>Luobi</string>
+    <key>CFBundleIconFile</key><string>Luobi.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.1.0</string>

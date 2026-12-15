@@ -205,6 +205,7 @@ final class InputPanel: NSView {
             if button.isHidden {
                 button.title = ""
                 button.toolTip = nil
+                button.setAccessibilityLabel("")
                 continue
             }
             let primary = (mode == .pinyin && slot == 0) || (mode == .latin && shifted && slot == 19)
@@ -255,19 +256,20 @@ final class InputPanel: NSView {
 
     private func keyFrame(_ index: Int, unit: CGFloat) -> NSRect {
         // Use ten equal units per row, with wider Shift, Delete and Return keys.
-        let x: CGFloat, row: CGFloat, length: CGFloat
-        switch index {
-        case 0...9:  (x, row, length) = (CGFloat(index), 0, 1)
-        case 10...18: (x, row, length) = (CGFloat(index - 10) + 0.5, 1, 1)
-        case 19: (x, row, length) = (0, 2, 1.5)
-        case 20...26: (x, row, length) = (CGFloat(index - 20) + 1.5, 2, 1)
-        case 27: (x, row, length) = (8.5, 2, 1.5)
-        case 28: (x, row, length) = (0, 3, 1.5)
-        case 29: (x, row, length) = (1.5, 3, 4.5)
-        case 30: (x, row, length) = (6, 3, 1.5)
-        default: (x, row, length) = (7.5, 3, 2.5)
+        func rect(_ x: CGFloat, _ row: CGFloat, _ length: CGFloat = 1) -> NSRect {
+            NSRect(x: 12 + x * unit, y: 46 + 43 * row, width: length * unit - 3, height: 38).integral
         }
-        return NSRect(x: 12 + x * unit, y: 46 + 43 * row, width: length * unit - 3, height: 38).integral
+        switch index {
+        case 0...9: return rect(CGFloat(index), 0)
+        case 10...18: return rect(CGFloat(index - 10) + 0.5, 1)
+        case 19: return rect(0, 2, 1.5)
+        case 20...26: return rect(CGFloat(index - 20) + 1.5, 2)
+        case 27: return rect(8.5, 2, 1.5)
+        case 28: return rect(0, 3, 1.5)
+        case 29: return rect(1.5, 3, 4.5)
+        case 30: return rect(6, 3, 1.5)
+        default: return rect(7.5, 3, 2.5)
+        }
     }
 
     private func update(_ keys: String) {
@@ -433,9 +435,18 @@ func inputChecks() throws {
         pad.select(29)
         pad.select(1)
         try check(output.hasSuffix("Q w"), "on-screen shift, space and lowercase keys")
-        pad.showMode(0)
-        for c in "nh " { pad.key(String(c)) }
-        try check(output.hasSuffix("你好"), "free pinyin is independent of interface language")
+        for theme in 0...2 {
+            pad.showMode(0)
+            pad.key("n")
+            style.dark = theme == 1
+            style.ivory = theme == 2
+            pad.configure(style: style)
+            output = ""
+            pad.key("h")
+            pad.key(" ")
+            try check(output == "你好" && pad.layer?.backgroundColor == style.layer.cgColor,
+                      "free pinyin survives a theme change, English UI = \(english), theme = \(theme)")
+        }
         for width: CGFloat in [300, 470] {
             pad.frame.size.width = width
             for mode in 0...3 {
@@ -445,6 +456,13 @@ func inputChecks() throws {
                 let visible = pad.subviews.filter { !$0.isHidden }
                 try check(visible.allSatisfy { pad.bounds.contains($0.frame) && !$0.frame.isEmpty },
                           "input mode \(mode) fits \(width), English UI = \(english)")
+                if mode == 1 {
+                    let keys = visible.compactMap { $0 as? NSButton }
+                    let occupied = keys.enumerated().contains { i, key in
+                        keys.dropFirst(i + 1).contains { key.frame.intersects($0.frame) }
+                    }
+                    try check(keys.count == 32 && !occupied, "English keyboard targets are separate")
+                }
             }
         }
     }
