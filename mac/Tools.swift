@@ -15,6 +15,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
     let query = NSTextField()
     let replacement = NSTextField()
     private let list = NSScrollView()
+    private let rowHeight: CGFloat = 35
     private let choices = NSView()
     private let note = NSTextField(labelWithString: "")
     private var operations: [NSButton] = []
@@ -52,6 +53,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         list.drawsBackground = false
         list.hasVerticalScroller = true
         list.autohidesScrollers = true
+        list.verticalLineScroll = rowHeight
         list.documentView = choices
         for item in [title, closeButton, query, replacement, list, note] as [NSView] { addSubview(item) }
     }
@@ -69,12 +71,14 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         }
         query.frame = NSRect(x: 12, y: edit ? 144 : 178, width: edit ? width / 2 - 16 : width - 24, height: 26)
         replacement.frame = NSRect(x: width / 2 + 4, y: 144, width: width / 2 - 16, height: 26)
-        list.frame = NSRect(x: 10, y: 10, width: width - 20, height: edit ? 125 : 159)
+        let listHeight = rowHeight * (edit ? 3 : 4)
+        list.frame = NSRect(x: 10, y: query.frame.minY - 9 - listHeight, width: width - 20, height: listHeight)
         note.frame = NSRect(x: 14, y: list.frame.maxY - 28, width: width - 28, height: 22)
-        let height = max(list.frame.height, CGFloat(choices.subviews.count) * 35)
+        let height = max(listHeight, CGFloat(choices.subviews.count) * rowHeight)
         choices.frame = NSRect(x: 0, y: 0, width: list.contentSize.width, height: height)
         for (index, item) in choices.subviews.enumerated() {
-            item.frame = NSRect(x: 3, y: height - CGFloat(index + 1) * 35, width: choices.frame.width - 7, height: 33)
+            item.frame = NSRect(x: 3, y: height - CGFloat(index + 1) * rowHeight,
+                                width: choices.frame.width - 7, height: rowHeight - 2)
         }
     }
 
@@ -145,10 +149,22 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         desk.insert(choice.text, replacing: choice.range)
     }
 
+    // Use grapheme boundaries, preferring a nearby space to a cut through a word.
+    static func previewContext(_ text: String, before: Bool) -> String {
+        let part = before ? text.suffix(12) : text.prefix(12)
+        guard part.startIndex != text.startIndex || part.endIndex != text.endIndex else { return text }
+        if before {
+            let start = part.prefix(5).firstIndex(where: \.isWhitespace) ?? part.startIndex
+            return "…" + String(part[start...])
+        }
+        let end = part.suffix(5).lastIndex(where: \.isWhitespace) ?? part.endIndex
+        return String(part[..<end]) + "…"
+    }
+
     private func preview(range: NSRange, replacement: String) -> Suggestion {
         let old = desk.editor.string as NSString
-        let prefix = String(old.substring(to: range.location).suffix(12))
-        let suffix = String(old.substring(from: NSMaxRange(range)).prefix(12))
+        let prefix = Self.previewContext(old.substring(to: range.location), before: true)
+        let suffix = Self.previewContext(old.substring(from: NSMaxRange(range)), before: false)
         let label = "\(range.location + 1)    \(prefix)\(old.substring(with: range))\(suffix)   →   \(prefix)\(replacement)\(suffix)"
         return Suggestion(range: range, text: replacement, label: label.replacingOccurrences(of: "\n", with: "↵"))
     }
@@ -244,7 +260,9 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         }
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if let first = choices.subviews.first { first.scrollToVisible(first.bounds) }
+        // Align the top of the first row, including its two-point gutter.
+        list.contentView.scroll(to: NSPoint(x: 0, y: max(0, choices.bounds.height - list.contentSize.height)))
+        list.reflectScrolledClipView(list.contentView)
     }
 }
 

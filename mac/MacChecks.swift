@@ -11,6 +11,16 @@ func macChecks(arguments: [String]) throws {
     // Exercise offscreen sample views only. No status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
     let desk = Desk(style: .standard)
+    func fullSuggestionRows(_ tools: DraftTools, count: Int) -> Bool {
+        tools.layoutSubtreeIfNeeded()
+        guard let list = tools.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let document = list.documentView else { return false }
+        let visible = list.contentView.bounds
+        let rows = document.subviews.filter { visible.intersects($0.frame) }
+        return visible.height == CGFloat(count * 35) && visible.maxY == document.bounds.maxY &&
+               rows.count == min(count, document.subviews.count) &&
+               rows.allSatisfy { $0.frame.minY >= visible.minY && $0.frame.maxY <= visible.maxY }
+    }
     // This guard applies only to synthetic English fixtures. User drafts, real
     // OCR output and explicitly chosen Pinyin candidates must remain verbatim.
     func containsHan(_ view: NSView) -> Bool {
@@ -213,6 +223,8 @@ func macChecks(arguments: [String]) throws {
     desk.tools.replacement.stringValue = "四点"
     desk.tools.update()
     try check(desk.editor.string == "明天下午三点见。" && desk.tools.suggestions.count == 1, "preview keeps draft")
+    try check(desk.tools.suggestions.first?.label.contains("…") == false && fullSuggestionRows(desk.tools, count: 3),
+              "short preview has no ellipsis and the editor fits three rows")
     try snapshot("edit")
     desk.tools.apply(at: 0)
     try check(desk.editor.string == "明天下午四点见。", "confirmed replacement")
@@ -255,6 +267,14 @@ func macChecks(arguments: [String]) throws {
     englishDesk.present(.correction)
     englishDesk.tools.replacement.stringValue = "outline"
     englishDesk.tools.update()
+    let preview = englishDesk.tools.suggestions.first
+    try check(preview?.label.contains("draft before…") == true && preview?.label.contains("outline before…") == true &&
+              preview?.label.contains("lunc") == false && preview?.text == "outline" && englishDesk.editor.string == sampleText,
+              "truncated preview uses a word boundary and leaves the draft intact")
+    let glyphs = String(repeating: "👩‍💻", count: 13)
+    try check(DraftTools.previewContext(glyphs, before: true) == "…" + String(glyphs.suffix(12)) &&
+              DraftTools.previewContext(glyphs, before: false) == String(glyphs.prefix(12)) + "…",
+              "both preview edges preserve composed characters")
     try snapshot("edit-en", view: englishDesk.panel.contentView)
     let at = NSRange(location: 3, length: 0)
     let word = NSRange(location: 3, length: 4)
@@ -265,6 +285,8 @@ func macChecks(arguments: [String]) throws {
               "language-aware correction punctuation and spacing")
     englishDesk.present(.words, lines: ["Workshop notes", "Presentation slides"])
     try check(englishDesk.tools.suggestions.first?.label == "Insert all text", "localized OCR action")
+    try check(englishDesk.tools.suggestions.count > 4 && fullSuggestionRows(englishDesk.tools, count: 4),
+              "OCR starts on four complete rows with further results available")
     try snapshot("words-en", view: englishDesk.panel.contentView)
     englishDesk.present(.input)
     try snapshot("english", view: englishDesk.panel.contentView)
