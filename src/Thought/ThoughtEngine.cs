@@ -68,7 +68,7 @@ public sealed class ThoughtEngine
         return result;
     }
 
-    public Edit? Propose(string operation)
+    public Edit? Propose(string operation, bool english = false)
     {
         if (_text.Length == 0 || operation is not ("trim" or "comma" or "wrap")) return null;
         int[] elements = StringInfo.ParseCombiningCharacters(_text);
@@ -93,7 +93,8 @@ public sealed class ThoughtEngine
             start = offset;
             if (depth == 0 && pauses.Contains(offset))
             {
-                if (operation == "comma") return new Edit(offset, 0, "，");
+                if (operation == "comma")
+                    return new Edit(offset, 0, english ? (char.IsWhiteSpace(_text[offset]) ? "," : ", ") : "，");
                 break;
             }
         }
@@ -106,7 +107,7 @@ public sealed class ThoughtEngine
             "trim" => new Edit(start, _text.Length - start, ""),
             "wrap" when !(clause.StartsWith('（') && clause.EndsWith('）')) &&
                         !(clause.StartsWith('(') && clause.EndsWith(')'))
-                => new Edit(start, end - start, $"（{clause}）"),
+                => new Edit(start, end - start, english ? $"({clause})" : $"（{clause}）"),
             _ => null
         };
     }

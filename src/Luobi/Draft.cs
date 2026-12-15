@@ -18,7 +18,7 @@ internal sealed class Draft
     internal IReadOnlyList<Edit> Find(string replacement, string? original = null)
         => engine.Find(replacement, original);
 
-    internal Edit? Propose(string operation) => engine.Propose(operation);
+    internal Edit? Propose(string operation, bool english = false) => engine.Propose(operation, english);
 
     internal string? Preview(Edit edit)
     {

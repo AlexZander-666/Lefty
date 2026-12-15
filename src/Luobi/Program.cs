@@ -31,20 +31,38 @@ internal static class Program
             return 2;
         }
         if (probe) return 3;
+        // A compact text window needs no dedicated GPU surfaces or animation loop.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        if (!Testing)
+        {
+            using var session = new DesktopSession(AppearanceStore.Load(AppearanceStore.FilePath));
+            var resume = ThreadPool.RegisterWaitForSingleObject(wake, (_,_) =>
+                app.Dispatcher.BeginInvoke(new Action(session.ShowEntry)), null, -1, false);
+            app.Startup += (_, _) => session.Start();
+            try { return app.Run(); }
+            finally { resume.Unregister(null); }
+        }
+        if (Array.IndexOf(args, "--startup-only") >= 0)
+        {
+            using var launch = new DesktopSession(AppearanceProfile.Default);
+            app.Startup += async (_, _) =>
+            {
+                try { await Checks.Startup(launch); app.Shutdown(0); }
+                catch (Exception ex) { Console.WriteLine("FAIL " + ex); app.Shutdown(1); }
+            };
+            return app.Run();
+        }
         var panel = new Desk();
         app.MainWindow = panel;
         var signal = ThreadPool.RegisterWaitForSingleObject(wake, (_,_) =>
             app.Dispatcher.BeginInvoke(new Action(panel.Reveal)), null, -1, false);
-        if (Testing)
+        app.Startup += async (_, _) =>
         {
-            app.Startup += async (_, _) =>
-            {
-                try { await Checks.Run(panel, args); app.Shutdown(0); }
-                catch (Exception ex) { Console.WriteLine("FAIL " + ex); app.Shutdown(1); }
-            };
-        }
-        try { if (!Testing) panel.Show(); return app.Run(); }
+            try { await Checks.Run(panel, args); app.Shutdown(0); }
+            catch (Exception ex) { Console.WriteLine("FAIL " + ex); app.Shutdown(1); }
+        };
+        try { return app.Run(); }
         finally { signal.Unregister(null); panel.CleanUp(); }
     }
 }

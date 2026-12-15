@@ -11,12 +11,12 @@ try {
             'run', '--project', "tests/$name/$name.Tests.csproj", '-c', 'Release'
         )
     }
-    Invoke-LuobiDotnet $dotnet 'Luobi desktop build' @(
+    Invoke-LuobiDotnet $dotnet 'ZBW desktop build' @(
         'build', 'src/Luobi/Luobi.csproj', '--nologo', '-warnaserror', '-c', 'Release'
     )
-    Write-Host '==> Luobi integration self-test'
-    & '.\src\Luobi\bin\Release\net8.0-windows10.0.19041.0\Luobi.exe' --self-test | Write-Output
-    if ($LASTEXITCODE -ne 0) { throw "Luobi integration self-test failed (exit $LASTEXITCODE)." }
+    Write-Host '==> ZBW integration self-test'
+    & '.\src\Luobi\bin\Release\net8.0-windows10.0.19041.0\ZBW.exe' --self-test | Write-Output
+    if ($LASTEXITCODE -ne 0) { throw "ZBW integration self-test failed (exit $LASTEXITCODE)." }
     Write-Host 'All four Release checks passed.'
 }
 finally {

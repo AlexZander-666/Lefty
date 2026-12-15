@@ -13,12 +13,13 @@ namespace Luobi.Screen;
 
 public static class ScreenReader
 {
-    private static OcrEngine CreateEngine()
+    private static OcrEngine CreateEngine(bool preferEnglish)
     {
         // A Chinese recognizer can also read Latin characters in mixed captures.
         var languages = OcrEngine.AvailableRecognizerLanguages;
         var preferred = languages.OrderBy(l => l.LanguageTag switch
         {
+            var tag when preferEnglish && tag.StartsWith("en", StringComparison.OrdinalIgnoreCase) => -1,
             var tag when tag.StartsWith("zh-Hans", StringComparison.OrdinalIgnoreCase) => 0,
             var tag when tag.StartsWith("zh", StringComparison.OrdinalIgnoreCase) => 1,
             var tag when tag.StartsWith("en", StringComparison.OrdinalIgnoreCase) => 2,
@@ -32,7 +33,7 @@ public static class ScreenReader
         throw new InvalidOperationException("没有可用的 Windows OCR 语言。请在系统语言选项中安装中文或英文的光学字符识别功能。");
     }
 
-    public static async Task<string> RecognizeAsync(byte[] png)
+    public static async Task<string> RecognizeAsync(byte[] png, bool preferEnglish = false)
     {
         if (!png.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
             throw new InvalidOperationException("无法读取 PNG 图像，请重新框选。");
@@ -56,7 +57,7 @@ public static class ScreenReader
         {
             try
             {
-                var result = await CreateEngine().RecognizeAsync(bitmap);
+                var result = await CreateEngine(preferEnglish).RecognizeAsync(bitmap);
                 return string.Join(Environment.NewLine, result.Lines.Select(line => line.Text)).Trim();
             }
             catch (Exception ex) when (ex is COMException or ArgumentException)

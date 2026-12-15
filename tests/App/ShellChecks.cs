@@ -10,6 +10,37 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    internal static async Task Startup(DesktopSession session)
+    {
+        session.Start();
+        session.ShowEntry();
+        await Task.Delay(1500);
+        using var current = Process.GetCurrentProcess();
+        Expect(!session.WorkbenchLoaded && session.HasTray && Application.Current.MainWindow is Quick { IsVisible: true },
+            "only quick note and tray are needed at startup");
+        Console.WriteLine($"Keys: {session.Map.Entry}, {session.Map.Recent}, {session.Map.Desk}, {session.Map.Scan}");
+        Console.WriteLine($"Quick working set {current.WorkingSet64} bytes, private {current.PrivateMemorySize64} bytes");
+        var quick = (Quick)Application.Current.MainWindow;
+        quick.Entry.Text = "Quick launch";
+        quick.HandleKey(System.Windows.Input.Key.S, System.Windows.Input.ModifierKeys.Control);
+        Expect(!quick.IsVisible && quick.Count == 1, "save hides startup panel");
+        session.ShowRecent();
+        await Task.Delay(150);
+        Expect(!session.WorkbenchLoaded && quick.Recent.IsVisible, "history does not load workbench");
+        quick.Hide();
+        await Task.Delay(1500);
+        current.Refresh();
+        Console.WriteLine($"Hidden working set {current.WorkingSet64} bytes, private {current.PrivateMemorySize64} bytes");
+        session.ShowDesk();
+        await Task.Delay(250);
+        Expect(session.WorkbenchLoaded && !quick.IsVisible, "open workbench on demand");
+        session.ShowEntry();
+        await Task.Delay(200);
+        Expect(quick.IsVisible && quick.Count == 1 && quick.Entry.IsKeyboardFocused,
+            "return to quick note with history intact and ready to type");
+        session.Dispose();
+    }
+
     private static async Task MoreChecks(Desk panel)
     {
         var bounds = new System.Drawing.Rectangle(35,45,450,180);
@@ -31,8 +62,12 @@ internal static partial class Checks
             {
                 var line = await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8));
                 Expect(long.TryParse(line, out var handle) && handle != 0, "independent WPF fixture");
-                Native.SetForegroundWindow((nint)handle);
-                await Task.Delay(100);
+                Native.GetWindowThreadProcessId((nint)handle, out uint pid);
+                Expect(pid == receiver.Id, "verified WPF test process");
+                AllowSetForegroundWindow(receiver.Id);
+                receiver.StandardInput.WriteLine("focus");
+                Expect(await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(4)) == "focused" &&
+                    Native.GetForegroundWindow() == (nint)handle, "WPF fixture confirms editor focus");
                 Expect(panel.Bind(true, (nint)handle), "bind WPF: " + panel.Status.Text);
                 panel.Reveal();
                 await Task.Delay(80);
@@ -63,22 +98,30 @@ internal static partial class Checks
             Expect(other.ExitCode == 0 && panel.IsVisible && panel.Editor.Text == "我推荐这个。", "second launch resumes same draft");
         }
 
-        panel.MakeTray();
-        Expect(panel.HasTray, "tray created with app icon");
         var testWindow = panel.Handle();
-        bool reserved = Native.RegisterHotKey(testWindow, 77, 0x4003, 'V');
-        panel.RegisterKeys();
-        bool gotL = panel.HasKey('L'), gotO = panel.HasKey('O');
-        Expect(!panel.HasKey('V') && panel.Status.Text.Contains("冲突"), "hotkey conflict visible");
-        Console.WriteLine($"Ctrl+Alt key availability: L={gotL}, O={gotO}, V={reserved}");
+        var defaults = KeyMap.Default;
+        bool reserved = defaults.Pick.Register(testWindow, 77);
+        using var session = new DesktopSession(AppearanceProfile.Default, panel);
+        session.Start();
+        defaults = session.Map;
+        Console.WriteLine($"Active map: {defaults.Entry}, {defaults.Recent}, {defaults.Desk}, {defaults.Scan}");
+        Expect(session.HasTray, "tray created with app icon");
+        Expect(!session.HasKey('V') && panel.Status.Text.Contains("冲突"), "hotkey conflict visible");
+        Console.WriteLine($"Hotkey availability: entry/history={session.QuickKeysRegistered}, workspace={session.HasKey('L')}, capture={session.HasKey('O')}, pick={reserved}");
+        Expect(session.TryKeys(defaults) != null, "conflicting map not saved");
         if (reserved) Native.UnregisterHotKey(testWindow, 77);
-        panel.CleanUp();
-        Expect(!panel.HasTray, "tray removed");
-        foreach (char key in "LOV")
+        string? error = session.TryKeys(defaults);
+        if (error != null) Console.WriteLine("SKIP hotkeys already in use: " + error);
+        else Expect(session.QuickKeysRegistered && session.HasKey('V'), "complete map restored");
+        session.Dispose();
+        Expect(!session.HasTray, "tray removed");
+        if (error == null)
         {
-            if (!(key == 'L' ? gotL : key == 'O' ? gotO : reserved)) continue;
-            Expect(Native.RegisterHotKey(testWindow, 78, 0x4003, key), "released hotkey " + key);
-            Native.UnregisterHotKey(testWindow, 78);
+            foreach (var (id, key) in defaults.Global())
+            {
+                Expect(key.Register(testWindow, 78), "released hotkey " + key);
+                Native.UnregisterHotKey(testWindow, 78);
+            }
         }
     }
 
@@ -87,13 +130,18 @@ internal static partial class Checks
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
         var app = new Application();
         var field = new TextBox();
-        var window = new Window { Title = "落笔 · WPF 跨进程验证", Width = 270, Height = 85, ShowInTaskbar=false, Content = field };
+        var window = new Window { Title = "纸波纹 · WPF 跨进程验证", Width = 270, Height = 85, ShowInTaskbar=false, Content = field };
         window.ContentRendered += async (_, _) =>
         {
             window.Activate();
             field.Focus();
             Console.WriteLine((long)window.Handle());
             using var reader = new StreamReader(Console.OpenStandardInput());
+            if (await Task.Run(reader.ReadLine) != "focus") { window.Close(); return; }
+            window.Activate();
+            field.Focus();
+            await window.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Console.WriteLine(window.IsActive && field.IsKeyboardFocused ? "focused" : "inactive");
             if (await Task.Run(reader.ReadLine) == "read") Console.WriteLine(field.Text);
             window.Close();
         };

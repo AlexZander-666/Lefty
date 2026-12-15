@@ -33,6 +33,7 @@ internal static class Program
 
         using var draft = new Forms.Form { Text = "Delivery test draft", Width = 240, Height = 100 };
         draft.Show();
+        Forms.Application.DoEvents();
         using (var test = new Target("forms"))
         {
             foreach (string control in new[] { "plain", "rich" })
@@ -134,6 +135,14 @@ internal static class Program
         {
             AllowSetForegroundWindow(process.Id);
             Command(control);
+            // Foreground changes across input queues can arrive after the IPC
+            // acknowledgement. Wait for the fixture, never inspect another app.
+            var until = Environment.TickCount64 + 750;
+            while (window != 0 && GetForegroundWindow() != window && Environment.TickCount64 < until)
+            {
+                Forms.Application.DoEvents();
+                System.Threading.Thread.Sleep(15);
+            }
             if (window == 0 || GetForegroundWindow() != window)
                 throw new InvalidOperationException("Test window did not acquire foreground, no capture attempted.");
         }

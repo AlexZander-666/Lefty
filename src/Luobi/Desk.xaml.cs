@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
@@ -16,9 +15,7 @@ namespace Luobi;
 public partial class Desk : Window
 {
     private readonly Draft draft = new();
-    private readonly List<int> keys = new();
     private readonly DispatcherTimer pick = new() { Interval = TimeSpan.FromMilliseconds(20) };
-    private Forms.NotifyIcon? tray;
     private WriteTarget? current;
     private WriteTarget? target
     {
@@ -36,20 +33,28 @@ public partial class Desk : Window
     private System.Drawing.Point clickOrigin;
     private int pickVersion;
     private int revision;
-    private string conflicts = "";
+    internal string Conflicts { get; set; } = "";
+    internal KeyMap Shortcuts { get; set; } = KeyMap.Default;
+    internal event Action<AppearanceProfile>? ProfileChanged;
+    internal bool IsModal => studio != null || busy;
 
-    public Desk()
+    public Desk() : this(AppearanceProfile.Default) { }
+
+    internal Desk(AppearanceProfile initial)
     {
+        profile = initial;
         InitializeComponent();
+        Palette.Apply(this, profile.Current);
+        PinyinPad.Accepted += CommitCandidate;
+        InkPad.Accepted += CommitCandidate;
+        LatinPad.Accepted += CommitCandidate;
+        LatinPad.Backspace += EraseEnglish;
+        statusTimer.Tick += (_, _) => ClearStatus();
         SourceInitialized += (_, _) =>
         {
             hwnd = this.Handle();
             HwndSource.FromHwnd(hwnd)!.AddHook(Hotkey);
-            if (!Program.Testing)
-            {
-                RegisterKeys();
-                MakeTray();
-            }
+            ApplyAppearance(profile.Current);
         };
         if (!Program.Testing)
         {
@@ -59,7 +64,11 @@ public partial class Desk : Window
         Loaded += (_, _) => Editor.Focus();
         RefreshTarget();
         SizeChanged += (_, _) => KeepOnScreen();
-        DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(KeepOnScreen));
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (appearance.Outline.Length > 0) ApplyAppearance(appearance);
+            KeepOnScreen();
+        }));
         Closing += (_, e) => { if (!quitting) { e.Cancel = true; Fold(); } };
     }
 
@@ -75,6 +84,7 @@ public partial class Desk : Window
 
     internal void ConstrainLayout(double available)
     {
+        if (appearance.Outline.Length > 0) return;
         Viewport.MaxHeight = Math.Max(140, available - 28);
         double reserve = Drawer.IsVisible ? (Tools.IsVisible ? 404 : Query.IsVisible ? 350 : 305) : 245;
         Editor.MinHeight = available < 570 && Drawer.IsVisible ? 55 : 100;
@@ -82,26 +92,22 @@ public partial class Desk : Window
         ResultScroll.MaxHeight = Math.Clamp(available - reserve - Editor.MaxHeight, 58, 176);
     }
 
-    internal void RegisterKeys()
-    {
-        foreach (int key in new[] { (int)'L', (int)'O', (int)'V' })
-        {
-            if (Native.RegisterHotKey(hwnd, key, 0x4003, (uint)key)) keys.Add(key);
-            else conflicts += (char)key + " ";
-        }
-        if (conflicts.Length > 0) Inform("热键冲突：" + conflicts + "，请用托盘或窗口按钮。", true);
-    }
-
     private nint Hotkey(nint h, int msg, nint w, nint l, ref bool handled)
     {
-        if (msg != 0x0312 || !keys.Contains((int)w) || Program.Testing) return 0;
-        handled = true;
-        DispatchShortcut((int)w);
+        if (msg != 0x0312 || Program.Testing) return 0;
+        if (w == 'K' && armed)
+        {
+            handled = true;
+            ConfirmTyping();
+            return 0;
+        }
         return 0;
     }
 
     internal void DispatchShortcut(int shortcut)
     {
+        if (CancelTyping()) return;
+        if (studio != null) { if (studio.IsVisible) studio.Activate(); return; }
         if (busy) return;
         if (waiting) { EndPick(); Reveal(); Inform("已取消选择。"); return; }
         switch (shortcut)
@@ -122,26 +128,10 @@ public partial class Desk : Window
         }
     }
 
-    internal bool HasTray => tray?.Visible == true && tray.Icon != null;
-    internal bool HasKey(int key) => keys.Contains(key);
-    internal void MakeTray()
-    {
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("打开落笔    Ctrl+Alt+L", null, (_, _) => Reveal());
-        menu.Items.Add("屏幕取词    Ctrl+Alt+O", null, (_, _) => BeginScan());
-        menu.Items.Add("使用指南", null, (_, _) => { Reveal(); ShowHelp(); });
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("退出并清除草稿", null, (_, _) => Quit());
-        tray = new Forms.NotifyIcon
-        {
-            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!),
-            Text = "落笔 · Ctrl+Alt+L 续写", ContextMenuStrip = menu, Visible = true
-        };
-        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Reveal(); };
-    }
-
     internal void Reveal()
     {
+        CancelTyping();
+        if (studio != null) { if (studio.IsVisible) studio.Activate(); return; }
         if (busy) return;
         if (waiting) EndPick();
         Show();
@@ -152,42 +142,30 @@ public partial class Desk : Window
 
     internal void Fold()
     {
+        CancelTyping();
         StopFollowing();
         if (waiting) EndPick();
         CloseDrawer();
         Hide();
     }
 
-    private void Quit()
-    {
-        if (Editor.Text.Length != 0 && MessageBox.Show(this, "退出将清除内存中的草稿，确定退出吗？",
-            "落笔", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        CleanUp();
-        Application.Current.Shutdown();
-    }
-
     internal void CleanUp()
     {
         if (quitting) return;
         quitting = true;
+        CancelTyping();
+        statusTimer.Stop();
         StopFollowing();
         target = null;
         EndPick();
-        foreach (int key in keys) Native.UnregisterHotKey(hwnd, key);
-        keys.Clear();
-        if (tray != null)
-        {
-            tray.Visible = false;
-            tray.ContextMenuStrip?.Dispose();
-            tray.Icon?.Dispose();
-            tray.Dispose();
-        }
     }
 
     private void WindowKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
+            if (CancelTyping()) { e.Handled = true; return; }
+            if (PinyinPad.IsVisible && PinyinPad.ClearComposition()) { e.Handled = true; return; }
             if (waiting) { EndPick(); Inform("已取消选择。"); }
             else if (Drawer.IsVisible) { CloseDrawer(); Editor.Focus(); }
             else Fold();
@@ -196,7 +174,14 @@ public partial class Desk : Window
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
             if (e.Key == Key.E) { ShowTools(); e.Handled = true; }
+            if (e.Key == Key.OemComma) { OpenStudio(); e.Handled = true; }
             if (e.Key == Key.Enter && Editor.IsKeyboardFocused) { Deliver(); e.Handled = true; }
+        }
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) &&
+            e.Key is Key.D1 or Key.D2 or Key.D3 or Key.D4)
+        {
+            ShowInput(e.Key == Key.D1 ? TypeMode : e.Key == Key.D2 ? InkMode : e.Key == Key.D3 ? SymbolMode : EnglishMode);
+            e.Handled = true;
         }
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None &&
             (Query.IsKeyboardFocused || New.IsKeyboardFocused || Old.IsKeyboardFocused) &&
@@ -210,14 +195,15 @@ public partial class Desk : Window
 
     private void HeaderDrag(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed && !e.Handled) DragMove();
+        if (e.LeftButton == MouseButtonState.Pressed && !e.Handled &&
+            (e.OriginalSource == Surface || e.OriginalSource == Shell || Header.IsMouseOver)) DragMove();
     }
     private void PinClick(object sender, RoutedEventArgs e)
     {
         StopFollowing();
         Topmost = !Topmost;
-        PinTitle.Text = Topmost ? "已置顶" : "置顶";
-        Pin.Background = Topmost ? new SolidColorBrush(Color.FromRgb(232,243,235)) : Brushes.Transparent;
+        PinTitle.Text = this.T(Topmost ? "已置顶" : "置顶");
+        Pin.FontWeight = Topmost ? FontWeights.SemiBold : FontWeights.Normal;
         Editor.Focus();
     }
     private void FoldClick(object sender, RoutedEventArgs e) => Fold();
@@ -233,11 +219,12 @@ public partial class Desk : Window
     private void DraftChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsInitialized) return;
+        CancelTyping();
         revision++;
         string value = Editor.Text;
         draft.Set(value, Editor.CaretIndex, Environment.TickCount64);
         Hint.Visibility = value.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Amount.Text = new StringInfo(value).LengthInTextElements + " 字";
+        CountText();
         if (Tools.IsVisible || Query.IsVisible) CloseDrawer();
         RefreshTarget();
     }
@@ -273,16 +260,56 @@ public partial class Desk : Window
         }
         catch (Exception) { Inform("无法打开默认浏览器，草稿保留。", true); }
     }
-    private void Inform(string message, bool error = false)
+    private void CountText()
     {
-        Status.Text = message;
-        Status.Foreground = new SolidColorBrush(error ? Color.FromRgb(155,61,31) : Color.FromRgb(65,104,86));
+        Amount.Text = Editor.Text.Length == 0 ? "" : new StringInfo(Editor.Text).LengthInTextElements +
+            (appearance.English ? " chars" : " 字");
+    }
+
+    private void UpdateLabels()
+    {
+        PinTitle.Text = this.T(Topmost ? "已置顶" : "置顶");
+        FollowTitle.Text = this.T(followTimer.IsEnabled ? "双光标 · 开" : "双光标");
+        CountText();
+        RefreshTarget();
+        UpdateShortcutHints();
+    }
+
+    private string HintKeys(string text) => System.Text.RegularExpressions.Regex.Replace(text,
+        @"Ctrl\+Alt\+[LOKV]", match => (match.Value[^1] switch
+        {
+            'L' => Shortcuts.Desk, 'O' => Shortcuts.Scan, 'K' => Shortcuts.Simulate, _ => Shortcuts.Pick
+        }).ToString());
+
+    internal void UpdateShortcutHints()
+    {
+        Pick.ToolTip = HintKeys(this.T("选择输入框  Ctrl+Alt+V"));
+        Scan.ToolTip = HintKeys(this.T("屏幕取词  Ctrl+Alt+O"));
+    }
+
+    internal void Inform(string message, bool error = false)
+    {
+        statusTimer.Stop();
+        Status.Text = HintKeys(this.T(message));
+        Status.Visibility = Visibility.Visible;
+        FitEditor();
+        Status.SetResourceReference(ForegroundProperty, error ? "Ink" : "Secondary");
+        Status.FontWeight = error ? FontWeights.SemiBold : FontWeights.Normal;
+        if (!waiting && !error && !followTimer.IsEnabled) statusTimer.Start();
+        if (appearance.Outline.Length > 0 && !Drawer.IsVisible) Status.BringIntoView();
     }
 
     private void RefreshTarget()
     {
-        Destination.Text = target == null ? "尚未选择输入框" : "写到  ·  " + target.Label;
+        BindingRow.Visibility = target != null || waiting ? Visibility.Visible : Visibility.Collapsed;
+        FitEditor();
+        Destination.Text = waiting ? this.T("请单击要写入的文本框…") : target == null ? "" :
+            appearance.English ? "To  ·  " + target.EnglishLabel :
+            "写到  ·  " + target.Label;
         Destination.ToolTip = Destination.Text;
+        Pick.Content = this.T(waiting ? "取消选择" : "选择落点");
+        Pick.Visibility = target == null ? Visibility.Visible : Visibility.Collapsed;
+        Write.Visibility = target != null ? Visibility.Visible : Visibility.Collapsed;
         Detach.Visibility = target == null ? Visibility.Collapsed : Visibility.Visible;
         Write.IsEnabled = target != null && Editor.Text.Length > 0 && !waiting && !busy;
         DragText.IsEnabled = Editor.Text.Length > 0 && !waiting && !busy;
@@ -297,6 +324,7 @@ public partial class Desk : Window
     private void PickClick(object sender, RoutedEventArgs e) => StartPick();
     internal void StartPick()
     {
+        CancelTyping();
         StopFollowing();
         if (waiting) { EndPick(); Inform("已取消选择。"); return; }
         CloseDrawer();
@@ -305,7 +333,6 @@ public partial class Desk : Window
         clicked = false;
         deadline = Environment.TickCount64 + 15000;
         RefreshTarget();
-        Destination.Text = "请单击要写入的文本框…";
         Inform("15 秒内选择，Ctrl+Alt+L 取消。");
         pick.Start();
     }
@@ -366,7 +393,7 @@ public partial class Desk : Window
         }
         catch (Exception) { reason = "无法核验此输入框。"; }
         RefreshTarget();
-        if (notify) Inform(target == null ? reason + " 可手动复制。" : "请确认落点。写入不会代按回车。", target == null);
+        if (notify) Inform(target == null ? this.T(reason) + (appearance.English ? " Try copying." : " 可手动复制。") : "请确认落点。写入不会代按回车。", target == null);
         return target != null;
     }
 

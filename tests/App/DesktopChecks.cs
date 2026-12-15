@@ -50,6 +50,17 @@ internal static partial class Checks
             Console.WriteLine("Layout path: " + snapshots);
         }
         Basics();
+        SketchChecks();
+        SilhouetteChecks();
+        await StudioChecks();
+        await QuickChecks();
+        EnglishChecks();
+        ShortcutEditorChecks();
+        ConfirmationChecks();
+        MenuChecks();
+        await InkChecks();
+        PhoneticChecks();
+        PreferenceChecks();
         if (args.Contains("--capture-fixture")) await CaptureFixture();
         Expect(Snip.Normalize(new System.Windows.Point(25,60), new System.Windows.Point(-240,5),
             new Rectangle(-120, 0, 520, 400)) == new Rectangle(-120, 5, 145, 55), "reverse snip and negative monitor coordinates");
@@ -59,6 +70,7 @@ internal static partial class Checks
             panel.Show();
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             Save(panel, "start");
+            await AppearanceChecks(panel);
             panel.DispatchShortcut('L');
             Expect(!panel.IsVisible, "shortcut hides active panel");
             panel.DispatchShortcut('L');
@@ -144,16 +156,19 @@ internal static partial class Checks
             panel.DispatchShortcut('L');
             Expect(panel.Status.Text.Contains("取消选择"), "cancel pending target with shortcut");
             await VerifyDelivery(panel);
+            await TypingChecks(panel);
             await MoreChecks(panel);
         }
         finally { panel.CleanUp(); panel.Close(); }
-        Console.WriteLine($"Luobi self-test passed {count} checks.");
+        Console.WriteLine($"ZBW self-test passed {count} checks.");
     }
 
     // Explicit QA only. Read the client area of the synthetic reference window,
     // never the desktop as a whole. Do not write the image or recognized text.
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint WindowFromPoint(System.Drawing.Point point);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     private static async Task CaptureFixture()
     {
@@ -161,7 +176,7 @@ internal static partial class Checks
         using var bitmap = new Bitmap(data);
         using var source = new Forms.Form
         {
-            Text = "落笔取词验证", StartPosition = Forms.FormStartPosition.CenterScreen,
+            Text = "纸波纹取词验证", StartPosition = Forms.FormStartPosition.CenterScreen,
             ClientSize = bitmap.Size, FormBorderStyle = Forms.FormBorderStyle.None,
             ShowInTaskbar = false, TopMost = true, BackgroundImageLayout = Forms.ImageLayout.None,
             BackgroundImage = bitmap, BackColor = Color.White
@@ -197,16 +212,18 @@ internal static partial class Checks
             string? ready = await Receive();
             Expect(long.TryParse(ready, out long handle) && handle != 0, "independent receiver");
             // Never inspect a personal window if a user switches focus.
-            Native.SetForegroundWindow((nint)handle);
-            await Task.Delay(100);
+            Native.GetWindowThreadProcessId((nint)handle, out uint pid);
+            Expect(pid == child.Id, "verified delivery test process");
+            AllowSetForegroundWindow(child.Id);
+            child.StandardInput.WriteLine("edit");
+            Expect(await Receive() == "edit", "receiver activated its own field");
             if (Native.GetForegroundWindow() != (nint)handle)
                 throw new InvalidOperationException("Test receiver did not gain focus.");
             panel.FollowClick(null, null);
             child.StandardInput.WriteLine("button");
             Expect(await Receive() == "button", "reference window ready");
             Expect(await panel.ResumeAfterClick((nint)handle), "keyboard returns to draft after reading");
-            Native.SetForegroundWindow((nint)handle);
-            await Task.Delay(80);
+            AllowSetForegroundWindow(child.Id);
             child.StandardInput.WriteLine("edit");
             Expect(await Receive() == "edit", "independent text focus");
             Expect(!await panel.ResumeAfterClick((nint)handle) && Native.GetForegroundWindow() == (nint)handle, "never refocus from edit");
@@ -215,7 +232,8 @@ internal static partial class Checks
             Save(panel,"bound");
             Expect(panel.Deliver(), "write to selected receiver: " + panel.Status.Text);
             child.StandardInput.WriteLine("read");
-            Expect(await Receive() == "甲我推荐这个。乙", "actual cross-process text");
+            var actual = await Receive();
+            Expect(actual == "甲我推荐这个。乙", $"actual cross-process text (length {actual?.Length}, draft {panel.Editor.Text.Length})");
             Expect(!panel.Deliver() && panel.Editor.Text == "我推荐这个。", "one binding per write");
         }
         finally
@@ -231,7 +249,7 @@ internal static partial class Checks
     internal static void ReceiveFixture()
     {
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
-        using var window = new Forms.Form { Text = "落笔 · 自测接收窗口", Width=310, Height=100, ShowInTaskbar=false };
+        using var window = new Forms.Form { Text = "纸波纹 · 自测接收窗口", Width=310, Height=100, ShowInTaskbar=false };
         using var box = new Forms.TextBox { Text = "甲乙", Dock=Forms.DockStyle.Fill, Multiline=true };
         window.Controls.Add(box);
         using var button = new Forms.Button { Text = "测试参考资料", Dock = Forms.DockStyle.Bottom };
@@ -248,7 +266,13 @@ internal static partial class Checks
                 if (action == "read") { Console.WriteLine(box.Text); break; }
                 window.Activate();
                 if (action == "button") button.Focus();
-                else { box.Focus(); box.Select(1,0); }
+                else
+                {
+                    if (action == "password") { box.Multiline = false; box.PasswordChar = '*'; }
+                    box.ReadOnly = action == "readonly";
+                    box.Focus();
+                    box.Select(1,0);
+                }
                 Console.WriteLine(action);
             }
             window.Close();

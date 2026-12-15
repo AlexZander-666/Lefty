@@ -1,0 +1,12 @@
+<UserControl x:Class="Luobi.EnglishPad" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:ClassModifier="internal"
+ Foreground="{DynamicResource Ink}" Focusable="True" InputMethod.IsInputMethodEnabled="False">
+ <StackPanel>
+  <TextBlock x:Name="Guide" Foreground="{DynamicResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="3,0,3,5"/>
+  <Grid x:Name="KeyGrid" Height="160">
+   <Grid.RowDefinitions>
+    <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+   </Grid.RowDefinitions>
+  </Grid>
+ </StackPanel>
+</UserControl>

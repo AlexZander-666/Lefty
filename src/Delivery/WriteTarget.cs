@@ -25,6 +25,7 @@ public sealed class WriteTarget : IDisposable
     private bool disposed;
 
     public string Label { get; }
+    public string EnglishLabel { get; }
     public nint WindowHandle { get; }
     public bool RequiresForeground => element != null;
 
@@ -58,8 +59,9 @@ public sealed class WriteTarget : IDisposable
             });
         }
         using var process = Process.GetProcessById((int)pid);
-        Label = process.ProcessName + " · " + (element != null ? "WPF 文本框" : rich ? "富文本框" : "文本框");
-        if (title.Length > 0) Label += " · " + title;
+        string caption = title.Length == 0 ? "" : " · " + title;
+        Label = process.ProcessName + " · " + (element != null ? "WPF 文本框" : rich ? "富文本框" : "文本框") + caption;
+        EnglishLabel = process.ProcessName + " · " + (element != null ? "WPF text field" : rich ? "Rich text" : "Text field") + caption;
         if (element == null) watch = new FocusWatch(pid, thread, focus);
         try { VerifyWindow(true); }
         catch { Dispose(); throw; }

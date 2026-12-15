@@ -2,7 +2,7 @@
 
 参考 [web-pinyin-ime 的词库处理说明](https://github.com/dongyuwei/web-pinyin-ime#the-pinyin-dict-source)，直接取用 [Android PinyinIME 的原始词频表](https://android.googlesource.com/platform/packages/inputmethods/PinyinIME/+/49aebad1c1cfbbcaa9288ffed5161e79e57c3679/jni/data/rawdict_utf16_65105_freq.txt)。上游版本固定在 2014 年的提交，适合常用字词，流行词及专有名词可能缺失。原始版权声明和 Apache 2.0 许可见 [PinyinIME-NOTICE.txt](../../../docs/licenses/PinyinIME-NOTICE.txt)。
 
-落笔修改了数据的筛选、排序、权重、编码与压缩方式。保留第三列为 0 的 55,320 项，以拼音和首字母匹配，保留音节边界，使用负对数词频作为分词成本。单独嵌入压缩词表，首次查询时才加载。原生 WPF 界面和本地候选检索不依赖浏览器、Android 服务、第三方运行时或外部请求。应用名作为本地词条单独添加，不回写词表。
+纸波纹修改了数据的筛选、排序、权重、编码与压缩方式。保留第三列为 0 的 55,320 项，以拼音和首字母匹配，保留音节边界，使用负对数词频作为分词成本。单独嵌入压缩词表，首次查询时才加载。原生 WPF 界面和本地候选检索不依赖浏览器、Android 服务、第三方运行时或外部请求。应用名作为本地词条单独添加，不回写词表。
 
 在此目录使用 Python 3.11 可重建 `pinyin.gz`。常规构建和输入无需 Python 或网络。
 

@@ -1,0 +1,136 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Luobi;
+
+internal static partial class Checks
+{
+    private static readonly Point[] Ticket = {
+        new(0,0), new(1,0), new(1,.4), new(.93,.5), new(1,.6),
+        new(1,1), new(0,1), new(0,.6), new(.07,.5), new(0,.4)
+    };
+
+    private static void PreferenceChecks()
+    {
+        var directory = Directory.CreateTempSubdirectory("Luobi-appearance-");
+        string file = Path.Combine(directory.FullName, "appearance.json");
+        try
+        {
+            Expect(AppearanceStore.Load(file) == AppearanceProfile.Default, "fresh preferences");
+            var style = new Appearance(true, "#BAE0EA", Ticket, 1.8);
+            Expect(AppearanceStore.Save(file, new(style)), "save custom silhouette");
+            var loaded = AppearanceStore.Load(file).Current;
+            Expect(loaded.Dark && loaded.Accent == style.Accent && loaded.Aspect == style.Aspect &&
+                loaded.Outline.SequenceEqual(Ticket), "restart restores vertices and colors");
+            Expect(!AppearanceStore.Save(file, new(style with { Accent = "#AABBZZ" })) &&
+                AppearanceStore.Load(file).Current.Dark, "invalid edit leaves saved profile intact");
+            Expect(!AppearanceStore.Save(file, new(style, false)), "free profile rejects custom shape and accent");
+            Expect(AppearanceStore.Save(file, new(Appearance.Default, false, style)) &&
+                AppearanceStore.Load(file) is { ProPreview: false, SavedPro.Dark: true }, "saved Pro design survives free mode");
+            var shortcuts = KeyMap.Default with { Recent = new(System.Windows.Input.Key.R, System.Windows.Input.ModifierKeys.Alt) };
+            Expect(AppearanceStore.Save(file, new(Appearance.Default with { Ivory = true, English = true }, false, style, shortcuts)) &&
+                AppearanceStore.Load(file) is { Current.Ivory: true, Current.English: true } restored && restored.Shortcuts == shortcuts,
+                "language, ivory, shortcuts and previous Pro design survive restart");
+            File.WriteAllText(file, "{");
+            Expect(AppearanceStore.Load(file) == AppearanceProfile.Default, "damaged preferences recover");
+            File.WriteAllText(file, new string(' ', 100_000));
+            Expect(AppearanceStore.Load(file) == AppearanceProfile.Default, "oversize preferences recover");
+            Expect(AppearanceStore.Save(file, AppearanceProfile.Default) &&
+                AppearanceStore.Load(file).Current.Outline.Length == 0, "reset persists");
+            Expect(Palette.OnAccent(Colors.Yellow) == Colors.Black && Palette.OnAccent(Colors.Navy) == Colors.White,
+                "accent contrast on light and dark colors");
+        }
+        finally { File.Delete(file); directory.Delete(); }
+    }
+
+    private static async Task AppearanceChecks(Desk panel)
+    {
+        async Task Render()
+        {
+            await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
+            panel.UpdateLayout();
+        }
+        Expect(panel.Editor.IsVisible && panel.Pick.IsVisible && !panel.Write.IsVisible &&
+            !panel.Follow.IsVisible && !panel.Status.IsVisible, "minimal unbound surface");
+        panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Render();
+        Expect(panel.Follow.IsVisible && panel.Customize.IsVisible && panel.DragText.IsVisible, "more reveals tools");
+        Save(panel, "more");
+        panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        panel.Editor.Text = "保留草稿与选区";
+        panel.Editor.Select(2, 2);
+        var style = new Appearance(true, "#E9D4AD", Ticket, 1.8);
+        panel.ApplyAppearance(style);
+        await Render();
+        Save(panel, "custom");
+        Expect(panel.Editor.SelectedText == "草稿" && !panel.Follow.IsVisible, "customizations preserve selection");
+        Expect(panel.Shell.Clip != null && panel.Shell.InputHitTest(new Point(3, panel.Shell.ActualHeight / 2)) == null,
+            "notch excludes input outside silhouette");
+        Expect(panel.Editor.IsVisible && panel.Editor.ActualWidth > 250 && panel.Viewport.ScrollableHeight < 1,
+            "custom window fits core controls");
+        panel.ShowTools();
+        await Render();
+        Save(panel, "custom-tools");
+        Expect(panel.New.IsKeyboardFocused, "custom tools retain input focus");
+        panel.Fold();
+        panel.Reveal();
+        panel.ApplyAppearance(Appearance.Default);
+        await Render();
+        Expect(panel.Shell.Clip == null && panel.Editor.Text == "保留草稿与选区" && panel.Editor.IsKeyboardFocused,
+            "restore rectangular window without losing draft");
+        panel.Editor.Select(2,2);
+        panel.ApplyAppearance(Appearance.Default with { Ivory = true, English = true });
+        await Render();
+        Expect(panel.Title == "Zephyr" && panel.Pick.Content is "Pick target" && panel.Editor.SelectedText == "草稿" &&
+            ((SolidColorBrush)panel.Surface.Background).Color == Color.FromRgb(247,243,232), "live language and full ivory palette");
+        panel.Editor.Text = "Bring the blue notebook.";
+        panel.Editor.CaretIndex = panel.Editor.Text.Length;
+        async Task CheckEnglish(string state)
+        {
+            await Render();
+            Save(panel, state);
+            EnglishSurface(panel, state);
+        }
+        panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await CheckEnglish("more-en");
+        panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await CheckEnglish("english");
+        Expect(panel.LatinPad.IsVisible && panel.LatinPad.IsKeyboardFocusWithin, "English UI opens English input first");
+        panel.InkMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await CheckEnglish("ink-en");
+        panel.SymbolMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await CheckEnglish("symbols-en");
+        Expect(((Button)panel.Characters.Children[0]).Content is ",", "English punctuation palette");
+        panel.TypeMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await CheckEnglish("pinyin-en");
+        panel.ShowHelp();
+        await CheckEnglish("help-en");
+        panel.ShowTools();
+        panel.Old.Text = "blue";
+        panel.New.Text = "green";
+        await CheckEnglish("edit-en");
+        panel.Fold();
+        panel.Reveal();
+        await panel.ReadPng(Sample());
+        Expect(panel.Query.IsVisible && panel.Results.Children.Count > 0, "English OCR returns selectable text");
+        await CheckEnglish("capture-en");
+        panel.Fold();
+        panel.Reveal();
+        panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Expect(panel.PinyinPad.IsVisible, "explicit input mode selection takes priority until language changes");
+        panel.InputMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        panel.ApplyAppearance(Appearance.Default);
+        await Render();
+        panel.Editor.Clear();
+        panel.Editor.IsUndoEnabled = false;
+        panel.Editor.IsUndoEnabled = true;
+        await InputChecks(panel);
+    }
+}

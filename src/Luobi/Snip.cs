@@ -13,15 +13,15 @@ namespace Luobi;
 internal sealed class Snip : Window
 {
     private readonly System.Windows.Shapes.Path shade = new()
-        { Fill = new SolidColorBrush(Color.FromArgb(86, 0, 19, 14)), IsHitTestVisible = false };
+        { Fill = new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), IsHitTestVisible = false };
     private readonly System.Windows.Shapes.Rectangle frame = new()
-        { Stroke = Brushes.MediumSpringGreen, StrokeThickness = 2, IsHitTestVisible = false };
+        { Stroke = Brushes.White, StrokeThickness = 2, IsHitTestVisible = false };
     private Point? start;
     private D.Rectangle? result;
 
-    internal Snip(D.Rectangle bounds)
+    internal Snip(D.Rectangle bounds, bool english = false)
     {
-        Title = "落笔 · 框选文字";
+        Title = Ui.Translate("纸波纹 · 框选文字", english);
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         ResizeMode = ResizeMode.NoResize;
@@ -33,10 +33,10 @@ internal sealed class Snip : Window
         var hint = new Border
         {
             Margin = new Thickness(12), Padding = new Thickness(14,9,14,9),
-            Background = new SolidColorBrush(Color.FromRgb(15,83,66)),
+            Background = new SolidColorBrush(Color.FromRgb(32,32,32)),
             CornerRadius = new CornerRadius(9), VerticalAlignment = VerticalAlignment.Top,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new TextBlock { Text = "拖动框选文字     ·     Esc 或右键取消", FontSize = 15, Foreground = Brushes.White }
+            Child = new TextBlock { Text = Ui.Translate("拖动框选文字     ·     Esc 或右键取消", english), FontSize = 15, Foreground = Brushes.White }
         };
         Content = new Grid { Children = { shade, layer, hint } };
         SourceInitialized += (_, _) => Native.SetWindowPos(this.Handle(), -1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0040);
@@ -74,9 +74,9 @@ internal sealed class Snip : Window
         return r.Width < 6 || r.Height < 6 ? null : r;
     }
 
-    internal static D.Rectangle? Choose()
+    internal static D.Rectangle? Choose(bool english)
     {
-        var snip = new Snip(Forms.SystemInformation.VirtualScreen);
+        var snip = new Snip(Forms.SystemInformation.VirtualScreen, english);
         snip.ShowDialog();
         return snip.result;
     }

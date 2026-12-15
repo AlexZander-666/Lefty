@@ -44,11 +44,11 @@ public partial class Desk
         if (waiting) EndPick();
         CloseDrawer();
         Topmost = true;
-        PinTitle.Text = "已置顶";
-        Pin.Background = new SolidColorBrush(Color.FromRgb(232,243,235));
+        PinTitle.Text = this.T("已置顶");
+        Pin.FontWeight = FontWeights.SemiBold;
         Editor.Focus();
-        FollowTitle.Text = "双光标 · 开";
-        Follow.Background = new SolidColorBrush(Color.FromRgb(197,234,215));
+        FollowTitle.Text = this.T("双光标 · 开");
+        Follow.SetResourceReference(BackgroundProperty, "Paper");
         Inform("点击参考窗口，键盘将回到草稿。");
         followTimer.Start();
     }
@@ -61,7 +61,7 @@ public partial class Desk
         reference = 0;
         lastClick = 0;
         pressed = checking = false;
-        FollowTitle.Text = "双光标";
+        FollowTitle.Text = this.T("双光标");
         Follow.Background = Brushes.Transparent;
         Inform(reason ?? "双光标已关闭。");
     }
@@ -160,7 +160,7 @@ public partial class Desk
         }
         reference = window;
         Editor.Focus();
-        Inform("键盘在落笔。点击「双光标」可关闭。");
+        Inform("键盘在纸波纹。点击「双光标」可关闭。");
         return true;
     }
 }
