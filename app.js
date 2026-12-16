@@ -20,8 +20,8 @@
   const english = () => document.documentElement.lang === 'en';
   const t = (zh, en) => english() ? en : zh;
   const system = navigator.userAgentData?.platform || navigator.platform || '';
-  let desktop = /Mac/.test(system) && !(navigator.maxTouchPoints > 1) ? 'mac' :
-    /Win/.test(system) ? 'win' : 'other';
+  let desktop = /mac/i.test(system) && !(navigator.maxTouchPoints > 1) ? 'mac' :
+    /win/i.test(system) ? 'win' : 'other';
   let platform = desktop === 'other' ? 'source' : desktop;
   // A new Mac release can predate the hourly CNB sync. Pin the verified
   // mirror by digest and keep newer builds on their official URL until checked.
