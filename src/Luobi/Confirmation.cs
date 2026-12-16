@@ -82,12 +82,11 @@ internal static class Confirmation
                 Children = { CancelAction, AcceptAction }
             };
             var content = new StackPanel { Children = { header, Message, actions } };
-            Content = Surface = new Border
+            Content = Surface = new PixelFrame
             {
                 Margin = new Thickness(12), Padding = new Thickness(22, 20, 22, 20),
-                Background = Tone("Paper"), BorderBrush = Tone("Edge"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(18), Child = content,
-                Effect = new DropShadowEffect { ShadowDepth = 3, BlurRadius = 14, Opacity = .2 }
+                Background = Tone("Paper"), BorderBrush = Tone("Ink"), BorderThickness = new Thickness(1),
+                Child = content
             };
             FocusManager.SetFocusedElement(this, CancelAction);
             Loaded += (_, _) => CancelAction.Focus();
@@ -101,7 +100,7 @@ internal static class Confirmation
             // chrome and locale-specific labels out of this themed dialog.
             var face = new Border
             {
-                Background = Tone(background), CornerRadius = new CornerRadius(9),
+                Background = Tone(background),
                 BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
                 MinWidth = 88, Padding = new Thickness(16, 8, 16, 8),
                 Child = new TextBlock

@@ -32,5 +32,21 @@ internal static partial class Checks
             "co-installed programs retain their shared registry settings");
         Expect(UninstallRegistry.Candidates(app with { Publisher = "示例公司", Name = "示例编辑器" }, []).Length == 4,
             "exact Chinese product and publisher names are supported");
+        var versioned = new InstalledProgram(
+            @"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Everything",
+            "Everything 1.4.1.1032 (x86)", "1.4.1.1032", "voidtools", "", @"C:\Program Files (x86)\Everything");
+        var scope = new UninstallFolders.Scope([@"C:\Program Files (x86)"], []);
+        var products = UninstallRegistry.Candidates(versioned, [], scope);
+        Expect(products.Length == 8 && products.Count(k => k.EndsWith(@"\voidtools\Everything", StringComparison.Ordinal)) == 4 &&
+            products.All(k => k.EndsWith(@"\voidtools\Everything", StringComparison.Ordinal) ||
+                k.EndsWith(@"\voidtools\Everything 1.4.1.1032 (x86)", StringComparison.Ordinal)),
+            "registry variants stay strictly under the publisher and product in both views");
+        foreach (string name in new[] { "Everything (Beta)", "Everything 2025", "Everything Helper", "Everything 1.3 (x64)" })
+            Expect(!UninstallRegistry.Candidates(versioned with { Name = name }, [], scope)
+                .Any(k => k.EndsWith(@"\voidtools\Everything", StringComparison.Ordinal)),
+                "edition names, intrinsic digits and inconsistent versions are not stripped");
+        Expect(!UninstallRegistry.Candidates(versioned, [other with { Name = "Everything (x64)" }], scope)
+            .Any(k => k.EndsWith(@"\voidtools\Everything", StringComparison.Ordinal)),
+            "a second installation keeps its registry data even if the publisher differs");
     }
 }

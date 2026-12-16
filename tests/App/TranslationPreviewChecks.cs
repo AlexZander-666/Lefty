@@ -47,10 +47,10 @@ internal static partial class Checks
             for (int i = 0; i < 150 && !completed(); ++i) await Task.Delay(20);
             Expect(completed(), message);
         }
-        void Snapshot(string name, bool choosing = false)
+        void Snapshot(string name)
         {
             host.UpdateLayout();
-            Expect(preview.IsVisible && (choosing ? preview.ActualHeight is >= 33 and <= 41 : preview.ActualHeight is >= 80 and <= 88) &&
+            Expect(preview.IsVisible && preview.ActualHeight is >= 80 and <= 88 &&
                 preview.Dismiss.ActualWidth >= 24 && preview.Copy.ActualWidth > 30, "preview sizing " + name);
             if (preview.Targets.IsVisible)
                 Expect(preview.ToEnglish.TranslatePoint(new Point(preview.ToEnglish.ActualWidth, 0), preview).X <=
@@ -106,17 +106,20 @@ internal static partial class Checks
             preview.Configure(true, true);
             editor.Text = "Meet 明天";
             int before = requests.Count;
-            await Task.Delay(520);
-            Expect(requests.Count == before && preview.Targets.IsVisible && !preview.Status.IsVisible && !preview.Copy.IsEnabled &&
+            await WaitFor(() => requests.Count > before && preview.Copy.IsEnabled, "translate mixed text without a click");
+            Expect(requests.Count == before + 1 && requests[^1].English && preview.Targets.IsVisible && !preview.Status.IsVisible &&
                 preview.ToChinese.Content is "To Chinese" && preview.ToEnglish.Content is "To English",
-                "mixed text waits for a direction");
-            Snapshot("mixed-dark", choosing: true);
+                "mixed text defaults to English");
+            Snapshot("mixed-dark");
             Click(preview.ToChinese);
             host.UpdateLayout();
             Expect(!requests[^1].English && preview.Output.Text.StartsWith("明天见") &&
                 preview.Output.ExtentHeight > preview.Output.ViewportHeight, "scroll a long Chinese result");
             preview.Output.Select(0, 2);
             Expect(preview.Output.SelectedText == "明天", "translation is selectable");
+            editor.Text += "呀";
+            await WaitFor(() => preview.Copy.IsEnabled, "apply a manual Chinese target to the next edit");
+            Expect(!requests[^1].English && requests[^1].Text == editor.Text, "manual Chinese target survives mixed edits");
             Click(preview.ToEnglish);
             Expect(requests[^1].English && preview.Output.Text == "See you tomorrow.", "switch the mixed target");
             editor.Text += "!";
@@ -140,12 +143,21 @@ internal static partial class Checks
             Snapshot("ivory");
             Expect(ReferenceEquals(preview.Card.Background, host.Resources["Layer"]) &&
                 ReferenceEquals(preview.Output.Foreground, host.Resources["Ink"]), "preview follows theme changes");
+            void Compose(RoutedEvent phase, TextCompositionAutoComplete mode = TextCompositionAutoComplete.Off) =>
+                editor.RaiseEvent(new TextCompositionEventArgs(
+                InputManager.Current.PrimaryKeyboardDevice, new TextComposition(InputManager.Current, editor, "", mode))
+                { RoutedEvent = phase });
+            Compose(TextCompositionManager.PreviewTextInputStartEvent, TextCompositionAutoComplete.On);
+            Expect(preview.Copy.IsEnabled, "ordinary keys leave the preview alone until the draft changes");
+            Compose(TextCompositionManager.PreviewTextInputStartEvent);
+            Expect(preview.IsVisible && !preview.Copy.IsEnabled && !preview.Targets.IsEnabled &&
+                preview.Output.Text.Length == 0, "IME preedit retires the previous translation without a layout jump");
+            Compose(TextCompositionManager.PreviewTextInputEvent);
+            await WaitFor(() => preview.Copy.IsEnabled && preview.Targets.IsEnabled, "resume mixed translation after IME");
+            Expect(!requests[^1].English, "preedit preserves the chosen mixed language target");
             editor.Clear();
             Expect(!preview.IsVisible && preview.Output.Text == "", "empty draft clears translation");
             before = requests.Count;
-            void Compose(RoutedEvent phase) => editor.RaiseEvent(new TextCompositionEventArgs(
-                InputManager.Current.PrimaryKeyboardDevice, new TextComposition(InputManager.Current, editor, ""))
-                { RoutedEvent = phase });
             Compose(TextCompositionManager.PreviewTextInputStartEvent);
             editor.Text = "ni";
             await Task.Delay(520);

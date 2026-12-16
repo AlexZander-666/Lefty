@@ -77,7 +77,9 @@ internal static partial class Checks
         Expect(!quick.IsVisible && !desk.IsVisible && quick.Count == 1, "saving quick note leaves both windows hidden");
         session.ShowRecent();
         await Task.Delay(150);
-        Expect(!desk.IsVisible && quick.Recent.IsVisible, "history stays separate from workbench");
+        Expect(!desk.IsVisible && quick.Recent.IsVisible &&
+            quick.CopyHint.Text.Contains("Ctrl+D") && quick.ClearRecent.Content is string clearHint && clearHint.Contains("Ctrl+Shift+2"),
+            "history stays separate from the workbench and shows both history shortcuts");
         quick.Hide();
         await Task.Delay(150);
         current.Refresh();
@@ -316,6 +318,12 @@ internal static partial class Checks
                 Expect(await receiver.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(4)) == "focused" &&
                     Native.GetForegroundWindow() == (nint)handle, "WPF fixture confirms editor focus");
                 panel.Reveal();
+                // Keep the verified receiver alive until activation crosses
+                // the input queues. Closing it early can activate a third HWND.
+                for (int i = 0; i < 40 && (!panel.IsActive || !panel.Editor.IsKeyboardFocused ||
+                    Native.GetForegroundWindow() != panel.Handle()); ++i) await Task.Delay(20);
+                Expect(panel.IsActive && panel.Editor.IsKeyboardFocused && Native.GetForegroundWindow() == panel.Handle(),
+                    "workspace owns keyboard focus before closing the WPF receiver");
                 panel.RunFeature(Feature.Pick);
                 panel.RunFeature(Feature.Deliver);
                 Expect(!panel.Write.IsVisible && !panel.Pick.IsVisible && !panel.BindingRow.IsVisible &&
@@ -329,7 +337,8 @@ internal static partial class Checks
                 if (!receiver.HasExited)
                 {
                     receiver.StandardInput.Close();
-                    if (!receiver.WaitForExit(2000)) receiver.Kill();
+                    try { await receiver.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+                    catch (TimeoutException) when (!receiver.HasExited) { receiver.Kill(); }
                 }
             }
         }
@@ -404,7 +413,7 @@ internal static partial class Checks
         Console.WriteLine($"Hotkey availability: entry/history={session.QuickKeysRegistered}, workspace={session.HasKey('L')}, capture={session.HasKey('O')}");
         Expect(session.TryKeys(defaults) != null, "conflicting map not saved");
         if (reserved) Native.UnregisterHotKey(testWindow, 77);
-        // Exercise a complete registration even where another program owns Ctrl+1 to Ctrl+3.
+        // Probe alternatives for all six global commands and the separate typing confirmation.
         var probe = defaults;
         string? error = session.TryKeys(probe);
         if (error != null)
@@ -413,15 +422,18 @@ internal static partial class Checks
             const ModifierKeys testMods = ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift;
             var free = Enumerable.Range((int)Key.A, 26).Select(k => new Chord((Key)k, testMods))
                 .Where(chord => chord.Register(testWindow, 79) && Native.UnregisterHotKey(testWindow, 79))
-                .Take(6).ToArray();
-            if (free.Length == 6)
+                .Take(7).ToArray();
+            if (free.Length == 7)
             {
-                probe = new(free[0], free[1], free[2], free[3], free[4], free[5], defaults.Save);
+                probe = (defaults with { Entry = free[0], Recent = free[1], Desk = free[2], Scan = free[3], Simulate = free[4] })
+                    .WithKeys(Feature.Scroll, [free[5]]).WithKeys(Feature.Record, [free[6]]);
                 error = session.TryKeys(probe);
             }
         }
         if (error != null) Console.WriteLine("SKIP hotkeys already in use: " + error);
-        else Expect(session.QuickKeysRegistered && session.HasKey('O') && !session.HasKey('V'), "complete map restored");
+        else Expect(session.QuickKeysRegistered && session.HasKey('O') && !session.HasKey('V') &&
+            probe.Global().Count() == 6 && probe.Global().All(item => session.HasKey(item.Id)),
+            "complete map including scrolling and recording restored");
         session.Dispose();
         Expect(!session.HasTray, "tray removed");
         if (error == null)

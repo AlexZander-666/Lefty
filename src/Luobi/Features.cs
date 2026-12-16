@@ -13,7 +13,7 @@ internal enum Feature
     OpenImage, ClipboardImage, PinImage, PinText, HidePins, ShowPins, ClosePins,
     PinCapture, CopyCapture, CopyFull, Markup, Qr, Table, Paddle, Ocr, SaveImage,
     Comma, Wrap, Trim, Detach, More, Tutorial, Help, Updates, ResetAppearance,
-    CopyNote, ClearRecent, Favorites, Shortcuts, Mold, Translate, MinerU, Uninstall, FileSearch
+    CopyNote, ClearRecent, Favorites, Shortcuts, Mold, Translate, MinerU, Uninstall, FileSearch, Logo, Avatar
 }
 
 [Flags]
@@ -24,9 +24,16 @@ internal static class Features
     // Keep saved enum values, bindings and placements readable for paused tools.
     internal static bool MoldAvailable => false;
     internal static bool MinerUAvailable => false;
+#if LEFTY_LITE
+    internal static bool TranslationAvailable => false;
+#else
+    internal static bool TranslationAvailable => true;
+#endif
     internal static bool Available(Feature f) => f switch
     {
+        Feature.Translate => TranslationAvailable,
         Feature.Mold => MoldAvailable,
+        Feature.Copy or Feature.Follow or Feature.Drag or Feature.Logo => false,
         Feature.MinerU => MinerUAvailable,
         Feature.Pick or Feature.Deliver or Feature.Help or Feature.Edit or Feature.OpenDesk or Feature.Undo or Feature.Clear
             or Feature.Window or Feature.Monitor or Feature.Delay
@@ -35,6 +42,10 @@ internal static class Features
         _ => true
     };
     internal static readonly Feature[] All = Enum.GetValues<Feature>().Where(Available).ToArray();
+    // Both editions share a profile. Preserve a full-edition binding in Lite
+    // without registering, displaying or dispatching the dormant command.
+    internal static readonly Feature[] ProfileCommands = TranslationAvailable ? All :
+        Enum.GetValues<Feature>().Where(f => f == Feature.Translate || Available(f)).ToArray();
     internal static readonly Feature[] Defaults = [Feature.Voice, Feature.Scan, Feature.Translate];
 
     internal static KeyScope Context(Feature f) => f switch
@@ -43,8 +54,8 @@ internal static class Features
         Feature.Window or Feature.Monitor or Feature.Delay or Feature.Scroll or Feature.Record or
         Feature.Board or Feature.PinImage or Feature.PinText => KeyScope.Global,
         Feature.Simulate => KeyScope.Confirm,
-        Feature.Voice or Feature.Save or Feature.Appearance or Feature.Copy or Feature.Pin or
-        Feature.Follow or Feature.Drag or Feature.Search or Feature.StartTyping or Feature.VoiceSettings or
+        Feature.Voice or Feature.Save or Feature.Appearance or Feature.Pin or
+        Feature.Search or Feature.StartTyping or Feature.VoiceSettings or
         Feature.ImageTools or Feature.More or Feature.Tutorial or Feature.Updates or Feature.ResetAppearance or
         Feature.Favorites or Feature.Shortcuts or Feature.Translate or Feature.Uninstall or Feature.FileSearch => KeyScope.Both,
         Feature.OpenDesk => KeyScope.Quick,
@@ -60,7 +71,7 @@ internal static class Features
 
     internal static bool CanPin(Feature f) => Available(f) && Enum.IsDefined(f);
     internal static bool IsCapture(Feature f) => f is >= Feature.PinCapture and <= Feature.SaveImage;
-    internal static bool OnBar(Feature f) => Context(f) is not (KeyScope.Quick or KeyScope.History or KeyScope.Confirm)
+    internal static bool OnBar(Feature f) => Available(f) && Context(f) is not (KeyScope.Quick or KeyScope.History or KeyScope.Confirm)
         && !IsCapture(f) && f is not (Feature.Deliver or Feature.Detach or Feature.Desk or Feature.More);
 
     internal static string Scope(Feature f, bool english)
@@ -82,7 +93,49 @@ internal static class Features
     {
         var (zh, en) = f switch
         {
+            Feature.Entry => ("说写就写", "Jot It Down"),
+            Feature.Recent => ("最近", "Memory Lane"),
+            Feature.Desk => ("闪现", "Peekaboo"),
+            Feature.Scan => ("截个der", "Snap It"),
+            Feature.Simulate => ("真敲了啊", "Go for It"),
+            Feature.Save => ("保存", "Save"),
+            Feature.Voice => ("听我说", "Talk to Type"),
+            Feature.Appearance => ("皮肤", "Make It Mine"),
+            Feature.Pin => ("钉住", "Pin It"),
+            Feature.Search => ("搜它", "Look It Up"),
+            Feature.StartTyping => ("不让粘贴？", "Type for Me"),
+            Feature.VoiceSettings => ("语音设置", "Voice Settings"),
+            Feature.ImageTools => ("拍点啥", "Screen Grabs"),
+            Feature.Scroll => ("一截到底", "The Long Shot"),
+            Feature.Record => ("开录", "Roll Camera"),
+            Feature.PinCapture => ("贴这儿", "Stick It Here"),
+            Feature.CopyCapture => ("抄张图", "Copy Pic"),
+            Feature.CopyFull => ("全抄走", "Grab All Text"),
+            Feature.More => ("还有呢", "More Goodies"),
+            Feature.Tutorial => ("动画教程", "Animated Tour"),
+            Feature.Updates => ("有新活吗", "What’s New?"),
+            Feature.ResetAppearance => ("打回原形", "Back to Basics"),
+            Feature.CopyNote => ("复制所选", "Copy Selected"),
+            Feature.ClearRecent => ("清空最近", "Clear Recent"),
+            Feature.Favorites => ("好喜欢", "My Faves"),
+            Feature.Shortcuts => ("一键搞定", "Hotkeys"),
+            Feature.Translate => ("啥意思", "What’s That Mean?"),
+            Feature.Uninstall => ("滚", "Good Riddance"),
+            Feature.FileSearch => ("找个东西", "Where’s My File?"),
+            Feature.Avatar => ("Lefty", "Lefty"),
+            _ => (Description(f, false), Description(f, true))
+        };
+        return english ? en : zh;
+    }
+
+    // Stable descriptions double as search aliases and the accessible explanation.
+    internal static string Description(Feature f, bool english)
+    {
+        var (zh, en) = f switch
+        {
             Feature.Entry => ("快写", "Quick note"),
+            Feature.Logo => ("Léfty", "Léfty"),
+            Feature.Avatar => ("左撇子像素小人", "Left-handed pixel pal"),
             Feature.Recent => ("最近记录", "Recent notes"),
             Feature.Desk => ("显示或收起工作台", "Toggle workspace"),
             Feature.Scan => ("截图", "Capture"),
@@ -137,7 +190,7 @@ internal static class Features
             Feature.ResetAppearance => ("恢复默认外观", "Restore default appearance"),
             Feature.CopyNote => ("复制所选记录", "Copy selected note"),
             Feature.ClearRecent => ("清空最近记录", "Clear recent notes"),
-            Feature.Favorites => ("常用功能", "Favorites"),
+            Feature.Favorites => ("功能", "Features"),
             Feature.Shortcuts => ("快捷键", "Shortcuts"),
             Feature.Mold => ("捏一捏", "Mold"),
             Feature.Translate => ("中英互译", "Translate"),

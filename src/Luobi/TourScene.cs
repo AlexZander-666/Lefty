@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 namespace Luobi;
 
 // All scenes use synthetic data and drawing primitives, never live commands.
-internal sealed class TourScene : FrameworkElement
+internal sealed partial class TourScene : FrameworkElement
 {
     private static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
         nameof(Progress), typeof(double), typeof(TourScene),
@@ -20,12 +20,14 @@ internal sealed class TourScene : FrameworkElement
     private static readonly Brush Mint = new SolidColorBrush(Color.FromRgb(207, 242, 227));
     private static readonly Brush DarkPaper = new SolidColorBrush(Color.FromRgb(35, 35, 35));
     private static readonly Brush Rust = new SolidColorBrush(Color.FromRgb(174, 82, 47));
-    private static readonly ImageBrush Mark = new(new BitmapImage(new Uri("pack://application:,,,/Mark.png")));
     private TourPage page;
     private bool english, removed;
     private KeyMap map = KeyMap.Default;
 
     public TourScene() { }
+    internal bool ShowsHeaderIcon(Feature feature) =>
+        (feature != Feature.Translate || Features.TranslationAvailable) && map.Enabled(feature);
+
     internal double Progress
     {
         get => (double)GetValue(ProgressProperty);
@@ -47,7 +49,13 @@ internal sealed class TourScene : FrameworkElement
     internal void Play()
     {
         SetValue(ProgressProperty, 1d);
-        double duration = page is TourPage.VoiceModels or TourPage.Recording or TourPage.Uninstall ? 5 : 3.6;
+        double duration = page switch
+        {
+            TourPage.Capture => 8,
+            TourPage.Arrange or TourPage.Scroll => 6,
+            TourPage.VoiceModels or TourPage.Recording or TourPage.Uninstall => 5,
+            _ => 3.6
+        };
         var run = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(duration)) { FillBehavior = FillBehavior.Stop };
         Timeline.SetDesiredFrameRate(run, 30);
         BeginAnimation(ProgressProperty, run);
@@ -63,6 +71,7 @@ internal sealed class TourScene : FrameworkElement
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double time = Progress;
         string L(string zh, string en) => english ? en : zh;
+        string NameOf(Feature feature) => Features.Name(feature, english);
         double Phase(double start, double end) => Math.Clamp((time - start) / (end - start), 0, 1);
         double Ease(double start, double end)
         {
@@ -70,7 +79,7 @@ internal sealed class TourScene : FrameworkElement
             return v * v * (3 - 2 * v);
         }
         void Box(double x, double y, double w, double h, Brush fill, double r = 9, Pen? outline = null) =>
-            dc.DrawRoundedRectangle(fill, outline, new Rect(x,y,w,h), r,r);
+            dc.DrawRectangle(fill, outline, new Rect(x,y,w,h));
         void Card(double x, double y, double w, double h)
         {
             dc.PushOpacity(.08);
@@ -105,6 +114,25 @@ internal sealed class TourScene : FrameworkElement
             dc.Pop();
             dc.Pop();
         }
+        void HomeHeader()
+        {
+            Card(31,12,404,150);
+            dc.DrawImage(Wordmark.Bolt,new Rect(48,25,21,21));
+            dc.PushOpacityMask(Wordmark.Mask);
+            Box(74,24,51,22,ink,0);
+            dc.Pop();
+            double left = 148;
+            foreach (var f in new[] { Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate })
+            {
+                if (!ShowsHeaderIcon(f)) continue;
+                Icon(f,left,36,ink);
+                left += 34;
+            }
+            if (map.Enabled(Feature.StartTyping) && map.Enabled(Feature.Simulate)) Icon(Feature.StartTyping,336,36,ink);
+            Icon(Feature.More,370,36,ink);
+            Box(398,35,15,2,ink);
+            Box(49,113,366,1,line);
+        }
         void Check(double x, double y, string name, bool selected)
         {
             Box(x,y-8,16,16,selected ? Jade : paper,4,new Pen(selected ? Jade : muted,1));
@@ -116,16 +144,14 @@ internal sealed class TourScene : FrameworkElement
             }
             Text(name,x+25,y,ink,14);
         }
-        void Tool(ref double right, double y, Feature f, string name, double width, bool active)
+        void PointerAt(double x, double y, bool pressed = false)
         {
-            if (!map.Enabled(f)) return;
-            right -= width;
-            Box(right,y-17,width,34,DarkPaper,7);
-            if (active) Box(right+3,y-14,width-6,28,Brushes.White,5);
-            Brush fg = active ? DarkPaper : Brushes.White;
-            Icon(f,right+18,y,fg);
-            Text(name,right+33,y,fg,13);
-            right -= 3;
+            dc.PushTransform(new TranslateTransform(x,y));
+            if (pressed) dc.DrawEllipse(null,new Pen(Sky,1.5),default,8,8);
+            dc.PushTransform(new ScaleTransform(.75,.75));
+            dc.DrawGeometry(Brushes.Black,new Pen(Brushes.White,1.8) { LineJoin = PenLineJoin.Round },Pointer);
+            dc.Pop();
+            dc.Pop();
         }
         void PointAt(double x, double y, double click)
         {
@@ -140,20 +166,6 @@ internal sealed class TourScene : FrameworkElement
             dc.Pop();
             dc.Pop();
         }
-        void Modes(bool recording)
-        {
-            double right = 440;
-            if (page == TourPage.Capture)
-            {
-                Box(331,119,109,34,DarkPaper,7);
-                Text(L("隐藏左助 B","Hide Lefty B"),385,136,Brushes.White,13,true);
-                right = 328;
-            }
-            Tool(ref right,136,Feature.Record,L("录屏 R","Record R"),105,recording);
-            Tool(ref right,136,Feature.Scroll,L("长截图 S","Scroll S"),103,false);
-            Tool(ref right,136,Feature.Scan,L("截图 A","Capture A"),111,!recording);
-        }
-
         string note = L("明天下午三点见", "Meet tomorrow at 3");
         string revised = L("明天下午四点见", "Meet tomorrow at 4");
         string location = L("湖边书店", "Lakeside Books");
@@ -163,31 +175,17 @@ internal sealed class TourScene : FrameworkElement
         {
             Card(64,32,338,114);
             Text(L("恢复已移除的功能", "Restore removed tools"),233,64,ink,17,true);
-            Label(L("托盘菜单 → 常用功能", "Tray menu → Favorites"),233,106,190,true);
+            Label(L("托盘菜单 → ", "Tray menu → ") + NameOf(Feature.Favorites),233,106,224,true);
         }
         else switch (page)
         {
             case TourPage.Workspace:
-                Card(31,12,404,150);
-                dc.PushOpacityMask(Mark);
-                Box(48,25,21,21,ink,0);
-                dc.Pop();
-                double left = 92;
-                foreach (var f in new[] { Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate })
-                {
-                    if (!map.Enabled(f)) continue;
-                    Icon(f,left,36,ink);
-                    left += 34;
-                }
-                if (map.Enabled(Feature.StartTyping) && map.Enabled(Feature.Simulate)) Icon(Feature.StartTyping,336,36,ink);
-                Icon(Feature.More,370,36,ink);
-                Box(398,35,15,2,ink);
+                HomeHeader();
                 Type(note,54,84,Phase(.02,.38));
-                Box(49,113,366,1,line);
                 double pos = 61;
                 double slide = Ease(.56,.81);
                 bool moving = map.Enabled(Feature.Favorites);
-                foreach (var f in new[] { Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Copy, Feature.Follow, Feature.Shortcuts })
+                foreach (var f in new[] { Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Search, Feature.Shortcuts })
                 {
                     if (!map.Enabled(f) && !(f == Feature.Scan && (map.Enabled(Feature.Record) || map.Enabled(Feature.Scroll)))) continue;
                     Icon(f,pos + (moving ? slide*34 : 0),137,ink);
@@ -201,11 +199,57 @@ internal sealed class TourScene : FrameworkElement
                     PointAt(x+3,y+3,.48);
                 }
                 break;
+            case TourPage.Arrange:
+            {
+                HomeHeader();
+                Text(note,54,83,ink,16);
+                if (map.Enabled(Feature.Voice)) Icon(Feature.Voice,61,137,ink);
+                if (map.Enabled(Feature.Scan)) Icon(Feature.Scan,95,137,ink);
+                bool open = time is >= .10 and < .24 or >= .88;
+                bool home = time is >= .44 and < .61;
+                bool draggingOut = time is >= .24 and < .44;
+                bool draggingBack = time is >= .61 and < .82;
+                bool target = open || time is >= .74 and < .87;
+                if (target)
+                {
+                    Box(355,21,30,30,Mint,8,new Pen(Jade,1));
+                    Icon(Feature.More,370,36,Jade);
+                }
+                if (open)
+                {
+                    Card(255,54,164,81);
+                    Box(262,61,150,33,Mint,7);
+                    Icon(Feature.Simulate,280,77,Jade);
+                    Text(NameOf(Feature.Simulate),300,77,Jade,14);
+                    if (map.Enabled(Feature.Tutorial))
+                    {
+                        Icon(Feature.Tutorial,280,111,ink);
+                        Text(NameOf(Feature.Tutorial),300,111,ink,14);
+                    }
+                }
+                if (home || draggingOut || draggingBack)
+                {
+                    double outward = Ease(.24,.44), back = Ease(.61,.82);
+                    double x = 280 - 151*outward + 241*back;
+                    double y = 77 + 60*outward - 101*back - (Math.Sin(Math.PI*outward) + Math.Sin(Math.PI*back))*9;
+                    if (draggingOut) Box(114,122,30,30,Mint,8,new Pen(Jade,1));
+                    Box(x-15,y-15,30,30,Mint,8,new Pen(Jade,1));
+                    Icon(Feature.Simulate,x,y,Jade);
+                    PointerAt(x+4,y+3,!home);
+                }
+                else if (open)
+                {
+                    double toItem = time < .24 ? Ease(.1,.2) : Ease(.88,.98);
+                    PointerAt(370 - 86*toItem,36 + 44*toItem);
+                }
+                else PointerAt(370,36,time is > .07 and < .10 or > .85 and < .88);
+                break;
+            }
             case TourPage.QuickNote:
                 double rise = Ease(.65,.82);
                 Card(49,43-rise*8,368,60);
                 Type(note, 75,73-rise*8, Phase(.06,.55));
-                Label(map.Save.Valid ? map.Save.ToString() : L("保存", "Save"), 233,134,210,time >= .62);
+                Label(map.Save.Valid ? map.Save.ToString() : NameOf(Feature.Save), 233,134,210,time >= .62);
                 if (!map.Save.Valid) PointAt(263,134,.62);
                 dc.PushOpacity(rise);
                 Text(L("已复制", "Copied"), 377,65,muted,14,true);
@@ -213,7 +257,7 @@ internal sealed class TourScene : FrameworkElement
                 break;
             case TourPage.Recent:
                 Card(60,17,346,140);
-                Text(L("最近记录", "Recent"),82,42,muted,14);
+                Text(NameOf(Feature.Recent),82,42,muted,14);
                 Box(71,59 + 40*Ease(.12,.38),324,39,Mint);
                 Text(location,86,78,time < .27 ? Jade : ink);
                 Text(note,86,119,time >= .27 ? Jade : ink);
@@ -233,8 +277,8 @@ internal sealed class TourScene : FrameworkElement
                 double progress = Phase(.28,.76);
                 Box(61,101,344,5,line,2);
                 Box(61,101,344*progress,5,Jade,2);
-                Text(progress == 1 ? L("已就绪", "Ready") : L("共享引擎 + 模型", "Engine + model"),62,132,muted,14);
-                Label(progress is > 0 and < 1 ? L("暂停", "Pause") : L("下载所选", "Download"),260,132,106,progress == 0);
+                Text(progress == 1 ? L("已安装", "Installed") : L("共享引擎 + 模型", "Engine + model"),62,132,muted,14);
+                Label(progress is > 0 and < 1 ? L("暂停", "Pause") : L("下载", "Download"),260,132,106,progress == 0);
                 Label(L("应用", "Apply"),365,132,82,progress == 1);
                 PointAt(267,130,.28);
                 PointAt(372,130,.88);
@@ -253,7 +297,7 @@ internal sealed class TourScene : FrameworkElement
                         Box(76 + i * 7,47 - height / 2,4,height,Rust,2);
                     }
                 }
-                else if (time < .1) Text(L("点击听写", "Dictate"),73,47,muted);
+                else if (time < .1) Text(NameOf(Feature.Voice),73,47,muted);
                 else Text(L("听写完成", "Transcribed"),73,47,muted);
                 PointAt(372,47,.43);
                 Box(72,72,322,1,line);
@@ -262,36 +306,125 @@ internal sealed class TourScene : FrameworkElement
                 dc.Pop();
                 break;
             case TourPage.Capture:
-                Card(21,12,424,94);
-                Box(43,29,162,5,line,2);
-                Box(43,84,321,5,line,2);
-                double select = Ease(.06,.43);
-                Box(39,40,388*select,36*select,Mint,3,new Pen(Jade,1.5));
-                Text(location,52,58,select > .85 ? Jade : ink,17);
-                dc.DrawEllipse(Jade,null,new Point(39+388*select,40+36*select),4,4);
-                if (time < .43)
+            {
+                Card(21,8,424,102);
+                Text(location,52,42,ink,17);
+                Text(L("周六 15:00","Saturday, 3 PM"),52,76,muted,15);
+                Text("1234 5678",315,76,muted,16);
+                double select = Ease(.02,.17);
+                var corner = new Point(35 + 396*select,20 + 78*select);
+                Box(35,20,396*select,78*select,Brushes.Transparent,0,new Pen(Sky,2));
+                if (time < .17)
                 {
-                    Modes(false);
+                    PointerAt(corner.X,corner.Y,true);
                     break;
                 }
-                dc.PushOpacity(Ease(.43,.54));
-                double right = 450;
-                Tool(ref right,133,Feature.CopyFull,L("复制识别全文 X","Copy recognized text X"),english ? 177 : 137,false);
-                double ocr = right-38;
-                Tool(ref right,133,Feature.Scan,L("取词 O","OCR O"),84,time >= .75);
-                Tool(ref right,133,Feature.PinCapture,L("贴图 P","Pin P"),80,false);
-                Tool(ref right,133,Feature.CopyCapture,L("复制 C","Copy C"),86,false);
-                PointAt(ocr,132,.75);
-                dc.Pop();
+                for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                    if (i != 1 || j != 1)
+                        dc.DrawEllipse(Sky,new Pen(Brushes.White,1.3),new Point(35+198*i,20+39*j),3,3);
+                var bar = CaptureTools(dc,time);
+                Point from = new(220,68), to = new(english ? 179 : 135,42), label = new(232,42);
+                Point patchStart = new(309,64), patchEnd = new(405,88);
+                Point Travel(Point a, Point b, double start, double end) => a + (b-a)*Ease(start,end);
+                if (time >= .32)
+                    new CaptureMark(MarkKind.Arrow,Color.FromRgb(238,66,64),2.6,
+                        new[] { from,Travel(from,to,.32,.40) },"").Draw(dc);
+                if (time >= .53)
+                {
+                    string annotation = L("这里见", "Meet here");
+                    Text(annotation[..(int)(annotation.Length*Phase(.53,.61))],label.X,label.Y,Scarlet,17);
+                }
+                if (time is >= .75 and < .84)
+                    dc.DrawRectangle(null,new Pen(Scarlet,2),new Rect(patchStart,Travel(patchStart,patchEnd,.75,.84)));
+                else if (time >= .84)
+                {
+                    Box(patchStart.X,patchStart.Y,96,24,paper,0);
+                    for (int i = 0; i < 12; i++)
+                    for (int j = 0; j < 3; j++)
+                    {
+                        dc.PushOpacity(.14 + ((i*3+j*7+i*j)%5)*.11);
+                        Box(patchStart.X+8*i,patchStart.Y+8*j,8,8,ink,0);
+                        dc.Pop();
+                    }
+                }
+                if (time >= .91)
+                {
+                    Box(bar.Save.X-70,103,110,23,DarkPaper,6,new Pen(Brushes.DimGray,1));
+                    Text("Ctrl+S   ·   PNG",bar.Save.X-15,114.5,Brushes.White,13,true);
+                }
+                var mouse = time switch
+                {
+                    < .25 => Travel(corner,bar.Arrow,.17,.25),
+                    < .32 => Travel(bar.Arrow,from,.26,.32),
+                    < .40 => Travel(from,to,.32,.40),
+                    < .47 => Travel(to,bar.Text,.40,.47),
+                    < .61 => Travel(bar.Text,label,.48,.53),
+                    < .69 => Travel(label,bar.Mosaic,.61,.69),
+                    < .75 => Travel(bar.Mosaic,patchStart,.70,.75),
+                    < .84 => Travel(patchStart,patchEnd,.75,.84),
+                    _ => Travel(patchEnd,bar.Save,.84,.93)
+                };
+                if (time < .98)
+                    PointerAt(mouse.X,mouse.Y,time is >= .32 and < .40 or >= .75 and < .84 or >= .93);
                 break;
+            }
+            case TourPage.Scroll:
+            {
+                var document = ScrollRows();
+                double distance = 48 * (Ease(.16,.32) + Ease(.40,.56) + Ease(.64,.80));
+                Text(L("在选区内向下滚动","Scroll down inside the frame"),139,19,ink,14,true);
+                dc.PushClip(new RectangleGeometry(new Rect(19,38,240,96)));
+                dc.PushTransform(new TranslateTransform(19,38-distance));
+                dc.DrawDrawing(document);
+                dc.Pop();
+                dc.Pop();
+                dc.DrawRectangle(null,new Pen(Sky,2),new Rect(19,38,240,96));
+                Text(L("Enter 完成     Esc 取消","Enter to finish     Esc to cancel"),139,155,muted,13,true);
+                double wheel = Phase(.16,.32) + Phase(.40,.56) + Phase(.64,.80);
+                PointerAt(194,75);
+                if (time is >= .16 and < .8)
+                {
+                    double y = 88 + 12*(wheel%1);
+                    var arrow = new Pen(Sky,2);
+                    dc.DrawLine(arrow,new Point(225,y-16),new Point(225,y));
+                    dc.DrawLine(arrow,new Point(220,y-5),new Point(225,y));
+                    dc.DrawLine(arrow,new Point(230,y-5),new Point(225,y));
+                }
+                if (time < .08) break;
+                const double ratio = .65;
+                double captured = (96 + distance)*ratio;
+                var thumbnail = new Rect(289,11,240*ratio,captured);
+                dc.PushClip(new RectangleGeometry(thumbnail));
+                dc.PushTransform(new TranslateTransform(289,11));
+                dc.PushTransform(new ScaleTransform(ratio,ratio));
+                dc.DrawDrawing(document);
+                dc.Pop();
+                dc.Pop();
+                dc.Pop();
+                dc.DrawRectangle(null,new Pen(Sky,2),thumbnail);
+                if (distance > 0)
+                    dc.DrawRectangle(null,new Pen(Latest,2),new Rect(290,12+distance*ratio,240*ratio-2,96*ratio-2));
+                break;
+            }
             case TourPage.Recording:
                 Card(23,12,420,151);
                 double region = Ease(.27,.53);
-                Box(46,28,196*region,75*region,Mint,5,new Pen(Jade,1.5));
+                Box(46,28,196*region,75*region,Mint,0,new Pen(Sky,2));
                 Text(location,58,54,region > .85 ? Jade : ink,17);
                 Box(59,78,143,5,region > .85 ? Jade : line,2);
-                Modes(time >= .24 || (!map.Enabled(Feature.Scan) && !map.Enabled(Feature.Scroll)));
-                PointAt(388,134,.24);
+                if (time < .54)
+                {
+                    double start = 392;
+                    if (map.Enabled(Feature.Scan)) start -= 32;
+                    if (map.Enabled(Feature.Scroll)) start -= 32;
+                    Box(start-17,121,435-start+17,32,DarkPaper,8);
+                    if (map.Enabled(Feature.Scan)) { Icon(Feature.Scan,start,137,Brushes.White); start += 32; }
+                    if (map.Enabled(Feature.Scroll)) Icon(Feature.Scroll,start,137,Brushes.White);
+                    Icon(Feature.Record,392,137,time >= .24 ? Sky : Brushes.White);
+                    Text("×",420,137,Brushes.White,22,true);
+                    PointAt(392,136,.24);
+                }
                 dc.PushOpacity(Ease(.54,.62));
                 Card(255,24,174,85);
                 Icon(Feature.Record,279,47,ink);
@@ -320,17 +453,21 @@ internal sealed class TourScene : FrameworkElement
                 dc.Pop();
                 break;
             case TourPage.Typing:
-                Text(L("模拟手动输入", "Simulate typing"),233,31,muted,15,true);
+                Icon(Feature.Simulate,131,30,ink);
+                Text(NameOf(Feature.Simulate),151,30,ink,15);
+                if (map.Simulate.Valid) Text(L("30 秒内确认","Confirm within 30s"),321,30,muted,14,true);
                 Card(51,53,364,55);
                 if (map.Simulate.Valid)
                 {
-                    Type(revised,76,80,Phase(.32,.87));
-                    Label(map.Simulate.ToString(),233,141,210,time >= .28);
+                    if (time < .25) Text(L("点选目标文本框", "Focus the target field"),76,80,muted,15);
+                    else Type(revised,76,80,Phase(.42,.87));
+                    PointAt(98,80,.24);
+                    Label(map.Simulate.ToString(),233,141,210,time >= .40);
                 }
                 else
                 {
                     Text(L("请先设置确认键", "Set a confirmation key first"),233,80,ink,16,true);
-                    Label(L("快捷键", "Shortcuts"),233,141,175,time >= .28);
+                    Label(NameOf(Feature.Shortcuts),233,141,175,time >= .28);
                 }
                 break;
             case TourPage.Uninstall:

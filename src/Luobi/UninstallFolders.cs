@@ -17,7 +17,7 @@ internal static class UninstallFolders
     private static string Folder(Environment.SpecialFolder folder) =>
         Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
 
-    private static Scope SystemScope()
+    internal static Scope SystemScope()
     {
         var aliases = new Dictionary<string, string>(Same);
         string Root(Environment.SpecialFolder known, string expected)
@@ -61,12 +61,6 @@ internal static class UninstallFolders
 
     internal static string[] Find(InstalledProgram app, InstalledProgram[] others) => SystemScope().Find(app, others);
 
-    internal static bool SharedInstall(InstalledProgram app, InstalledProgram[] others)
-    {
-        try { return SystemScope().SharedInstall(app.InstallLocation, others); }
-        catch (Exception ex) when (Inaccessible(ex)) { return true; }
-    }
-
     internal readonly record struct Identity(uint Volume, uint High, uint Low);
 
     internal static Identity? Identify(string path) =>
@@ -92,7 +86,10 @@ internal static class UninstallFolders
         "Microsoft Windows", "Windows Kits", "WindowsPowerShell", "PowerShell", "ModifiableWindowsApps",
         "SystemApps", "AppRepository", "Application Verifier", "Microsoft SDKs", "StartMenu", "LocalLow",
         "History", "VirtualStore", "ConnectedDevicesPlatform", "CrashDumps", "Publishers",
-        "Common Data", "My Documents", "My Pictures", "My Music", "My Videos"
+        "Common Data", "My Documents", "My Pictures", "My Music", "My Videos",
+        "Tools", "Utilities", "Libraries", "Library", "Runtime", "Runtimes", "Plugins", "Extensions",
+        "Support", "Backups", "Backup", "Setup", "Browser", "Profiles", "Vendor", "Resources", "Assets",
+        "Modules", "Shared Files", "Installers", "Program Files (Arm)"
     };
 
     private static bool Product(string name) =>
@@ -101,15 +98,29 @@ internal static class UninstallFolders
         name.All(c => char.IsLetterOrDigit(c) || " .,_-+()&'".Contains(c));
 
     private static bool Under(string path, string parent) =>
-        Same.Equals(path, parent) || path.StartsWith(parent + "\\", StringComparison.OrdinalIgnoreCase);
+        Same.Equals(path, parent) || (path.Length > parent.Length && path[parent.Length] == '\\' &&
+            path.StartsWith(parent, StringComparison.OrdinalIgnoreCase));
 
-    private static bool Conflicts(InstalledProgram other, string path)
+    private static bool Conflicts(InstalledProgram[] others, string path, string? alias = null)
     {
-        if (other.Command.Contains(path + "\\", StringComparison.OrdinalIgnoreCase)) return true;
-        string location = other.InstallLocation.Trim().Trim('"');
-        if (!Path.IsPathFullyQualified(location)) return false;
-        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(location));
-        return Under(path, full) || Under(full, path);
+        string prefix = path + "\\";
+        if (Same.Equals(alias, path)) alias = null;
+        string? alternate = alias == null ? null : alias + "\\";
+        foreach (var other in others)
+        {
+            if (other.Command.Contains(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            string location = other.InstallLocation.Trim().Trim('"');
+            // Resolve a qualified location before checking the alias command.
+            // An invalid location must still abort the entire scan.
+            if (Path.IsPathFullyQualified(location))
+            {
+                string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(location));
+                if (Under(path, full) || Under(full, path) ||
+                    (alias != null && (Under(alias, full) || Under(full, alias)))) return true;
+            }
+            if (alternate != null && other.Command.Contains(alternate, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
     internal sealed class Scope(string[] programs, string[] data, Dictionary<string, string>? aliases = null)
@@ -124,32 +135,41 @@ internal static class UninstallFolders
             location = location.Trim().Trim('"');
             if (!Path.IsPathFullyQualified(location)) return false;
             string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(location));
-            if (others.Any(other => Conflicts(other, path))) return true;
+            if (Conflicts(others, path)) return true;
             if (aliases == null) return false;
             foreach (var (physical, logical) in aliases)
             {
                 if (Same.Equals(physical, logical)) continue;
                 string? alternate = Under(path, physical) ? logical + path[physical.Length..] :
                     Under(path, logical) ? physical + path[logical.Length..] : null;
-                if (alternate != null && others.Any(other => Conflicts(other, alternate))) return true;
+                if (alternate != null && Conflicts(others, alternate)) return true;
             }
             return false;
         }
 
-        private bool Corroborated(InstalledProgram app)
+        private bool Corroborated(InstalledProgram app, string name, InstalledProgram[] others)
         {
             if (!Product(app.Publisher)) return false;
             string registered = Path.TrimEndingDirectorySeparator(app.InstallLocation);
             string? executable = BcuCore.StartInfo(app)?.FileName;
             string? uninstallFolder = executable == null ? null : Path.GetDirectoryName(executable);
             foreach (string root in programs.Where(Path.IsPathFullyQualified))
-            foreach (string folder in new[] { Path.Combine(root, app.Name), Path.Combine(root, app.Publisher, app.Name) })
+            foreach (string folder in new[] { Path.Combine(root, name), Path.Combine(root, app.Publisher, name) })
             {
                 string alias = Alias(root, folder);
-                if (Same.Equals(folder, registered) || Same.Equals(alias, registered) ||
-                    Same.Equals(folder, uninstallFolder) || Same.Equals(alias, uninstallFolder)) return true;
+                if (Same.Equals(folder, registered) || Same.Equals(alias, registered)) return true;
+                if (!Same.Equals(folder, uninstallFolder) && !Same.Equals(alias, uninstallFolder)) continue;
+                if (name != app.Name && (registered.Length != 0 || !Same.Equals(Path.GetFileName(app.Id), name))) continue;
+                if (!SharedInstall(folder, others)) return true;
             }
             return false;
+        }
+
+        internal string? VerifiedShortName(InstalledProgram app, InstalledProgram[] others)
+        {
+            if (!Product(app.Name)) return null;
+            var name = BcuNames.ShortName(app, others);
+            return name != null && Product(name) && Corroborated(app, name, others) ? name : null;
         }
 
         private IEnumerable<string> Candidates(InstalledProgram app, InstalledProgram[] others)
@@ -160,7 +180,13 @@ internal static class UninstallFolders
                 other.Publisher.Contains(app.Name, StringComparison.OrdinalIgnoreCase) ||
                 other.Name.Contains(app.Name, StringComparison.OrdinalIgnoreCase)))
                 yield break;
-            bool allowDirectData = Corroborated(app);
+            foreach (string path in ExactPaths(app, others, app.Name, Corroborated(app, app.Name, others))) yield return path;
+            if (VerifiedShortName(app, others) is { } name)
+                foreach (string path in ExactPaths(app, others, name, true)) yield return path;
+        }
+
+        private IEnumerable<string> ExactPaths(InstalledProgram app, InstalledProgram[] others, string name, bool allowDirectData)
+        {
             var protectedFolders = Enum.GetValues<Environment.SpecialFolder>().Select(Folder)
                 .Append(AppContext.BaseDirectory).Where(Path.IsPathFullyQualified)
                 .Select(Path.TrimEndingDirectorySeparator).ToArray();
@@ -171,13 +197,13 @@ internal static class UninstallFolders
                 foreach (var nested in new[] { false, true })
                 {
                     if (nested && !Product(app.Publisher)) continue;
-                    var path = nested ? Path.Combine(root, app.Publisher, app.Name) : Path.Combine(root, app.Name);
+                    var path = nested ? Path.Combine(root, app.Publisher, name) : Path.Combine(root, name);
                     string alias = Alias(root, path);
                     string registered = Path.TrimEndingDirectorySeparator(app.InstallLocation);
                     if (!nested && data.Contains(root, Same) && !allowDirectData) continue;
                     if (programs.Contains(root, Same) && !Same.Equals(path, registered) && !Same.Equals(alias, registered)) continue;
                     if (protectedFolders.Any(folder => Under(folder, path) || Under(folder, alias)) ||
-                        others.Any(other => Conflicts(other, path) || (!Same.Equals(path, alias) && Conflicts(other, alias)))) continue;
+                        Conflicts(others, path, alias)) continue;
                     yield return path;
                 }
             }

@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +11,20 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    private sealed class VoiceDownloadFixture(byte[] content) : HttpMessageHandler
+    {
+        internal int Calls { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            ++Calls;
+            var range = request.Headers.Range!.Ranges.Single();
+            int start = (int)range.From!.Value;
+            var data = new ByteArrayContent(content, start, content.Length - start);
+            data.Headers.ContentRange = new(start, content.Length - 1, content.Length);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = data });
+        }
+    }
+
     private static async Task VoiceStoreChecks()
     {
         var root = Directory.CreateTempSubdirectory("Lefty-voice-test-");
@@ -29,6 +45,10 @@ internal static partial class Checks
             foreach (string retired in new[] { "nano5", "full" })
                 Expect(VoiceStore.Migrate(options with { Model = retired }) == options, "retain legacy voice settings");
             Expect(!VoiceStore.Ready(options) && !Directory.Exists(directory), "no implicit voice download");
+            var defaults = VoiceStore.Defaults(directory);
+            Expect(VoiceStore.Missing(defaults).Select(f => f.Id).SequenceEqual([VoiceStore.Engine.Id, "qwen"]) &&
+                VoiceStore.Missing(options).Select(f => f.Id).SequenceEqual([VoiceStore.Engine.Id, "nano8"]) &&
+                !Directory.Exists(directory), "one download includes the engine and only the active model");
             Expect(VoiceStore.Models.Select(m => m.Id).SequenceEqual(new[] { "qwen", "nano8" }) &&
                 VoiceStore.Models.Append(VoiceStore.Engine).All(m => m.Url.StartsWith("https://", StringComparison.Ordinal)
                     && Convert.FromHexString(m.Sha256).Length == 32 && m.Size > 0), "pinned voice catalog");
@@ -50,6 +70,10 @@ internal static partial class Checks
                 "verified offline voice import");
             using (var stream = File.OpenRead(installed))
             {
+                File.WriteAllBytes(installed + ".part", bytes[..8]);
+                await VoiceStore.InstallAsync(directory, file, installed, progress, default);
+                Expect(!File.Exists(installed + ".part") && stream.ReadByte() == 1,
+                    "importing the installed file verifies in place even while another reader holds it");
                 stream.Position = 1;
                 await VoiceStore.VerifyAsync(stream, file, default);
                 Expect(stream.Position == 0, "verify whole pack and rewind the same handle");
@@ -71,6 +95,39 @@ internal static partial class Checks
             Expect(cancelled && Directory.GetFiles(directory).Length == 1, "cancel import leaves no temporary files");
             VoiceStore.Delete(directory, file);
             Expect(!File.Exists(installed) && File.Exists(source), "remove managed copy only");
+            using var transport = new VoiceDownloadFixture(bytes);
+            File.WriteAllBytes(installed + ".part", bytes[..65536]);
+            await VoiceStore.InstallAsync(directory, file, null, progress, default, transport);
+            Expect(transport.Calls == 1 && File.ReadAllBytes(installed).SequenceEqual(bytes) && !File.Exists(installed + ".part"),
+                "in-app voice download resumes, verifies and publishes without launching a browser");
+            using var corrupt = new VoiceDownloadFixture(damaged);
+            rejected = false;
+            try { await VoiceStore.InstallAsync(directory, file, null, progress, default, corrupt); }
+            catch (InvalidDataException) { rejected = true; }
+            Expect(rejected && !File.Exists(installed + ".part") && VoiceStore.Installed(directory, file) &&
+                File.ReadAllBytes(installed).SequenceEqual(bytes),
+                "failed in-app verification preserves the installed pack");
+            File.WriteAllBytes(installed, damaged);
+            Expect(VoiceStore.Installed(directory, file), "opening settings uses a lightweight size check");
+            rejected = false;
+            using (var stream = File.OpenRead(installed))
+            {
+                try { await VoiceStore.VerifyInstalledAsync(stream, file, default); }
+                catch (InvalidDataException) { rejected = true; }
+            }
+            Expect(rejected && VoiceStore.Damaged(directory, file) && !VoiceStore.Installed(directory, file) &&
+                !VoiceStore.Damaged(legacy, file), "same-size damage makes only that installed pack repairable");
+            try { await VoiceStore.InstallAsync(directory, file, source, progress, default); }
+            catch (InvalidDataException) { }
+            Expect(VoiceStore.Damaged(directory, file), "a failed repair does not hide the warning");
+            rejected = false;
+            try { await VoiceStore.InstallAsync(directory, file, installed, progress, default); }
+            catch (InvalidDataException) { rejected = true; }
+            Expect(rejected && VoiceStore.Damaged(directory, file) && File.ReadAllBytes(installed).SequenceEqual(damaged),
+                "in-place import rejects same-size damage and preserves the file");
+            await VoiceStore.InstallAsync(directory, file, null, progress, default, transport);
+            Expect(VoiceStore.Installed(directory, file) && !VoiceStore.Damaged(directory, file) &&
+                File.ReadAllBytes(installed).SequenceEqual(bytes), "verified redownload replaces damage and clears its marker");
             Expect(typeof(Checks).Assembly.GetManifestResourceStream("Luobi.pinyin.gz") == null,
                 "removed built-in input dictionary");
         }

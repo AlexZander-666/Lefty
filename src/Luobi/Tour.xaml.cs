@@ -9,14 +9,19 @@ namespace Luobi;
 
 internal enum TourPage
 {
-    Workspace, QuickNote, Recent, VoiceModels, Dictation, Capture, Recording, Translation, Typing, Uninstall, Appearance
+    Workspace, Arrange, QuickNote, Recent, VoiceModels, Dictation, Capture, Scroll, Recording,
+    Translation, Typing, Uninstall, Appearance
 }
 
 internal partial class Tour : Window
 {
-    internal static readonly int Count = Enum.GetValues<TourPage>().Length;
+    // An omitted edition feature has no lesson. User-removed tools still
+    // have their recovery page, so navigation cannot use enum ordinals.
+    private static readonly TourPage[] Pages = Array.FindAll(Enum.GetValues<TourPage>(),
+        page => page != TourPage.Translation || Features.TranslationAvailable);
+    internal static int Count => Pages.Length;
     internal int Step { get; private set; }
-    internal TourPage Page => (TourPage)Step;
+    internal TourPage Page => Pages[Step];
     private readonly KeyMap map;
     private readonly Func<int, bool> available;
     private readonly bool motion;
@@ -32,7 +37,7 @@ internal partial class Tour : Window
         InitializeComponent();
         Palette.Apply(this, style);
         for (int i = 0; i < Count; ++i)
-            Meter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(0,0,4,0) });
+            Meter.Children.Add(new Border { Margin = new Thickness(0,0,4,0) });
         SourceInitialized += (_, _) =>
         {
             var area = ShapeLayout.WorkArea(this);
@@ -43,9 +48,10 @@ internal partial class Tour : Window
         Closed += (_, _) => Scene.Stop();
     }
 
-    private string Open(int id, Chord key, string zh, string en) => key.Valid && available(id)
-        ? L($"按 {key} 打开{zh}", $"Press {key} to open {en}")
-        : L($"右击托盘图标，选「{zh}」", $"Choose {en} in the tray menu");
+    private string ToolName(Feature feature) => Features.Name(feature, english);
+    private string Open(int id, Chord key, Feature feature) => key.Valid && available(id)
+        ? L($"按 {key} 打开「{ToolName(feature)}」", $"Press {key} for {ToolName(feature)}")
+        : L($"右击托盘图标，选「{ToolName(feature)}」", $"Choose {ToolName(feature)} in the tray menu");
 
     private string? MissingTool()
     {
@@ -57,9 +63,10 @@ internal partial class Tour : Window
             TourPage.VoiceModels => [Feature.VoiceSettings],
             TourPage.Dictation => [Feature.Voice],
             TourPage.Capture => [Feature.Scan],
+            TourPage.Scroll => [Feature.Scroll],
             TourPage.Recording => [Feature.Record],
             TourPage.Translation => [Feature.Translate],
-            TourPage.Typing => [Feature.StartTyping, Feature.Simulate],
+            TourPage.Arrange or TourPage.Typing => [Feature.StartTyping, Feature.Simulate],
             TourPage.Uninstall => [Feature.Uninstall],
             TourPage.Appearance => [Feature.Appearance],
             _ => []
@@ -73,7 +80,12 @@ internal partial class Tour : Window
     {
         if (step == Count) { Close(); return; }
         Step = step;
-        Title = Brand.Text = L("左助 · 新手教程", "Lefty · Getting Started");
+        Topics.Visibility = Visibility.Collapsed;
+        Stage.Visibility = Lesson.Visibility = CopyArea.Visibility = Visibility.Visible;
+        Replay.Visibility = Back.Visibility = Next.Visibility = Visibility.Visible;
+        Contents.Content = L("目录", "Topics");
+        Title = L("左助 · ", "Lefty · ") + ToolName(Feature.Tutorial);
+        Brand.Text = english ? ToolName(Feature.Tutorial) : Title;
         Switch.Content = L("English", "Chinese");
         AutomationProperties.SetName(Switch, L("用英文查看教程", "View tour in Chinese"));
         Skip.Content = L("跳过", "Skip");
@@ -85,87 +97,139 @@ internal partial class Tour : Window
         for (int i = 0; i < Count; i++)
             ((Border)Meter.Children[i]).Background = (Brush)Resources[i <= step ? "Ink" : "Edge"];
 
-        (Heading.Text, Description.Text) = Page switch
-        {
-            TourPage.Workspace => (L("认识工作台", "Explore the workspace"),
-                (map.Enabled(Feature.Desk) ? Open('L', map.Desk, "工作台", "Workbench")
-                    : L("左击托盘图标打开工作台", "Click the tray icon to open the workspace")) +
-                (map.Enabled(Feature.FileSearch)
-                    ? L("。点标志右侧的「查找文件」按文件名搜索。", ". Use Find files beside the logo to search by name. ")
-                    : L("。在中间写草稿。", ". Write your draft in the middle. ")) +
-                L("长按图标，拖到同一栏的另一个图标上松开即可排序。", "Press and hold an icon, then drag it onto another icon in the same toolbar to reorder.")),
-            TourPage.QuickNote => (L("随手记下一句话", "Jot down a thought"),
-                Open(100, map.Entry, "快写", "Quick entry") +
-                (map.Save.Valid ? L($"。输入后按 {map.Save} 保存并复制，Ctrl+V 粘贴。", $". Press {map.Save} to save and copy, then Ctrl+V to paste. ")
-                    : L("。输入后点「保存」，Ctrl+V 粘贴。", ". Click Save, then press Ctrl+V to paste. ")) +
-                L("还没写完？按 Esc 收起，下次打开可以接着写。", "Still working? Esc hides the draft so you can finish it later.")),
-            TourPage.Recent => (L("从最近记录复制", "Copy a recent note"),
-                Open(101, map.Recent, "最近记录", "Recent") +
-                L($"。用 ↑ ↓ 选择，按回车复制，再到需要的地方粘贴。只保留最近 {Quick.HistoryLimit} 条，退出即清空。",
-                  $". Select with ↑ or ↓ and press Enter to copy. Paste it where you need it. Only the latest {Quick.HistoryLimit} notes are kept. Quitting clears them all.")),
-            TourPage.VoiceModels => (L("下载离线听写模型", "Download a voice model"),
-                L("在「更多」→「语音输入设置」选听写语言和模型。中文推荐 Qwen3-ASR，英文推荐 Nano Q8。点「下载所选」安装引擎和模型，看到「已就绪」后点「应用」。也可用「浏览器下载」后导入模型。",
-                  "In More → Voice settings, pick a language and model. Try Qwen3-ASR for Chinese or Nano Q8 for English. Click Download for the engine and model, then Apply when ready. For a browser download, use Import.")),
-            TourPage.Dictation => (L("用麦克风听写", "Dictate a note"),
-                (map.Voice is { } voice
-                    ? L($"在快写或工作台点麦克风，或按 {voice} 开始录音。", $"In Quick entry or the workspace, click the mic or press {voice} to record. ")
-                    : L("在快写或工作台点麦克风开始录音。", "In Quick entry or the workspace, click the mic to record. ")) +
-                L("缺少语音包时会先打开设置。再点麦克风离线转写。按 Esc 取消录音，Ctrl+Z 撤销插入。",
-                  "Missing a pack? Settings open first. Click the mic again to transcribe offline. Esc cancels recording. Ctrl+Z undoes insertion.")),
-            TourPage.Capture => (L("截图工具栏与取词", "Capture images and text"), CaptureGuide()),
-            TourPage.Recording => (L("录制屏幕区域", "Record part of your screen"),
-                L("点工作台底部的截图图标，在右下角选「录屏 R」再框选区域。选择新文件，保存后倒计时 3 秒开始录制。结束时点「停止并保存」。需本机 FFmpeg，声音默认关闭。",
-                  "Click the capture icon. Choose Record (R) at the bottom right before selecting an area. Save a new file to start a 3-second countdown. Click Stop and save to finish. Requires FFmpeg. Audio is off by default.")),
-            TourPage.Translation => (L("中英互译", "Translate your draft"),
-                (map.KeysFor(Feature.Translate) is [var translate, ..]
-                    ? L($"若中英互译已关闭，在工作台按 {translate} 开启。", $"If Translate is off, press {translate} in the workspace to enable it. ")
-                    : L("若中英互译已关闭，点工作台标志右侧的「中英互译」。", "If Translate is off, click Translate beside the workspace logo. ")) +
-                L("停笔后可在草稿下方查看和复制译文。中英混合时，选择译为中文或英文。原文会保留。",
-                  "Pause to preview and copy the translation below your draft. For mixed text, choose Chinese or English. Your draft stays intact.")),
-            TourPage.Typing => (L("逐字输入一行文字", "Type one line into another app"),
-                map.Simulate.Valid
-                    ? L($"点工作台上方的「模拟手动输入」。30 秒内点选允许自动输入的普通文本框，按 {map.Simulate} 确认。切换焦点可停止，请核对结果。",
-                        $"Click Simulate typing at the top of the workspace. Within 30 seconds, focus a field that allows automation. Press {map.Simulate} to confirm. Change focus to stop.")
-                    : L("请先在「快捷键」中设置「确认模拟输入」。每次模拟输入都需要你在目标文本框确认。",
-                        "Set a Confirm typing key in Shortcuts first. You must confirm each insertion in the target field.")),
-            TourPage.Uninstall => (L("卸载软件与清理残留", "Review uninstall and cleanup"),
-                L("点「更多」→「卸载软件」，选一项后点「卸载…」。残留默认勾选。核对卸载程序和路径，取消勾选要保留的项目，再点「确认卸载」。卸载成功后，勾选的文件夹和注册表项会永久删除，不留备份。",
-                  "More → Uninstall software. Pick an app, then Uninstall. Review paths and uncheck items to keep. On success, checked folders and registry keys are permanently deleted without backup.")),
-            TourPage.Appearance => (L("调成喜欢的样子", "Make it yours"),
-                (map.KeysFor(Feature.Appearance) is [var appearance, ..]
-                    ? L($"在工作台按 {appearance}。", $"Press {appearance} in the workspace. ")
-                    : L("点工作台左上角的「语言与主题」。", "Click Language and theme at the top left of the workspace. ")) +
-                L("选择语言和主题后点「应用」。在「常用功能」中排列工具，在「快捷键」中为同一操作添加多组按键。",
-                  "Choose a language and theme, then click Apply. Arrange tools in Favorites and assign keys in Shortcuts.")),
-            _ => throw new ArgumentOutOfRangeException(nameof(step))
-        };
+        (Heading.Text, Description.Text) = Guide(Page);
         var missing = MissingTool();
         Replay.IsEnabled = missing == null;
         if (missing != null)
-            Description.Text = L($"「{missing}」已移除。打开托盘菜单的「常用功能」，勾选需要的功能并应用。已卸载的组件请先在「功能下载」中重新安装。",
-                $"{missing} was removed. Open Favorites in the tray menu. Reinstall any missing components in Downloads, select the tools you need and click Apply.");
+            Description.Text = L($"「{missing}」已移除。打开托盘菜单的「{ToolName(Feature.Favorites)}」，为需要的功能标星并应用。使用时如缺组件会提示下载。",
+                $"{missing} was removed. Star the tool in {ToolName(Feature.Favorites)} and click Apply. Lefty will offer any missing downloads when you use it.");
         AutomationProperties.SetName(Heading, $"{Position.Text}  {Heading.Text}");
         AutomationProperties.SetHelpText(Heading, Description.Text);
         Scene.ShowStep(Page, english, map, motion, missing != null);
     }
 
+    private (string Title, string Description) Guide(TourPage page)
+    {
+        return page switch
+        {
+            TourPage.Workspace => (L("认识工作台", "Explore the workspace"),
+                (map.Enabled(Feature.Desk) ? Open('L', map.Desk, Feature.Desk)
+                    : L("左击托盘图标打开工作台", "Click the tray icon to open the workspace")) +
+                (map.Enabled(Feature.FileSearch)
+                    ? L($"。点「{ToolName(Feature.FileSearch)}」按文件名搜索。", $". Use “{ToolName(Feature.FileSearch)}” to search by name. ")
+                    : L("。在中间写草稿。", ". Write your draft in the middle. ")) +
+                L("按住左上角标志移动窗口，拖动上下栏的图标可以调整顺序。",
+                  "Drag the logo to move the window, or drag icons to rearrange the toolbars.")),
+            TourPage.Arrange => (L("把常用工具拖到首页", "Arrange your tools"),
+                L($"打开右上角「{ToolName(Feature.More)}」，按住「{ToolName(Feature.Simulate)}」拖到首页顶栏或底栏。想收回时，把图标拖回「{ToolName(Feature.More)}」。移动图标不会启动输入。",
+                  $"Open {ToolName(Feature.More)}. Drag {ToolName(Feature.Simulate)} to either toolbar. To put it away, drag it back to the three dots. Dragging never starts typing.")),
+            TourPage.QuickNote => (L("随手记下一句话", "Jot down a thought"),
+                Open(100, map.Entry, Feature.Entry) +
+                (map.Save.Valid ? L($"。输入后按 {map.Save} 保存并复制。", $". Press {map.Save} to save and copy.")
+                    : L($"。输入后点「{ToolName(Feature.Save)}」。", $". Click {ToolName(Feature.Save)}.")) +
+                L("\n用 Ctrl+V 粘贴。还没写完？按 Esc 收起，下次可以接着写。", "\nUse Ctrl+V to paste. Esc hides the draft so you can finish it later.")),
+            TourPage.Recent => (L($"从「{ToolName(Feature.Recent)}」复制笔记", "Copy a recent note"),
+                Open(101, map.Recent, Feature.Recent) +
+                L($"。用 ↑ ↓ 选择，按回车复制，再到需要的地方粘贴。只保留最近 {Quick.HistoryLimit} 条，退出即清空。",
+                  $". Select with ↑ or ↓ and press Enter to copy. Paste it where you need it. Only the latest {Quick.HistoryLimit} notes are kept. Quitting clears them all.")),
+            TourPage.VoiceModels => (L("下载离线听写模型", "Download a voice model"),
+                L($"点麦克风，缺包时会打开「{ToolName(Feature.VoiceSettings)}」。选择 Qwen3-ASR、Nano Q8 或双模型。点「下载」安装引擎和模型，再点「应用」。",
+                  $"Click the mic. {ToolName(Feature.VoiceSettings)} opens if a pack is missing.\nChoose Qwen3-ASR, Nano Q8 or both. Click Download, then Apply.")),
+            TourPage.Dictation => (L("用麦克风听写", "Dictate a note"),
+                (map.Voice is { } voice
+                    ? L($"点麦克风「{ToolName(Feature.Voice)}」或按 {voice} 开始录音。", $"Click the {ToolName(Feature.Voice)} mic or press {voice} to record. ")
+                    : L($"点麦克风「{ToolName(Feature.Voice)}」开始录音。", $"Click the {ToolName(Feature.Voice)} mic to record. ")) +
+                L("缺少语音包时会先打开设置。再点麦克风离线转写。按 Esc 取消录音，Ctrl+Z 撤销插入。",
+                  "Missing a pack? Settings open first. Click again to transcribe offline. Esc cancels recording. Ctrl+Z undoes insertion.")),
+            TourPage.Capture => (L("截图、标注与保存", "Annotate and save"), CaptureGuide()),
+            TourPage.Scroll => (L("向下滚动截长图", "Take a scrolling capture"), ScrollGuide()),
+            TourPage.Recording => (L("录制屏幕区域", "Record your screen"),
+                L($"截图时按 R「{ToolName(Feature.Record)}」框选，点「开始录制」，倒计时 3 秒。点「停止并保存」后在「视频」的 Lefty 文件夹找无声 MP4。录音或动图需 FFmpeg。",
+                  $"Press R for {ToolName(Feature.Record)}. Select an area and click Start recording. Stop and save puts the silent MP4 in Videos/Lefty. Audio and animations need FFmpeg.")),
+            TourPage.Translation => (L("中英互译", "Translate your draft"),
+                (map.KeysFor(Feature.Translate) is [var translate, ..]
+                    ? L($"若「{ToolName(Feature.Translate)}」已关闭，在工作台按 {translate} 开启。", $"If “{ToolName(Feature.Translate)}” is off, press {translate} in the workspace. ")
+                    : L($"若翻译已关闭，点工作台的「{ToolName(Feature.Translate)}」。", $"If translation is off, click “{ToolName(Feature.Translate)}” in the workspace. ")) +
+                L("停笔后可查看和复制译文。中英混排默认译为英文，也可切换为中文。原文会保留。",
+                  "Pause to preview or copy. Mixed text defaults to English. Switch to Chinese anytime. Your draft stays intact.")),
+            TourPage.Typing => (L("模拟输入与换行", "Type with line breaks"),
+                map.Simulate.Valid
+                    ? L($"点「{ToolName(Feature.StartTyping)}」或「{ToolName(Feature.Simulate)}」。30 秒内点选允许模拟输入的文本框，按 {map.Simulate} 确认。多行草稿请用 Windows 多行 Edit 或 RichEdit 框。左助不会代按回车。切换焦点可停止。",
+                        $"Choose {ToolName(Feature.StartTyping)} or {ToolName(Feature.Simulate)}. Within 30 seconds, select a permitted field and press {map.Simulate} to confirm. For line breaks, use multiline Edit or RichEdit. Lefty never presses Enter. Change focus to stop.")
+                    : L($"请先在「{ToolName(Feature.Shortcuts)}」设置「{ToolName(Feature.Simulate)}」的确认键。每次模拟输入都需要你在目标文本框确认。",
+                        $"Set a key for {ToolName(Feature.Simulate)} in {ToolName(Feature.Shortcuts)} first. Confirm each insertion in the target field.")),
+            TourPage.Uninstall => (L("卸载前核对清理范围", "Review an uninstall"),
+                L($"点「{ToolName(Feature.Uninstall)}」选软件，点「卸载…」。核对路径，取消勾选要保留的项目。卸载成功后勾选的文件夹和注册表项会永久删除，不留备份。若安装向导只提供安装或修复，请取消并跳过清理。",
+                  $"{ToolName(Feature.Uninstall)} → Uninstall. Review paths and uncheck items to keep. Removal permanently deletes checked folders and registry keys. If setup only offers install or repair, cancel and skip cleanup.")),
+            TourPage.Appearance => (L("调成喜欢的样子", "Make it yours"),
+                (map.KeysFor(Feature.Appearance) is [var appearance, ..]
+                    ? L($"按 {appearance} 打开「{ToolName(Feature.Appearance)}」。", $"Press {appearance} for {ToolName(Feature.Appearance)}. ")
+                    : L($"点工作台的「{ToolName(Feature.Appearance)}」。", $"Click {ToolName(Feature.Appearance)} in the workspace. ")) +
+                L($"选择语言和主题后点「应用」。在「{ToolName(Feature.Favorites)}」中标星，在「{ToolName(Feature.Shortcuts)}」中为每个功能设置一个快捷键或清空。",
+                  $"Choose a language and theme, then click Apply. Star tools in {ToolName(Feature.Favorites)}. Set or clear one shortcut per action in {ToolName(Feature.Shortcuts)}.")),
+            _ => throw new ArgumentOutOfRangeException(nameof(page))
+        };
+    }
+
     private string CaptureGuide()
     {
-        string actions = L("按 O 取词", "O for OCR");
-        if (map.Enabled(Feature.CopyCapture)) actions += L("、C 复制", ", C to copy");
-        if (map.Enabled(Feature.PinCapture)) actions += L("、P 贴图", ", P to pin");
-        if (map.Enabled(Feature.CopyFull)) actions += L("、X 复制识别全文", ", X to copy all text");
-        string modes = map.Enabled(Feature.Scroll) ? L("按 S 截长图。", "S to scroll. ") : "";
-        return Open('O', map.Scan, "截图", "Capture") +
-            L($"。单击窗口或拖动框选。拖动框内移动选区，拖边角调整大小。{actions}。{modes}B 隐显原窗口，H 或 F1 隐显工具栏，Esc 取消。",
-              $". Click or draw. Drag inside to move, edges to resize. {actions}. {modes}B hides Lefty. H/F1 hides tools. Esc cancels.");
+        string actions = L("O 薅文字", "O Grab Text");
+        if (map.Enabled(Feature.CopyCapture)) actions += L("、C ", ", C ") + ToolName(Feature.CopyCapture);
+        if (map.Enabled(Feature.PinCapture)) actions += L("、P ", ", P ") + ToolName(Feature.PinCapture);
+        if (map.Enabled(Feature.CopyFull)) actions += L("、X ", ", X ") + ToolName(Feature.CopyFull);
+        return Open('O', map.Scan, Feature.Scan) +
+            L($"。框选后画箭头，按 T 点选位置写字，回车放好。按 M 拖出马赛克。Ctrl+S 保存 PNG。{actions}。B 隐显左助，F1 隐显工具栏。",
+              $". Drag to select. Use arrows, T for text (Enter to place), M for mosaic. Ctrl+S saves a PNG. {actions}. B hides Lefty. F1 toggles tools.");
+    }
+
+    private string ScrollGuide()
+    {
+        string start = L($"点「{ToolName(Feature.Scroll)}」", $"Choose {ToolName(Feature.Scroll)}");
+        foreach (var (id, key, action) in map.Registrations())
+            if (action == Feature.Scroll && available(id)) start = Open(id,key,action);
+        if (map.Enabled(Feature.Scan)) start += L("，或在截图时按 S", ", or press S while capturing");
+        return start + L("。框选时在右侧给预览留点空间。在选区内向下滚，浅绿框会标出最新一屏。按 Enter 完成或 Esc 取消。",
+            ". Leave room on the right for the preview. Scroll down inside the selection. Green marks the latest view. Enter finishes. Esc cancels.");
+    }
+
+    private void ToggleContents(object sender, RoutedEventArgs e)
+    {
+        if (Topics.Visibility == Visibility.Visible) { Resume(); return; }
+        Scene.Stop();
+        Stage.Visibility = Lesson.Visibility = CopyArea.Visibility = Visibility.Hidden;
+        Replay.Visibility = Back.Visibility = Next.Visibility = Visibility.Collapsed;
+        Contents.Content = L("返回教程", "Back to lesson");
+        Topics.Children.Clear();
+        foreach (var page in Pages)
+        {
+            int index = Topics.Children.Count;
+            var button = new Button
+            {
+                Content = new TextBlock { Width = 208, Text = $"{index + 1:00}    {Guide(page).Title}" },
+                Padding = new Thickness(6,7,6,7),
+                FontSize = 13, FontWeight = index == Step ? FontWeights.SemiBold : FontWeights.Normal
+            };
+            if (index == Step) button.Background = (Brush)Resources["Layer"];
+            button.Click += (_,_) => { Present(index); Next.Focus(); };
+            Topics.Children.Add(button);
+        }
+        Topics.Visibility = Visibility.Visible;
+        Topics.Children[Step].Focus();
+    }
+
+    private void Resume()
+    {
+        Present(Step);
+        Contents.Focus();
     }
 
     private void ChangeLanguage(object sender, RoutedEventArgs e)
     {
+        bool inContents = Topics.Visibility == Visibility.Visible;
         english = !english;
         Ui.Apply(this, english);
         Present(Step);
+        if (inContents) ToggleContents(sender,e);
     }
 
     private void DragHeader(object sender, MouseButtonEventArgs e)
@@ -183,6 +247,11 @@ internal partial class Tour : Window
 
     internal bool HandleKey(Key key)
     {
+        if (Topics.Visibility == Visibility.Visible)
+        {
+            if (key == Key.Escape) { Resume(); return true; }
+            return false;
+        }
         switch (key)
         {
             case Key.Escape: Close(); break;

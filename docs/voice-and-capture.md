@@ -5,13 +5,21 @@
 1. 左助的快写和工作台各自管理草稿。听写结果交回发起窗口，Windows 的取词结果在工作台显示，两者都不自动向外部应用写入。选区或草稿已经变化时听写先预览，窗口失焦或收起则取消。应用不自动切云端、不监听全局语音、不自动保存 WAV、转写历史或截图。复制操作明确写入系统剪贴板，系统可能保存历史。
 2. 键盘输入交给系统输入法。移除两端的四种内置面板及 Android PinyinIME 词库。屏幕取词的首字母筛选独立实现，Windows 继续使用 ToolGood.Words.Pinyin，Mac 使用系统字符串转换。
 3. [Snow Shot 的贴图交互](https://github.com/mg-chao/snow-shot/blob/0481a9dc532b973021c66f20892ed3a5ac9ef87b/snow_shot/docs/pinned-window-actions.md)把单张图片的状态留在窗口，手势和按钮共用操作，复制成功才关闭。参考了它的 [OCR 服务](https://github.com/mg-chao/snow-shot/blob/0481a9dc532b973021c66f20892ed3a5ac9ef87b/snow_shot/src/presentation/ocr/screenshotocrrecognitionservice.cpp) 与[运行时模块](https://github.com/mg-chao/snow-shot/tree/0481a9dc532b973021c66f20892ed3a5ac9ef87b/snow_shot/src/runtime)对异步任务和界面的分工。上游仓库使用[分组件许可](https://github.com/mg-chao/snow-shot/blob/0481a9dc532b973021c66f20892ed3a5ac9ef87b/LICENSE.md)，其中截图应用主要为 GPL-3.0-or-later。左助沿用 WPF、AppKit 和系统 OCR，未移入 GPL 应用代码、图标或 Qt。旧版绘图和增强识别组件仍保留在源码中，见[组件许可](licenses/Capture.md)。
-4. Windows 版用 `Ctrl+4` 打开[截图](capture-tools.md)。单击选窗口，拖动框选。拖动框内移动选区，拖动边角调整大小。`B` 切换原工作台或快写的显隐，`H` 或 `F1` 切换工具栏。按 `S` 开始[滚动长图](scroll-capture.md)，按 `R` 开始[区域录屏](recording.md)。这两项自动隐藏原窗口。工具栏可选择复制（`C`）、贴图（`P`）、取词（`O`）和复制识别全文（`X`）。
+4. Windows 版用「截个der」（`Ctrl+4`）定格桌面并打开[截图](capture-tools.md)。单击选窗口，拖动框选。拖动框内移动选区，拖动边角调整大小。框选前按 `B` 切换原工作台或快写的显隐并重新定格，`H` 或 `F1` 切换工具栏。选「一截到底」（`S`）进入[长截图](scroll-capture.md)，选「开录」（`R`）进入[区域录屏](recording.md)。这两项自动隐藏原窗口。工具栏可选「抄张图」（`C`）复制截图、「贴这儿」（`P`）置顶、「薅文字」（`O`）取词和「全抄走」（`X`）复制识别全文。取词后在工作台面板中涂抹选择文字，再点「复制」或「插入」。
 5. 关闭工具或切换草稿后到达的旧任务不得重新打开工具或占用焦点。贴图可移动和缩放，双击切换缩略，复制始终取原图。最多同时 5 张，关闭即释放，退出不恢复。
-6. Windows 工作台和快写默认开启中英互译。停输约 450 毫秒后用[随包模型](licenses/Translation.md)在本机翻译。混合文本可选目标语言，复制译文不会覆盖原稿。点标志右侧的「中英互译」图标切换开关。
+6. Windows 工作台和快写默认开启中英互译。停输约 450 毫秒后用[随包模型](licenses/Translation.md)在本机翻译。混合文本可选目标语言，复制译文不会覆盖原稿。按 `Ctrl+Q` 或点「啥意思」切换开关。
+
+## Windows 听写准备
+
+在工作台或快写按 `Ctrl+W`，或点「听我说」。按 `Ctrl+Shift+W` 可直接打开「语音设置」。若缺少 NAudio.Core，按提示点「下载」直接获取并校验组件，完成后再点麦克风。若缺少引擎或模型，会先打开「语音设置」，此时不录音。选择语言和模型后点「下载」，等待校验完成，再点「应用」。语音设置显示安装状态和下载进度。
+
+左助沿用已配置的语音包目录。新安装默认使用 `%LOCALAPPDATA%\Luobi\Lefty Voice`，旧版 `Zephyr Voice` 目录仍可用。也可逐项点「导入」，选择[指定版本的原始 ZIP 和 GGUF](licenses/Voice.md)。文件准备好后，回到草稿框按 `Ctrl+W` 开始录音，再按一次在本机转写。按 Esc 取消。
+
+**Windows dictation** — Press **Ctrl+W** or click **Talk to Type**. If a component is missing, choose **Download** in the prompt. In **Voice Settings** (**Ctrl+Shift+W**), select the language and model, then choose **Download** or **Import**. Lefty verifies the files and uses the configured folder or the default `Lefty Voice` folder. Click **Apply** and return to the draft. Press **Ctrl+W** to record and again to transcribe locally, or Esc to cancel.
 
 ## Windows 听写有波形却没有文字
 
-先核对录音条的设备名称，再核对听写语言。系统默认输入可能指向远程软件或混音软件的虚拟通道，波形变化不能证明人声已经传入。默认使用 WinMM 的 WAVE_MAPPER。手动选择只在「应用」后保存[音频端点 ID](https://learn.microsoft.com/windows/win32/coreaudio/endpoint-id-strings)。再次录音时按 ID 重新枚举，打开后、提交录音缓冲区前再次核对，设备不在或身份不唯一时停止。不会自动改用另一只麦克风。
+点「听我说」或按 `Ctrl+W` 后，先核对录音条的设备名称，再到「还有呢 → 语音设置」检查听写语言和麦克风。系统默认输入可能指向远程软件或混音软件的虚拟通道，波形变化不能证明人声已经传入。默认使用 WinMM 的 WAVE_MAPPER。手动选择只在「应用」后保存[音频端点 ID](https://learn.microsoft.com/windows/win32/coreaudio/endpoint-id-strings)。再次录音时按 ID 重新枚举，打开后、提交录音缓冲区前再次核对，设备不在或身份不唯一时停止。不会自动改用另一只麦克风。
 
 旧逻辑会直接忽略绝对峰值不足 0.001 的输入，并把低电平和识别器空结果显示成同一条错误。合成普通话衰减到原振幅 0.001 倍后，旧逻辑直接返回空文本。现在复用已有 [NAudio.Core 的 BiQuadFilter](https://github.com/naudio/NAudio/blob/master/NAudio.Core/Dsp/BiQuadFilter.cs) 抑制直流偏移和低频漂移。普通电平保留原始数据，弱信号的增益上限为 32 倍。无有效信号、输入过低、收到信号但没有文字分别提示。没有额外的云服务、模型或设备权限。NAudio 的许可见[录屏说明](recording.md)。
 

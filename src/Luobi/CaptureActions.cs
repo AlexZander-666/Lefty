@@ -26,7 +26,6 @@ public partial class Desk
         if (busy || quitting || studio != null) return;
         CancelImageJob();
         Voice.Cancel();
-        StopFollowing();
         CancelTyping();
         BitmapSource? result = null;
         busy = true;
@@ -65,6 +64,12 @@ public partial class Desk
             start == Editor.SelectionStart && length == Editor.SelectionLength;
         try
         {
+            if (reader == ReaderKind.Qr && !await FeaturePackages.EnsureAsync(this, appearance, Feature.Qr, job.Token))
+            {
+                if (Current()) ClearStatus();
+                return;
+            }
+            if (!Current()) return;
             string? result = reader switch
             {
                 ReaderKind.Qr => await Task.Run(() => PictureTools.DecodeQr(source),job.Token),

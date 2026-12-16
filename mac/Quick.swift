@@ -1,14 +1,21 @@
 import AppKit
+import ImageIO
 import QuartzCore
 
 @MainActor
 enum LuobiMark {
-    private static let asset = Bundle.main.url(forResource: "Mark", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
-    static var installed: Bool { asset != nil }
-    static func template(_ side: CGFloat, label: String) -> NSImage? {
-        let image = asset?.copy() as? NSImage ?? NSImage(systemSymbolName: "pencil.tip", accessibilityDescription: label)
-        image?.size = NSSize(width: side, height: side)
-        image?.isTemplate = true
+    static let pixels: CGImage? = {
+        guard let url = Bundle.main.url(forResource: "Mark", withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }()
+
+    static func image(_ side: CGFloat, label: String) -> NSImage? {
+        guard let pixels else { return NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: label) }
+        // A template uses only alpha and would erase the eyes, feet and shading.
+        let image = NSImage(cgImage: pixels, size: NSSize(width: side, height: side))
+        image.isTemplate = false
+        image.accessibilityDescription = label
         return image
     }
 }
@@ -20,6 +27,7 @@ private final class QuickWindow: NSPanel {
         if let owner = owner {
             if event.type == .keyDown, owner.key(event.keyCode, modifiers: event.modifierFlags, repeated: event.isARepeat) { return }
             if event.type == .scrollWheel && owner.mode == .recent {
+                if event.phase.contains(.began) { owner.resetWheel() }
                 if event.momentumPhase.isEmpty {
                     owner.wheel(event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas)
                 }
@@ -38,6 +46,7 @@ private final class QuickHint: NSTextField {
 // the Quick Note window, clear that other draft, or synthesize a paste.
 @MainActor
 final class RecentNotes {
+    enum SaveResult { case saved, blank, failed(String) }
     let limit = 50
     private(set) var history: [String] = []
     var copy: (String) -> Bool = { text in
@@ -46,20 +55,18 @@ final class RecentNotes {
         return board.setString(text, forType: .string)
     }
 
-    func save(_ text: String, style: Appearance) -> String? {
+    func save(_ text: String, style: Appearance) -> SaveResult {
+        guard text.rangeOfCharacter(from: .whitespacesAndNewlines.inverted) != nil else { return .blank }
         guard text.utf16.count <= 32767 else {
-            return style.l("每条最多 32,767 个 UTF-16 单元，请拆分后再存。",
-                           "Split this note into parts of at most 32,767 UTF-16 units.")
-        }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return style.l("请先写点内容。", "Write something first.")
+            return .failed(style.l("每条最多 32,767 个 UTF-16 单元，请拆分后再存。",
+                                   "Split this note into parts of at most 32,767 UTF-16 units."))
         }
         guard copy(text) else {
-            return style.l("无法写入剪贴板，请重试。", "Could not write to the clipboard. Try again.")
+            return .failed(style.l("无法写入剪贴板，请重试。", "Could not write to the clipboard. Try again."))
         }
         history.insert(text, at: 0)
         if history.count > limit { history.removeLast() }
-        return nil
+        return .saved
     }
 
     func clear() { history.removeAll() }
@@ -103,7 +110,7 @@ final class Quick: NSObject, NSTextViewDelegate {
             closeRevision()
             updateHint()
             if mode == .write { resize(center: false) }
-            if mode == .recent && window.isVisible { prepare(.recent) }
+            if mode == .recent && window.isVisible { prepare(.recent, refresh: true) }
         }
     }
     var openStudio: (() -> Void)?
@@ -175,21 +182,20 @@ final class Quick: NSObject, NSTextViewDelegate {
     func apply(_ value: Appearance) {
         style = value
         window.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
-        window.title = style.l("左助快写", "Lefty Quick Note")
-        mark.image = LuobiMark.template(21, label: style.l("左助", "Lefty"))
+        window.title = style.l("左助 · ", "Lefty · ") + LeftyCommand.write.name(style)
+        mark.image = LuobiMark.image(21, label: style.l("左助", "Lefty"))
         let opacity: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.60
         tint.layer?.backgroundColor = style.paper.withAlphaComponent(opacity).cgColor
         glass.layer?.borderColor = style.edge.withAlphaComponent(0.72).cgColor
         highlight.colors = [NSColor.white.withAlphaComponent(style.dark ? 0.075 : 0.16).cgColor,
                             NSColor.white.withAlphaComponent(0).cgColor]
-        mark.contentTintColor = style.ink
         editor.textColor = style.ink
         editor.insertionPointColor = style.ink
         editor.setAccessibilityLabel(window.title)
         hint.textColor = style.secondary
         updateHint()
         feedback.textColor = style.secondary
-        prepare(mode)
+        prepare(mode, refresh: true)
     }
 
     private func updateHint() {
@@ -215,12 +221,12 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     @objc private func saveNote() { submit() }
 
-    func prepare(_ next: Mode) {
+    func prepare(_ next: Mode, refresh: Bool = false) {
         simulatedTyping.cancel()
         closeRevision()
         voice.cancel()
         mode = next
-        selected = 0
+        if !refresh || mode != .recent || !history.indices.contains(selected) { selected = 0 }
         wheelDelta = 0
         feedback.stringValue = ""
         recentView?.removeFromSuperview()
@@ -235,12 +241,12 @@ final class Quick: NSObject, NSTextViewDelegate {
             glass.addSubview(view)
             recentView = view
         }
-        resize(center: true)
+        resize(center: !refresh || !window.isVisible)
         if mode == .recent { buildRecents() }
     }
 
     private func resize(center: Bool) {
-        let monitor = NSScreen.underPointer
+        let monitor = (center ? nil : window.screen) ?? NSScreen.underPointer
         let area = monitor?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 720)
         let width = min(590, max(260, area.width - 18))
         let lineCount = max(1, min(5, history.count))
@@ -248,10 +254,14 @@ final class Quick: NSObject, NSTextViewDelegate {
         let inset: CGFloat = shortcuts.enabled(.voice) ? 84 : 50
         var height: CGFloat = 32
         if mode == .write {
-            editor.setFrameSize(NSSize(width: width - inset - 20, height: editor.frame.height))
+            let editorWidth = width - inset - 20
+            if editor.frame.width != editorWidth {
+                editor.setFrameSize(NSSize(width: editorWidth, height: editor.frame.height))
+            }
             if let manager = editor.layoutManager, let container = editor.textContainer {
                 manager.ensureLayout(for: container)
-                height = min(132, max(32, ceil(manager.usedRect(for: container).height) + 8))
+                let bottom = max(manager.usedRect(for: container).maxY, manager.extraLineFragmentRect.maxY)
+                height = min(132, max(32, ceil(bottom) + 8))
             }
         }
         let extra: CGFloat = revisionTools == nil ? 0 : 260
@@ -259,14 +269,17 @@ final class Quick: NSObject, NSTextViewDelegate {
         let old = window.frame
         let x = center ? area.midX - width / 2 : old.minX
         let y = center ? area.midY - total / 2 + area.height * 0.10 : old.maxY - total
-        let frame = NSRect(x: round(x), y: round(max(area.minY, min(y, area.maxY - total))), width: width, height: total)
-        window.setFrame(frame, display: false)
-        tint.frame = glass.bounds
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        highlight.frame = NSRect(x: 0, y: total - 18, width: width, height: 18)
-        CATransaction.commit()
-        window.invalidateShadow()
+        let frame = NSRect(x: round(max(area.minX, min(x, area.maxX - width))),
+                           y: round(max(area.minY, min(y, area.maxY - total))), width: width, height: total)
+        if old != frame { window.setFrame(frame, display: false) }
+        if old.size != frame.size || highlight.frame.isEmpty {
+            tint.frame = glass.bounds
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            highlight.frame = NSRect(x: 0, y: total - 18, width: width, height: 18)
+            CATransaction.commit()
+            window.invalidateShadow()
+        }
         if mode == .write {
             mark.frame = NSRect(x: 20, y: total - 41, width: 21, height: 21)
             voice.button.frame = NSRect(x: 45, y: total - 46, width: 32, height: 32)
@@ -306,10 +319,10 @@ final class Quick: NSObject, NSTextViewDelegate {
         revision += 1
         simulatedTyping.cancel()
         closeRevision()
-        hint.isHidden = !editor.string.isEmpty
+        hint.isHidden = !editor.string.isEmpty || editor.hasMarkedText()
         if !voice.active { feedback.stringValue = "" }
         resize(center: false)
-        editor.scrollRangeToVisible(editor.selectedRange())
+        if !editor.hasMarkedText() { editor.scrollRangeToVisible(editor.selectedRange()) }
     }
 
     @objc private func dictate() {
@@ -349,9 +362,6 @@ final class Quick: NSObject, NSTextViewDelegate {
         switch action {
         case .voice: dictate()
         case .save: saveNote()
-        case .copy:
-            guard !editor.string.isEmpty else { inform(style.l("请先写下要复制的内容。", "Write something first.")); return }
-            inform(notes.copy(editor.string) ? "" : style.l("复制失败，请重试。", "Copy failed. Try again."))
         case .clear:
             if !editor.string.isEmpty { replace(NSRange(location: 0, length: editor.string.utf16.count), with: "") }
         case .undo: editor.undoManager?.undo()
@@ -403,7 +413,13 @@ final class Quick: NSObject, NSTextViewDelegate {
         switch code {
         case 125: move(1)
         case 126: move(-1)
-        case 36, 76: if shortcuts.enabled(.copyRecent) { copySelected() } else { return false }
+        case 115: move(-selected) // Home
+        case 119: move(history.count - 1 - selected) // End
+        case 116: move(-rows.count) // Page Up
+        case 121: move(rows.count) // Page Down
+        case 36, 76:
+            guard shortcuts.enabled(.copyRecent) else { return false }
+            if !repeated { copySelected() }
         default: return false
         }
         return true
@@ -411,14 +427,17 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func submit() {
         guard mode == .write, shortcuts.enabled(.save), !editor.hasMarkedText() else { return }
-        if let failure = notes.save(editor.string, style: style) {
-            feedback.stringValue = failure
-            resize(center: false)
-            return
+        switch notes.save(editor.string, style: style) {
+        case .blank:
+            window.makeFirstResponder(editor)
+            if !voice.active && !feedback.stringValue.isEmpty { inform("") }
+        case .failed(let error):
+            inform(error)
+        case .saved:
+            editor.string = ""
+            editor.undoManager?.removeAllActions()
+            hide()
         }
-        editor.string = ""
-        editor.undoManager?.removeAllActions()
-        hide()
     }
 
     // Only five buttons exist regardless of the number or size of the notes.
@@ -427,19 +446,20 @@ final class Quick: NSObject, NSTextViewDelegate {
         view.frame = glass.bounds
         let width = view.frame.width
         let top = view.frame.height - 40
-        let copyName = style.l("复制", "Copy")
+        let copyName = LeftyCommand.copyRecent.name(style)
         let copyHint = shortcuts.hint(.copyRecent, extra: ["↩"])
         let copyHelp = copyName + shortcuts.hint(.copyRecent, all: true, extra: ["↩"])
         let detail = history.isEmpty || copyHint.isEmpty ? "" : "     " + copyName + copyHint
-        let title = NSTextField(labelWithString: style.l("最近", "Recent") + "    \(history.count) / \(notes.limit)" + detail)
+        let title = NSTextField(labelWithString: LeftyCommand.recent.name(style) + "    \(history.count) / \(notes.limit)" + detail)
         title.textColor = style.ink
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.lineBreakMode = .byTruncatingTail
         title.toolTip = detail.isEmpty ? nil : copyHelp
         view.addSubview(title)
-        let clearName = style.l("清空", "Clear")
+        let clearName = LeftyCommand.clearRecent.name(style)
         let clearButton = NSButton(title: clearName + shortcuts.hint(.clearRecent), target: self, action: #selector(confirmClear))
         clearButton.toolTip = clearName + shortcuts.hint(.clearRecent, all: true)
+        clearButton.setAccessibilityHelp(LeftyCommand.clearRecent.description(style) + shortcuts.hint(.clearRecent, all: true))
         clearButton.isBordered = false
         clearButton.isEnabled = !history.isEmpty
         let clearWidth = max(55, ceil(clearButton.fittingSize.width) + 8)
@@ -482,7 +502,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         refreshRows()
     }
 
-    private func refreshRows() {
+    private func refreshRows(clearFeedback: Bool = true) {
         let start = min(max(0, selected - rows.count / 2), history.count - rows.count)
         for (slot, button) in rows.enumerated() {
             let index = start + slot
@@ -496,25 +516,30 @@ final class Quick: NSObject, NSTextViewDelegate {
                 .foregroundColor: active ? style.onAccent : style.ink
             ])
         }
-        if !feedback.stringValue.isEmpty {
+        if clearFeedback && !feedback.stringValue.isEmpty {
             feedback.stringValue = ""
             resize(center: false)
         }
     }
 
+    fileprivate func resetWheel() { wheelDelta = 0 }
+
     func wheel(_ delta: CGFloat, precise: Bool) {
-        guard delta != 0 else { return }
+        guard mode == .recent, delta != 0 else { return }
         if precise {
+            if wheelDelta * delta < 0 { resetWheel() }
             wheelDelta += delta
             guard abs(wheelDelta) >= 22 else { return }
-            wheelDelta = 0
         }
         move(delta < 0 ? 1 : -1)
     }
 
     private func move(_ delta: Int) {
+        resetWheel()
         guard !history.isEmpty else { return }
-        selected = max(0, min(history.count - 1, selected + delta))
+        let next = max(0, min(history.count - 1, selected + delta))
+        guard next != selected else { return }
+        selected = next
         refreshRows()
     }
 
@@ -527,6 +552,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         guard shortcuts.enabled(.copyRecent), history.indices.contains(selected) else { return }
         if notes.copy(history[selected]) { hide() }
         else {
+            refreshRows(clearFeedback: false)
             feedback.stringValue = style.l("复制失败，请重试。", "Could not copy. Try again.")
             resize(center: false)
         }

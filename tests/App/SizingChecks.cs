@@ -41,6 +41,38 @@ internal static partial class Checks
             return hit != null && (hit == desk.Grip || desk.Grip.IsAncestorOf(hit));
         }
         await Settle();
+        var wheel = new ShortcutEditor(Appearance.Default, KeyMap.Default, _ => null, true)
+            { ShowActivated = false, Opacity = 0, Width = 390, Height = 390 };
+        try
+        {
+            wheel.Show();
+            await Settle();
+            var scroller = wheel.ListScroll;
+            double startOffset = scroller.VerticalOffset;
+            if (SystemParameters.WheelScrollLines != 0 && Keyboard.Modifiers == ModifierKeys.None &&
+                Mouse.LeftButton == MouseButtonState.Released)
+            {
+                for (int n = 0; n < 8; n++)
+                    scroller.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -15)
+                        { RoutedEvent = Mouse.PreviewMouseWheelEvent });
+                var expected = WheelScroll.Destination(startOffset, -120, SystemParameters.WheelScrollLines,
+                    scroller.ViewportHeight, scroller.ScrollableHeight);
+                for (int i = 0; i < 50 && Math.Abs(scroller.VerticalOffset - expected) > 1; i++) await Task.Delay(16);
+                Expect(expected > 0 && Math.Abs(scroller.VerticalOffset - expected) <= 1,
+                    $"wheel burst settles at one detent ({scroller.VerticalOffset} of {expected})");
+            }
+        }
+        finally { wheel.Close(); }
+        var quick = new Quick(_ => throw new InvalidOperationException("Blank draft reached clipboard"));
+        try
+        {
+            desk.Editor.Text = "  ";
+            desk.SaveDraft(quick);
+            Expect(!desk.Status.IsVisible && quick.Count == 0 && desk.Editor.Text == "  ",
+                "blank save preserves whitespace without footer, clipboard or history");
+            desk.Editor.Clear();
+        }
+        finally { quick.Shutdown(); }
         double width = desk.ActualWidth, height = desk.ActualHeight;
         var area = ShapeLayout.WorkArea(desk);
         async Task CheckHome(bool escape = false, string? snapshot = null)
@@ -80,23 +112,41 @@ internal static partial class Checks
         await Settle();
         await CheckHome();
         var normal = desk.Shortcuts;
-        desk.Shortcuts = normal.WithKeys(Feature.FileSearch, [new(Key.F9, ModifierKeys.Control | ModifierKeys.Shift)])
+        // Exercise the same five-button layout in both builds without relying on a hidden control.
+        var layout = Features.TranslationAvailable ? normal : normal with
+        {
+            InHeader = new() { [Feature.Search] = true },
+            HeaderOrder = [Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Search, Feature.StartTyping]
+        };
+        desk.Shortcuts = layout.WithKeys(Feature.FileSearch, [new(Key.F9, ModifierKeys.Control | ModifierKeys.Shift)])
             .WithKeys(Feature.Pin, [new(Key.P, ModifierKeys.Alt)])
-            .WithKeys(Feature.Translate, [new(Key.T, ModifierKeys.Alt)])
+            .WithKeys(Features.TranslationAvailable ? Feature.Translate : Feature.Search, [new(Key.T, ModifierKeys.Alt)])
             .WithKeys(Feature.More, [new(Key.F6, ModifierKeys.Control)])
             .WithKeys(Feature.StartTyping, [new(Key.F8, ModifierKeys.Control | ModifierKeys.Shift)]);
         desk.UpdateShortcutHints();
         desk.ResizeFrom(Bounds(), "RB", new Vector(-500, 0));
         await Settle();
-        Expect(!ShowsKey(desk.Customize, "Ctrl+R") && desk.Customize.ToolTip is string hint && hint.Contains("Ctrl+R") &&
+        Save(desk, "narrow-buttons");
+        var beforeTyping = Features.TranslationAvailable ? desk.TranslateButton : desk.WebSearch;
+        var toolEnd = beforeTyping.TranslatePoint(new Point(beforeTyping.ActualWidth, 0), desk.Header);
+        var simulateStart = desk.Simulate.TranslatePoint(new Point(), desk.Header);
+        Expect(desk.BrandName.IsVisible && desk.HomeLogo.IsVisible &&
+            !ShowsKey(desk.Customize, "Ctrl+R") && desk.Customize.ToolTip is string hint && hint.Contains("Ctrl+R") &&
             desk.Header.Children.OfType<Button>().Where(button => button.IsVisible)
                 .All(button => button.ActualWidth >= 26) &&
-            desk.TranslateButton.TranslatePoint(new Point(desk.TranslateButton.ActualWidth, 0), desk.Header).X <=
-                desk.Simulate.TranslatePoint(new Point(), desk.Header).X,
-            "narrow header keeps every icon and falls back to shortcut tooltips");
-        desk.ResizeFrom(Bounds(), "RB", new Vector(450, 0));
+            beforeTyping.IsVisible && (toolEnd.X <= simulateStart.X || toolEnd.Y + beforeTyping.ActualHeight <= simulateStart.Y + .5),
+            $"narrow header keeps every icon and falls back to shortcut tooltips ({toolEnd} / {simulateStart})");
+        CheckHomeCorner(desk, "narrow");
+        desk.ResizeFrom(Bounds(), "RB", new Vector(116, 0));
         await Settle();
-        Expect(ShowsKey(desk.Customize, "Ctrl+R") && ShowsKey(desk.FindFilesButton, "Ctrl+Shift+F9") &&
+        Expect(desk.BrandName.IsVisible && desk.Header.Children.OfType<Button>().Where(b => b.IsVisible)
+            .All(b => b.ActualWidth >= 26) && !ShowsKey(desk.Simulate, "Ctrl+Shift+F8"),
+            "restoring the wordmark keeps long shortcut labels inside the available width");
+        // Keep the same available width for shortcut labels alongside the new fixed button.
+        desk.ResizeFrom(Bounds(), "RB", new Vector(334 + desk.Tip.DesiredSize.Width, 0));
+        await Settle();
+        Expect(desk.BrandName.IsVisible && desk.BrandName.OpacityMask == Wordmark.Mask &&
+            ShowsKey(desk.Customize, "Ctrl+R") && ShowsKey(desk.FindFilesButton, "Ctrl+Shift+F9") &&
             ShowsKey(desk.Simulate, "Ctrl+Shift+F8"), "wider header restores the remapped shortcuts");
         await CheckHome(snapshot: "file-search-shortcut");
         desk.Shortcuts = normal;
@@ -107,6 +157,47 @@ internal static partial class Checks
         {
             desk.ApplyAppearance(Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" });
             await Settle();
+            CheckHomeCorner(desk, $"move handle, English={english}, theme={theme}");
+            Expect(desk.TipLabel.Text == (english ? "Tip" : "赏你了"), "Tip follows the workspace language");
+            Expect(desk.TipHeart.Fill is System.Windows.Media.SolidColorBrush { Color: { A: 255, R: > 220, G: < 90, B: < 100 } },
+                "Tip uses a solid red heart in every theme");
+            if (theme == "light")
+            {
+                desk.Editor.Text = "draft";
+                desk.Editor.Select(1, 3);
+                var verify = desk.Dispatcher.InvokeAsync(() =>
+                {
+                    var window = desk.OwnedWindows.OfType<TipWindow>().Single();
+                    try
+                    {
+                        Expect(window.Thanks.IsVisible && window.Thanks.Text ==
+                            (english ? "Thanks! Have a lovely day!" : "谢啦，祝你天天开心哦！"),
+                            "opening Tip thanks the user immediately without payment");
+                        foreach (var button in new[] { window.Alipay, window.WeChat })
+                        {
+                            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            window.UpdateLayout();
+                            var source = (BitmapSource)window.Code.Source;
+                            bool alipay = button == window.Alipay;
+                            Expect(source.IsFrozen && source.PixelWidth == (alipay ? 1080 : 1242) &&
+                                source.PixelHeight == (alipay ? 1620 : 1692), "original local tip image and dimensions");
+                            var render = new RenderTargetBitmap((int)Math.Ceiling(window.Code.ActualWidth),
+                                (int)Math.Ceiling(window.Code.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                            render.Render(window.Code);
+                            Expect(PictureTools.DecodeQr(source) is { Length: > 0 } data && PictureTools.DecodeQr(render) == data,
+                                "displayed code matches the original without logging its contents");
+                            if (!english) Snapshot(window, alipay ? "tip-alipay" : "tip-wechat");
+                        }
+                    }
+                    finally { window.Close(); }
+                }, DispatcherPriority.ApplicationIdle);
+                desk.Tip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await verify;
+                Expect(!desk.IsModal && desk.Editor.SelectedText == "raf" && desk.Editor.IsKeyboardFocused,
+                    "closing Tip restores focus and preserves selection");
+                desk.Editor.Clear();
+                await Settle();
+            }
             if (area.Width >= 610)
                 Expect(desk.Favorites.ActualHeight < 50, "standard shortcut labels fit on one row");
             await CheckHome(escape: theme == "dark", snapshot: $"more-menu-{(english ? "en" : "zh")}-{theme}");
@@ -159,8 +250,19 @@ internal static partial class Checks
         await Settle();
         Expect(Bounds().Size == manual.Size && desk.Editor.ExtentHeight > desk.Editor.ViewportHeight &&
             desk.Viewport.ScrollableHeight < 1 && desk.DefaultBar.IsVisible, "manual size scrolls only the long draft");
+        CheckHomeCorner(desk, "long draft");
         Snapshot(desk, "manual-long");
         desk.Grip.RaiseEvent(new DragStartedEventArgs(0,0) { RoutedEvent = Thumb.DragStartedEvent });
+        for (int n = 1; n <= 80; ++n) desk.QueueResize(new Vector(n, n / 2));
+        Expect(desk.Width == manual.Width && desk.Height == manual.Height, "resize burst waits for one display frame");
+        desk.Grip.RaiseEvent(new DragCompletedEventArgs(0,0,false) { RoutedEvent = Thumb.DragCompletedEvent });
+        await Settle();
+        Expect(Math.Abs(desk.ActualWidth - manual.Width - 80) < 1 &&
+            Math.Abs(desk.ActualHeight - manual.Height - 40) < 1, "releasing before the frame flushes the final resize");
+        desk.ResizeFrom(Bounds(), "RB", new Vector(-80,-40));
+        await Settle();
+        desk.Grip.RaiseEvent(new DragStartedEventArgs(0,0) { RoutedEvent = Thumb.DragStartedEvent });
+        desk.QueueResize(new Vector(320, 220));
         desk.ResizeFrom(manual, "LT", new Vector(45, 38));
         desk.Grip.RaiseEvent(new DragCompletedEventArgs(0,0,true) { RoutedEvent = Thumb.DragCompletedEvent });
         await Settle();

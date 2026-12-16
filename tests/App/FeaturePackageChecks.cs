@@ -11,6 +11,35 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    private static void CheckComponentPrompts()
+    {
+        static void Click(System.Windows.Controls.Button button) =>
+            button.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        int attempts = 0;
+        foreach (var en in new[] { false, true })
+        {
+            var prompt = new ComponentPrompt(null, Appearance.Default with { English = en, Dark = en },
+                en ? "Synthetic audio component" : "合成测试组件", (_, _) =>
+                {
+                    attempts++;
+                    return Task.FromResult(true);
+                });
+            int before = attempts;
+            prompt.Loaded += (_, _) => prompt.Dispatcher.InvokeAsync(() =>
+            {
+                if (en) Click(prompt.Download);
+                else Click(prompt.Cancel);
+            });
+            Expect(prompt.Run(default) == en && attempts == before + (en ? 1 : 0),
+                "the missing-component prompt only downloads after a deliberate click");
+        }
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var stopped = new ComponentPrompt(null, Appearance.Default, "fixture", (_, _) => throw new InvalidOperationException());
+        Expect(!stopped.Run(cancelled.Token) && !stopped.IsVisible, "cancelled tool never opens a download dialog");
+        stopped.Close();
+    }
+
     private sealed class LocalPackageSource(byte[] archive) : HttpMessageHandler
     {
         internal byte[] Data = archive;
@@ -54,7 +83,7 @@ internal static partial class Checks
         string first = Path.Combine(folder.FullName, "a.dll"), second = Path.Combine(folder.FullName, "b.dll");
         try
         {
-            Expect(!bundle.Installed() && bundle.Remove(), "removing an absent package is harmless");
+            Expect(!bundle.Installed() && bundle.BlockedFile() == null && bundle.Remove(), "removing an absent package is harmless");
             source.Data = [.. bytes];
             source.Data[0] ^= 1;
             Expect(!await bundle.InstallAsync(default) && folder.GetFiles().Length == 0, "reject changed package");
@@ -88,7 +117,7 @@ internal static partial class Checks
             Expect(!bundle.Remove() && File.Exists(first), "read-only dependency is preserved");
             File.SetAttributes(second, FileAttributes.Normal);
             File.WriteAllBytes(second, [9, 3, 3, 7]);
-            Expect(!bundle.Remove() && !await bundle.InstallAsync(default) && File.Exists(first) &&
+            Expect(bundle.BlockedFile() == "b.dll" && !bundle.Remove() && !await bundle.InstallAsync(default) && File.Exists(first) &&
                 File.ReadAllBytes(second)[0] == 9, "neither delete nor replace a foreign file");
             File.Delete(second);
             Expect(await bundle.InstallAsync(default) && source.Requests == count + 1, "repair only the missing file");

@@ -44,8 +44,8 @@ public partial class Desk
         Palette.Apply(this, value);
         System.Windows.Input.InputMethod.SetPreferredImeState(Editor, value.English
             ? System.Windows.Input.InputMethodState.Off : System.Windows.Input.InputMethodState.DoNotCare);
-        Grip.ToolTip = appearance.English ? "Drag to resize · Double-click for auto fit" : "拖动调整大小 · 双击恢复自动";
-        AutomationProperties.SetName(Grip, (string)Grip.ToolTip);
+        AutomationProperties.SetName(Grip, appearance.English ? "Resize" : "调整大小");
+        AutomationProperties.SetHelpText(Grip, appearance.English ? "Drag to resize · Double-click for auto fit" : "拖动调整大小 · 双击恢复自动");
         UpdateLabels();
         SizeWorkspace(area);
         Viewport.ScrollToTop();
@@ -69,7 +69,6 @@ public partial class Desk
     {
         if (busy || quitting || studio != null) return;
         CancelTyping();
-        StopFollowing();
         EndPick();
         CloseDrawer();
         studio = new Studio(profile.Current) { Owner = this };

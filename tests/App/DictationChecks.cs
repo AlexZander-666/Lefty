@@ -17,11 +17,12 @@ internal static partial class Checks
         var start = DictationAnchor.Capture(field);
         try
         {
-            Expect(!panel.HandleKey(Key.Q, ModifierKeys.Control) && !panel.HandleKey(Key.D, ModifierKeys.Control) &&
+            Expect(panel.HandleKey(Key.Q, ModifierKeys.Control, repeat: true) == Features.TranslationAvailable &&
+                !panel.HandleKey(Key.D, ModifierKeys.Control) &&
                 panel.HandleKey(Key.W, ModifierKeys.Control, repeat: true) &&
-                !panel.HandleKey(Key.B, ModifierKeys.Control) && !panel.HandleKey(Key.F, ModifierKeys.Control),
-                "voice is local, inactive shortcuts and typing confirmation are not ordinary desk actions");
-            Expect(panel.Mic.IsVisible && !bar.Active && AutomationProperties.GetName(panel.Mic).Contains("听写"),
+                panel.HandleKey(Key.B, ModifierKeys.Control, repeat: true) && !panel.HandleKey(Key.F, ModifierKeys.Control),
+                "installed voice, translation and favorites are local, history and typing confirmation are not desk actions");
+            Expect(panel.Mic.IsVisible && !bar.Active && AutomationProperties.GetName(panel.Mic).Contains("听我说"),
                 "workspace microphone is visible without starting a recorder");
             void Recording()
             {
@@ -98,13 +99,17 @@ internal static partial class Checks
         {
             void Start() => ShortcutControl<Button>(editor, Feature.Voice, "bind0").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Expect(editor.Apply.IsEnabled && editor.Value.Voice == null, "legacy shadowed voice binding starts unassigned");
-            foreach (var key in new[] { Key.D, Key.Q })
+            foreach (var key in new[] { Key.D, Key.E })
             {
                 Start();
                 editor.Record(key, ModifierKeys.Control);
                 Expect(editor.Apply.IsEnabled && editor.Value.Voice == new Chord(key, ModifierKeys.Control),
-                    "retired target shortcuts can be reassigned to voice");
+                    "a history-only or retired shortcut can be reassigned to voice");
             }
+            Start();
+            editor.Record(Key.Q, ModifierKeys.Control);
+            Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+Q"),
+                "voice cannot claim the translation shortcut reserved by the shared profile");
             Start();
             editor.Record(Key.F, ModifierKeys.Control);
             Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+F"), "voice never shadows typing confirmation");
@@ -122,11 +127,16 @@ internal static partial class Checks
         try
         {
             quick.ShowEntry();
+            int setup = 0;
+            quick.Voice.SettingsRequested += () => setup++;
+            string absent = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"), "Lefty Voice");
+            Expect(!quick.Voice.EnsureReady(VoiceStore.Defaults(absent)) && setup == 1 && !quick.Voice.Active &&
+                !System.IO.Directory.Exists(absent), "missing voice files open setup without downloading or recording");
             foreach (var style in new[] { Appearance.Default, Appearance.Default with { English = true, Dark = true },
                 Appearance.Default with { English = true, Ivory = true } })
             {
                 quick.Configure(style);
-                Expect(quick.Mic.IsVisible && AutomationProperties.GetName(quick.Mic).Contains(style.English ? "Dictate" : "听写") &&
+                Expect(quick.Mic.IsVisible && AutomationProperties.GetName(quick.Mic).Contains(style.English ? "Talk to Type" : "听我说") &&
                     (string)quick.Mic.ToolTip == AutomationProperties.GetName(quick.Mic) + "  Ctrl+W" &&
                     AutomationProperties.GetAcceleratorKey(quick.Mic) == "Ctrl+W",
                     "microphone labels follow language and theme, shortcut stays available to assistive tools");
@@ -134,11 +144,14 @@ internal static partial class Checks
             var remapped = keys.WithKeys(Feature.Voice, [new(Key.T, ModifierKeys.Alt), new(Key.F6, ModifierKeys.Control)]);
             quick.ConfigureKeys(remapped);
             quick.Voice.ShowLevel(TimeSpan.FromSeconds(1), .2);
-            Expect(quick.Mic.ToolTip is "Stop and transcribe  Alt+T / Ctrl+F6",
-                "microphone preserves active aliases while its label changes");
+            Expect(quick.Mic.ToolTip is "Stop and transcribe  Alt+T" &&
+                AutomationProperties.GetAcceleratorKey(quick.Mic) == "Alt+T" &&
+                quick.HandleKey(Key.T, ModifierKeys.Alt, repeat: true) &&
+                !quick.HandleKey(Key.F6, ModifierKeys.Control, repeat: true),
+                "the microphone displays and accepts only the first shortcut during recording");
             quick.Voice.Cancel();
             quick.ConfigureKeys(keys.WithKeys(Feature.Voice, []));
-            Expect(quick.Mic.ToolTip is "Dictate" && AutomationProperties.GetAcceleratorKey(quick.Mic) == "",
+            Expect(quick.Mic.ToolTip is "Talk to Type" && AutomationProperties.GetAcceleratorKey(quick.Mic) == "",
                 "clearing a shortcut removes both visual and accessible hints");
             quick.ConfigureKeys(keys);
             Expect(!quick.HandleKey(voice.Key, voice.Modifiers, true) &&

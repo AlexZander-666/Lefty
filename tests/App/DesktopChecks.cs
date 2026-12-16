@@ -44,16 +44,6 @@ internal static partial class Checks
         return stream.ToArray();
     }
 
-    private static void CheckDragText(Desk panel)
-    {
-        var before = panel.Editor.Text;
-        const string body = "  开头缩进\r\n第二行\r\n";
-        panel.Editor.Text = "\r\n \t\r\n" + body;
-        Expect((string)panel.DragPayload().GetData(DataFormats.UnicodeText) == body &&
-            panel.Editor.Text == "\r\n \t\r\n" + body, "drag omits leading blank lines only and leaves the draft intact");
-        panel.Editor.Text = before;
-    }
-
     internal static async Task Run(Desk panel, string[] args)
     {
         if (args.Contains("--snapshots"))
@@ -61,9 +51,80 @@ internal static partial class Checks
             snapshots = Directory.CreateTempSubdirectory("Luobi-layout-").FullName;
             Console.WriteLine("Layout path: " + snapshots);
         }
+        if (args.Contains("--shortcuts-only"))
+        {
+            ShortcutEditorChecks();
+            CheckShortcutMulti();
+            Console.WriteLine($"Shortcut self-test passed {count} checks.");
+            return;
+        }
+        if (args.Contains("--tiles-only"))
+        {
+            await CheckOcrTiles(panel);
+            await CheckOcrSizing(panel);
+            Console.WriteLine($"OCR tile self-test passed {count} checks.");
+            return;
+        }
+        if (args.Contains("--avatar-only"))
+        {
+            CheckDailyKeyStats();
+            CheckAvatarPortrait();
+            await CheckAvatarWindow();
+            await CheckLeftyMotion();
+            await CheckLeftyPack();
+            Console.WriteLine($"Avatar self-test passed {count} checks.");
+            return;
+        }
+        if (args.Contains("--home-only"))
+        {
+            panel.Show();
+            await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
+            await CheckFavorites(panel);
+            await CheckMenuDrag(panel);
+            await SizingChecks(panel);
+            Console.WriteLine($"Home self-test passed {count} checks.");
+            return;
+        }
+        if (args.Contains("--record-only"))
+        {
+            RecorderChecks.Run();
+            await CheckFfmpegPackage();
+            await CheckNativeMp4();
+            return;
+        }
+        if (args.Contains("--components-only"))
+        {
+            await FeaturePackageChecks();
+            await CheckFfmpegPackage();
+            CheckComponentPrompts();
+            await VoiceStoreChecks();
+            CheckVoiceSettings();
+            await ReleaseChecks();
+            await UpdateWindowChecks();
+            Console.WriteLine($"Component self-test passed {count} checks.");
+            return;
+        }
+        if (args.Contains("--typing-only"))
+        {
+            await TypingChecks(panel);
+            Console.WriteLine($"Typing self-test passed {count} checks.");
+            return;
+        }
+        if (args.Contains("--capture-ui-only"))
+        {
+            SnipMarkupChecks();
+            await CheckMarkupOutput();
+            await CheckThanksAnimation(panel);
+            await CaptureToolbarChecks(Forms.Screen.PrimaryScreen!.Bounds);
+            Console.WriteLine($"Capture UI self-test passed {count} checks.");
+            return;
+        }
         if (args.Contains("--scroll-only"))
         {
+            CheckCaptureFrame();
+            CheckFrozenDesktop();
             await ScrollCaptureChecks.Run();
+            await ScrollControllerChecks.Run();
             panel.Show();
             await ScrollReturnChecks(panel);
             if (args.Contains("--capture-fixture")) await ScrollingPixelsFixture(panel);
@@ -92,7 +153,25 @@ internal static partial class Checks
             Console.WriteLine($"Uninstall self-test passed {count} checks.");
             return;
         }
+        CheckDailyKeyStats();
+        CheckAvatarPortrait();
+        await CheckAvatarWindow();
+        await CheckLeftyMotion();
+        await CheckLeftyPack();
+        await CheckOcrTiles(panel);
+        await CheckOcrSizing(panel);
         Basics();
+#if LEFTY_LITE
+        LiteTranslationChecks();
+#else
+        Expect(Features.TranslationAvailable && Features.Available(Feature.Translate),
+            "the full build enables local translation");
+        // Keep the two real model loads independent of foreground handoff to
+        // the external delivery fixtures. Each suite owns its editor lifetime.
+        var translation = new Desk();
+        try { await TranslationSessionChecks(translation); }
+        finally { translation.CleanUp(); translation.Close(); }
+#endif
         // Exercise cross-process focus before bringing up any modal editors.
         var driver = new Desk();
         try
@@ -105,8 +184,6 @@ internal static partial class Checks
             await WpfReceiverChecks(driver);
         }
         finally { driver.CleanUp(); driver.Close(); }
-        // Check both editors while the foreground fixtures are still isolated from modal windows.
-        await TranslationSessionChecks();
         await CheckFileSearch(panel);
         RestoredWindowChecks();
         await ReleaseChecks();
@@ -119,16 +196,21 @@ internal static partial class Checks
         SilhouetteChecks();
         await StudioChecks();
         await QuickChecks();
+#if !LEFTY_LITE
         await TranslationPreviewChecks();
+#endif
         CheckVoiceSettings();
         DictationChecks();
         ShortcutEditorChecks();
+        CheckShortcutMulti();
         ConfirmationChecks();
         MenuChecks();
         PreferenceChecks();
         FeatureChecks();
         await MinerUChecks();
         await FeaturePackageChecks();
+        CheckComponentPrompts();
+        await CheckFfmpegPackage();
         if (args.Contains("--capture-fixture"))
         {
             await CaptureFixture();
@@ -143,18 +225,24 @@ internal static partial class Checks
             panel.Show();
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             Save(panel, "start");
-            CheckDragText(panel);
             await CaptureReturnChecks(panel);
             await TypingEntryChecks(panel);
             await SizingChecks(panel);
             await CheckFavorites(panel);
+            await CheckMenuDrag(panel);
             MinerUWindowChecks(panel);
             await ClayChecks(panel);
             DeskDictationChecks(panel);
             await CapturePinChecks(panel);
+            SnipMarkupChecks();
+            await CheckMarkupOutput();
             await CaptureEditorChecks(panel);
+            CheckCaptureFrame();
+            CheckFrozenDesktop();
             await ScrollCaptureChecks.Run();
+            await ScrollControllerChecks.Run();
             RecorderChecks.Run();
+            await CheckNativeMp4();
             await AppearanceChecks(panel);
             panel.DispatchShortcut('L');
             Expect(!panel.IsVisible, "shortcut hides active panel");
@@ -162,10 +250,6 @@ internal static partial class Checks
             Expect(panel.IsVisible, "shortcut resumes hidden panel");
             panel.Insert("明天下午三点见");
             string? sent = null;
-            panel.CopyDraft(v => sent = v);
-            Expect(sent == "明天下午三点见", "copy command forwards whole draft to isolated sink");
-            panel.CopyDraft(_ => throw new InvalidOperationException());
-            Expect(panel.Status.Text.Contains("剪贴板") && panel.Editor.Text == sent, "busy clipboard preserves draft");
             panel.Editor.Select(4,2);
             panel.SearchDraft(url => sent = url);
             Expect(sent == Draft.SearchUrl("三点"), "selected text only in search request");
@@ -225,7 +309,6 @@ internal static partial class Checks
             Save(panel,"compact-menu");
             panel.Fold();
             panel.Reveal();
-            Expect((string)panel.DragPayload().GetData(DataFormats.UnicodeText) == panel.Editor.Text, "drag text matches draft");
             panel.Editor.Text = string.Concat(Enumerable.Repeat("明天下午三点在门口集合。\r\n", 40));
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             panel.UpdateLayout();
@@ -242,6 +325,9 @@ internal static partial class Checks
             await MoreChecks(panel);
         }
         finally { panel.CleanUp(); panel.Close(); }
+#if LEFTY_LITE
+        CheckLiteDependencies();
+#endif
         Console.WriteLine($"Lefty self-test passed {count} checks.");
     }
 
@@ -292,9 +378,11 @@ internal static partial class Checks
             }) + ")");
         // WinForms can report Focused before UI Automation publishes the new
         // control. Wait only inside the verified test receiver's own tree.
-        var expected = field is "button" or "reading" ? ControlType.Button : ControlType.Edit;
+        var expected = field == "button" ? ControlType.Button : ControlType.Edit;
         var focused = new AndCondition(
-            new PropertyCondition(AutomationElement.ControlTypeProperty, expected),
+            field == "rich" ? new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Document),
+                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit)) :
+                new PropertyCondition(AutomationElement.ControlTypeProperty, expected),
             new PropertyCondition(AutomationElement.HasKeyboardFocusProperty, true));
         var receiver = AutomationElement.FromHandle(window);
         for (int i = 0; i < 40 && Native.GetForegroundWindow() == window; i++)
@@ -364,11 +452,7 @@ internal static partial class Checks
             // Never inspect a personal window if a user switches focus.
             Native.GetWindowThreadProcessId((nint)handle, out uint pid);
             Expect(pid == child.Id, "verified delivery test process");
-            panel.FollowClick(null, null);
-            await FocusReceiver(child, (nint)handle, "reading", "reference window ready");
-            await DualCursorChecks(panel, child, (nint)handle);
             await FocusReceiver(child, (nint)handle, "edit", "independent text focus");
-            Expect(!await panel.ResumeAfterClick((nint)handle) && Native.GetForegroundWindow() == (nint)handle, "never refocus from edit");
             panel.Reveal();
             panel.DispatchShortcut('V');
             Expect(!panel.HandleKey(System.Windows.Input.Key.D, System.Windows.Input.ModifierKeys.Control) &&
@@ -396,6 +480,11 @@ internal static partial class Checks
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
         using var window = new ReceiverForm { Text = "左助 · 自测接收窗口", Width=310, Height=100, ShowInTaskbar=false };
         using var box = new Forms.TextBox { Text = "甲乙", Dock=Forms.DockStyle.Fill, Multiline=true };
+        using var rich = new Forms.RichTextBox { Text = "甲替换乙", Dock=Forms.DockStyle.Fill, Visible=false };
+        window.Controls.Add(rich);
+        int returns = 0;
+        box.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Enter) returns++; };
+        rich.KeyDown += (_, e) => { if (e.KeyCode == Forms.Keys.Enter) returns++; };
         window.Controls.Add(box);
         using var button = new Forms.Button { Text = "测试参考资料", Dock = Forms.DockStyle.Bottom };
         window.Controls.Add(button);
@@ -409,18 +498,35 @@ internal static partial class Checks
             while (await Task.Run(input.ReadLine) is string action)
             {
                 if (action == "read") { Console.WriteLine(box.Text); break; }
+                if (action == "check-lines")
+                {
+                    var text = rich.Visible ? rich.Text.ReplaceLineEndings("\r\n") : box.Text;
+                    Console.WriteLine($"{returns}:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(text)));
+                    continue;
+                }
                 window.Activate();
-                if (action is "button" or "reading") button.Focus();
+                rich.Visible = action == "rich";
+                box.Visible = !rich.Visible;
+                if (action == "button") button.Focus();
+                else if (action == "rich") { rich.Focus(); rich.Select(1,2); }
                 else
                 {
+                    box.MaxLength = action == "limited" ? 5 : 32767;
+                    if (action == "limited") box.Multiline = true;
+                    if (action == "single") box.Multiline = false;
+                    if (action is "lines" or "reset")
+                    {
+                        box.Multiline = true;
+                        box.Text = action == "lines" ? "甲替换乙" : "甲乙";
+                    }
                     if (action == "password") { box.Multiline = false; box.PasswordChar = '*'; }
                     box.ReadOnly = action == "readonly";
                     box.Focus();
-                    box.Select(1,0);
+                    box.Select(1,action == "lines" ? 2 : 0);
                 }
                 // Activation and the cross-queue focus notification need not
                 // complete before Activate returns. Only wait on our fixture.
-                Forms.Control requested = action is "button" or "reading" ? button : box;
+                Forms.Control requested = action == "button" ? button : action == "rich" ? rich : box;
                 var until = Environment.TickCount64 + 1000;
                 while (Environment.TickCount64 < until &&
                     (Native.GetForegroundWindow() != window.Handle || !requested.Focused))
@@ -429,7 +535,7 @@ internal static partial class Checks
                     if (Native.GetForegroundWindow() == window.Handle && !requested.Focused) requested.Focus();
                 }
                 Console.WriteLine(Native.GetForegroundWindow() != window.Handle ? "inactive" :
-                    !requested.Focused ? "unfocused" : action != "reading" && !ReturnToDriver() ? "ungranted" : action);
+                    !requested.Focused ? "unfocused" : !ReturnToDriver() ? "ungranted" : action);
             }
             window.Close();
         };

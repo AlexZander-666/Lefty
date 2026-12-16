@@ -7,14 +7,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
-using Microsoft.Win32;
 
 namespace Luobi;
 
 internal partial class UpdateWindow : Window
 {
     private readonly bool english;
-    private readonly bool lite = File.Exists(Path.Combine(AppContext.BaseDirectory, "Start-Lefty.cmd"));
+    private readonly bool lite = !Features.TranslationAvailable;
     private CancellationTokenSource? operation;
     private ReleaseAsset? asset;
     private string? savedFolder;
@@ -25,16 +24,15 @@ internal partial class UpdateWindow : Window
         english = style.English;
         InitializeComponent();
         Palette.Apply(this, style);
-        Title = Heading.Text = L("软件更新", "Software update");
+        Title = Heading.Text = Features.Name(Feature.Updates, style.English);
         Installed.Text = L("左助", "Lefty") + " " + ReleaseClient.CurrentVersion +
             (lite ? " Lite" : "") + "  ·  Windows x64";
-        Browser.Content = L("GitHub 发布页", "GitHub Releases");
         Loaded += async (_, _) =>
         {
             Dismiss.Focus();
             await CheckAsync(ReleaseClient.CheckAsync);
         };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; if (!closing) Close(); } };
         SourceInitialized += (_, _) => MaxWidth = ShapeLayout.WorkArea(this).Width;
     }
 
@@ -45,38 +43,47 @@ internal partial class UpdateWindow : Window
         {
             asset = null;
             Message.Text = L("正在检查 GitHub 上的最新正式版…", "Checking GitHub for the latest stable release…");
-            asset = await check(lite, token);
+            var result = await check(lite, token);
+            token.ThrowIfCancellationRequested();
+            asset = result;
             Message.Text = asset == null
                 ? L("暂无新版。", "No newer release is available.")
-                : L($"发现新版本 {asset.Version}。下载后将校验 SHA-256。", $"Version {asset.Version} is available. SHA-256 will be verified.") +
+                : L($"发现新版本 {asset.Version}。校验 SHA-256 后保存到「下载」文件夹，不会自动安装。",
+                    $"Version {asset.Version} is available. The verified ZIP will be saved in Downloads. Installation is manual.") +
                   $"\n{asset.Name}  ·  {asset.Size / 1048576.0:0.##} MiB";
         });
 
     private async void PrimaryClick(object sender, RoutedEventArgs e)
     {
-        if (operation != null) return;
+        if (operation != null || closing) return;
         if (savedFolder != null) { Open(savedFolder); return; }
         if (asset == null) { await CheckAsync(ReleaseClient.CheckAsync); return; }
-        var picker = new OpenFolderDialog { Title = L("选择更新包保存目录", "Choose where to save the update") };
-        if (picker.ShowDialog(this) == true) await DownloadAsync(picker.FolderName, ReleaseClient.DownloadAsync);
+        await DownloadAsync(null, ReleaseClient.DownloadAsync);
     }
 
-    internal Task DownloadAsync(string folder, Func<ReleaseAsset, string, IProgress<double>, CancellationToken, Task> download) =>
+    internal Task DownloadAsync(string? folder, Func<ReleaseAsset, string, IProgress<double>, CancellationToken, Task> download) =>
         RunAsync(true, async token =>
         {
-            if (asset == null) return;
-            string path = Path.Combine(folder, asset.Name);
-            Message.Text = asset.Name;
+            if (asset is not { } release) return;
+            // Resolving the directory and probing sibling names can both block on disk.
+            string path = await Task.Run(() =>
+            {
+                folder ??= ReleaseClient.DownloadsFolder();
+                return ReleaseClient.AvailablePath(folder, release.Name);
+            }, token);
+            token.ThrowIfCancellationRequested();
+            Message.Text = Path.GetFileName(path);
             var progress = new Progress<double>(value =>
             {
-                if (operation?.Token != token) return;
+                if (operation?.Token != token || token.IsCancellationRequested) return;
                 Meter.Value = value;
                 Primary.Content = value.ToString("P0");
             });
-            await download(asset, path, progress, token);
+            await download(release, path, progress, token);
+            token.ThrowIfCancellationRequested();
             savedFolder = folder;
             Message.Text = L("校验通过。请先保存草稿，再退出并解压新版。", "Verified. Save your drafts before quitting and extracting the update.") +
-                "\n" + asset.Name;
+                "\n" + Path.GetFileName(path);
         });
 
     private async Task RunAsync(bool downloading, Func<CancellationToken, Task> perform)
@@ -85,25 +92,29 @@ internal partial class UpdateWindow : Window
         using var active = new CancellationTokenSource();
         operation = active;
         Primary.IsEnabled = false;
-        Browser.IsEnabled = false;
         Primary.Content = downloading ? L("下载中…", "Downloading…") : L("检查中…", "Checking…");
         Dismiss.Content = L("取消", "Cancel");
         Meter.Value = 0;
         Meter.IsIndeterminate = !downloading;
         Meter.Visibility = Visibility.Visible;
         try { await perform(active.Token); }
-        catch (OperationCanceledException) when (active.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (active.IsCancellationRequested)
+        {
+            Message.Text = L("已取消。", "Cancelled.");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or
                                    TimeoutException or InvalidDataException)
         {
             Message.Text = ex switch
             {
-                FileNotFoundException => L("未找到 GitHub CLI。请在浏览器中登录有仓库权限的账号，打开发布页下载。",
-                    "GitHub CLI was not found. Open GitHub Releases in a browser signed in with repository access."),
-                InvalidDataException => L("找不到匹配的更新包或校验失败。请核对发布页。", "No matching package or verification failed. Check GitHub Releases."),
-                HttpRequestException or TimeoutException => L("访问 GitHub 失败。请检查网络、GitHub CLI 登录及仓库权限，或打开发布页。",
-                    "Could not reach the release. Check your network, GitHub CLI login and repository access, or open GitHub Releases."),
-                _ => L("无法保存。请检查同名文件、可用空间和目录权限。", "Cannot save. Check for an existing ZIP, available space and folder permissions.")
+                FileNotFoundException => L("无法匿名访问更新，且未找到 GitHub CLI。请稍后重试，或核对私有仓库访问权限。",
+                    "Anonymous access failed and GitHub CLI is unavailable. Retry later or check private repository access."),
+                InvalidDataException => L("无法验证更新包来源、版本或 SHA-256，已停止下载。",
+                    "Could not verify the package source, version or SHA-256. Download stopped."),
+                HttpRequestException or TimeoutException => L("无法获取更新。请检查网络后重试。私有仓库需要已登录且有权限的 GitHub CLI。",
+                    "Cannot fetch the update. Check your network. Private releases require a signed-in GitHub CLI with access."),
+                _ => L("无法保存更新。请检查本机「下载」文件夹的可用空间、写入权限和同名文件。",
+                    "Cannot save the update. Check space, permissions and existing files in your local Downloads folder.")
             };
             if (ex is InvalidDataException or HttpRequestException or TimeoutException) asset = null;
         }
@@ -112,11 +123,14 @@ internal partial class UpdateWindow : Window
             operation = null;
             Meter.Visibility = Visibility.Collapsed;
             Meter.IsIndeterminate = false;
-            Browser.IsEnabled = Primary.IsEnabled = true;
-            Dismiss.Content = L("关闭", "Close");
-            Primary.Content = savedFolder != null ? L("打开文件夹", "Open folder")
-                : asset != null ? L("下载 ZIP", "Download ZIP") : L("重新检查", "Check again");
             if (closing) _ = Dispatcher.BeginInvoke(new Action(Close));
+            else
+            {
+                Primary.IsEnabled = true;
+                Dismiss.Content = L("关闭", "Close");
+                Primary.Content = savedFolder != null ? L("打开文件夹", "Open folder")
+                    : asset != null ? L("下载 ZIP", "Download ZIP") : L("重新检查", "Check again");
+            }
         }
     }
 
@@ -129,7 +143,6 @@ internal partial class UpdateWindow : Window
         }
     }
 
-    private void BrowserClick(object sender, RoutedEventArgs e) => Open(ReleaseClient.Page);
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
     private void DragHeader(object sender, MouseButtonEventArgs e)
     {
@@ -142,7 +155,12 @@ internal partial class UpdateWindow : Window
         if (operation != null)
         {
             e.Cancel = true;
-            operation.Cancel();
+            if (!operation.IsCancellationRequested)
+            {
+                Dismiss.IsEnabled = false;
+                Message.Text = L("正在取消…", "Cancelling…");
+                operation.Cancel();
+            }
         }
         base.OnClosing(e);
     }

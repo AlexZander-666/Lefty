@@ -83,14 +83,10 @@ struct VoiceSelection {
     static let languages = ["auto", "zh", "en"]
     static let defaultFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Luobi/Voice", isDirectory: true)
-    private static let folderName = "Lefty Voice"
-
-    private static func isCustomFolder(_ url: URL) -> Bool {
-        url.isFileURL && (url.lastPathComponent == folderName || url.lastPathComponent == "Zephyr Voice")
-    }
-
-    static func customFolder(in url: URL) -> URL {
-        isCustomFolder(url) ? url : url.appendingPathComponent(folderName, isDirectory: true)
+    static func savedFolder(_ url: URL?) -> URL {
+        guard let url, url.isFileURL, ["Lefty Voice", "Zephyr Voice"].contains(url.lastPathComponent)
+        else { return defaultFolder }
+        return url
     }
 
     var model: String
@@ -114,9 +110,7 @@ struct VoiceSelection {
         let selected = prefs.string(forKey: "Luobi.voice.model") ?? ""
         let language = prefs.string(forKey: "Luobi.voice.language") ?? ""
         var settings = Self(model: selected, language: language)
-        if let folder = prefs.url(forKey: "Luobi.voice.folder"), isCustomFolder(folder) {
-            settings.folder = folder
-        }
+        settings.folder = savedFolder(prefs.url(forKey: "Luobi.voice.folder"))
         return settings
     }
 
@@ -128,20 +122,21 @@ struct VoiceSelection {
     }
 }
 
-final class VoiceDownloadLink: NSButton {
-    let url: URL
+final class VoiceModelButton: NSButton {
+    let file: VoiceFile
 
     init(file: VoiceFile, model: String, style: Appearance) {
-        url = file.url.appending(queryItems: [URLQueryItem(name: "download", value: "true")])
+        self.file = file
         super.init(frame: .zero)
         isBordered = false
         alignment = .left
-        let actionLabel = style.l("浏览器下载", "Browser download")
-        attributedTitle = NSAttributedString(string: "\(model)   ·   \(actionLabel) ↗", attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: style.ink,
-            .underlineStyle: NSUnderlineStyle.single.rawValue
+        let actionLabel = style.l("下载此模型", "Download model")
+        attributedTitle = NSAttributedString(string: "\(model)   ·   \(actionLabel)", attributes: [
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: style.ink
         ])
-        toolTip = url.absoluteString
+        toolTip = actionLabel + " · " + model
+        setAccessibilityHelp(style.l("在应用内下载并校验此模型", "Download and verify this model in Lefty"))
+        setAccessibilityLabel(actionLabel + " · " + model)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -169,8 +164,6 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     private let models = NSPopUpButton(frame: .zero, pullsDown: false)
     private let languages = NSPopUpButton(frame: .zero, pullsDown: false)
     private let installed = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let summary = NSTextField(wrappingLabelWithString: "")
-    private let path = NSTextField(labelWithString: "")
     private let status = NSTextField(wrappingLabelWithString: "")
     private let progress = NSProgressIndicator()
     private var locked: [NSControl] = []
@@ -193,11 +186,11 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     init(style: Appearance, selection: VoiceSelection, fixture: Bool = false) {
         self.style = style
         self.selection = selection
-        let bounds = NSRect(x: 0, y: 0, width: 552, height: 504)
+        let bounds = NSRect(x: 0, y: 0, width: 552, height: 388)
         let panel = NSPanel(contentRect: bounds,
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
-        panel.title = style.l("离线听写", "Offline Dictation")
+        panel.title = LeftyCommand.voicePacks.name(style)
         panel.delegate = self
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
@@ -224,62 +217,52 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         }
         let heading = NSTextField(labelWithString: panel.title)
         heading.font = .systemFont(ofSize: 21, weight: .semibold)
-        add(heading, 24, 454, 490, 30)
+        add(heading, 24, 338, 490, 30)
         let detail = NSTextField(wrappingLabelWithString: style.l(
             "语音包来自 GitHub 和 Hugging Face。录音只在本机内存中处理。",
             "Downloads use GitHub and Hugging Face. Audio stays in memory on this Mac."))
-        add(detail, 24, 416, 504, 36)
-        models.toolTip = style.l("双模型仅在指定英语时使用 Nano。", "Dual uses Nano only for English mode.")
-        let titles = ["Qwen3-ASR 0.6B Q4 · " + style.l("中文推荐", "Recommended for Chinese"),
-                      "Transcribe 2 Nano Q8 · " + style.l("英文推荐", "Recommended for English")]
+        add(detail, 24, 300, 504, 36)
+        let titles = ["Qwen3-ASR 0.6B Q4", "Transcribe 2 Nano Q8"]
         for (index, title) in titles.enumerated() {
             guard let file = VoiceFile.catalog.first(where: { $0.id == VoiceSelection.models[index] }) else { continue }
-            let link = VoiceDownloadLink(file: file, model: title, style: style)
-            link.target = self
-            link.action = #selector(openModel(_:))
-            add(link, 24, 389 - CGFloat(index) * 27, 504, 24)
-            locked.append(link)
+            let model = VoiceModelButton(file: file, model: title, style: style)
+            model.target = self
+            model.action = #selector(downloadModel(_:))
+            add(model, 24, 273 - CGFloat(index) * 27, 504, 24)
+            locked.append(model)
         }
-        models.addItems(withTitles: titles + [style.l("双模型 · Qwen + Nano Q8", "Dual · Qwen + Nano Q8")])
+        models.addItems(withTitles: titles + [style.l("双模型", "Dual models")])
         languages.addItems(withTitles: [style.l("自动识别", "Automatic"), style.l("中文", "Chinese"), style.l("英语", "English")])
         models.selectItem(at: VoiceSelection.models.firstIndex(of: selection.model) ?? 0)
         languages.selectItem(at: VoiceSelection.languages.firstIndex(of: selection.language) ?? 0)
         models.setAccessibilityLabel(style.l("语音模型", "Speech model"))
         languages.setAccessibilityLabel(style.l("识别语言", "Speech language"))
         for pop in [models, languages] { pop.target = self; pop.action = #selector(selectPack) }
-        add(models, 20, 326, 366, 30)
-        add(languages, 392, 326, 139, 30)
-        add(summary, 24, 277, 504, 43)
-        download = button(style.l("下载并校验", "Download & Verify"), 18, 240, 173, #selector(install), primary: true)
-        let imported = button(style.l("导入文件…", "Import File…"), 191, 240, 138, #selector(importFile))
-        pause = button(style.l("暂停", "Pause"), 330, 240, 104, #selector(togglePause))
-        stop = button(style.l("取消", "Cancel"), 432, 240, 101, #selector(cancel))
+        add(models, 20, 210, 366, 30)
+        add(languages, 392, 210, 139, 30)
+        download = button(style.l("下载并校验", "Download & Verify"), 18, 166, 173, #selector(install), primary: true)
+        let imported = button(style.l("导入文件…", "Import File…"), 191, 166, 138, #selector(importFile))
+        pause = button(style.l("暂停", "Pause"), 330, 166, 104, #selector(togglePause))
+        stop = button(style.l("取消", "Cancel"), 432, 166, 101, #selector(cancel))
         progress.isIndeterminate = false
         progress.maxValue = 1
-        add(progress, 24, 215, 504, 16)
-        add(status, 24, 161, 504, 48)
-        path.lineBreakMode = .byTruncatingMiddle
-        add(path, 24, 127, 504, 24)
-        let choose = button(style.l("更改目录…", "Change Folder…"), 18, 92, 168, #selector(chooseFolder))
-        let reset = button(style.l("默认目录", "Default Folder"), 187, 92, 147, #selector(defaultFolder))
+        add(progress, 24, 141, 504, 16)
+        add(status, 24, 87, 504, 48)
         installed.setAccessibilityLabel(style.l("已安装文件", "Installed files"))
         add(installed, 20, 51, 394, 32)
         remove = button(style.l("删除…", "Delete…"), 416, 51, 117, #selector(deleteFile))
         _ = button(style.l("完成", "Done"), 416, 10, 117, #selector(dismiss))
-        choose.toolTip = style.l("更改目录不会移动已有文件。", "Changing folders keeps existing files in place.")
-        locked += [choose, reset, models, languages, installed, imported]
-        for field in [heading, detail, status, summary, path] { field.textColor = style.ink }
+        locked += [models, languages, installed, imported]
+        for field in [heading, detail, status] { field.textColor = style.ink }
         refresh(fixture: fixture)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func openModel(_ sender: VoiceDownloadLink) {
-        if NSWorkspace.shared.open(sender.url) {
-            refresh(style.l("下载完成后点「导入文件…」校验模型。", "After downloading, choose Import File… to verify the model."))
-        } else {
-            refresh(style.l("无法打开浏览器，请使用「下载并校验」。", "Could not open a browser. Use Download & Verify."))
-        }
+    @objc private func downloadModel(_ sender: VoiceModelButton) {
+        guard task == nil, verification == nil, sender.isEnabled else { return }
+        progress.doubleValue = 0
+        fetch([sender.file])
     }
 
     private func refresh(_ feedback: String = "", fixture: Bool = false) {
@@ -287,19 +270,13 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         let available = VoiceFile.engine.map { [$0] } ?? []
         let files = available + selection.modelsToInstall
         let missing = fixture ? files : files.filter { !$0.present(in: folder) }
-        let bytes = Int(ceil(Double(files.reduce(Int64(0)) { $0 + $1.size }) / 1_000_000))
-        let left = Int(ceil(Double(missing.reduce(Int64(0)) { $0 + $1.size }) / 1_000_000))
-        path.stringValue = fixture ? "~/Library/Application Support/Luobi/Voice" : folder.path
-        path.toolTip = path.stringValue
         let candidates = available + VoiceFile.catalog.filter { VoiceSelection.models.contains($0.id) }
         activeFiles = fixture ? [] : candidates.filter { $0.present(in: folder) }
-        let used = Int(ceil(Double(activeFiles.reduce(Int64(0)) { $0 + $1.size }) / 1_000_000))
-        summary.stringValue = style.l("所选含引擎 \(bytes) MB · 待下载 \(left) MB · 全部已用 \(used) MB",
-                                      "\(bytes) MB incl. engine · \(left) MB to download · \(used) MB on disk")
         installed.removeAllItems()
-        installed.addItems(withTitles: activeFiles.map { "\($0.name) · \($0.size / 1_000_000) MB" })
+        installed.addItems(withTitles: activeFiles.map(\.name))
         if activeFiles.isEmpty { installed.addItem(withTitle: style.l("暂无已安装文件", "No files installed")) }
         let idle = verification == nil && task == nil
+        progress.isHidden = idle
         locked.forEach { $0.isEnabled = idle }
         remove.isEnabled = idle && !activeFiles.isEmpty
         download.isEnabled = idle && !available.isEmpty && !selection.modelsToInstall.isEmpty
@@ -320,20 +297,6 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         selection.save()
         progress.doubleValue = 0
         refresh()
-    }
-
-    @objc private func chooseFolder() {
-        let picker = NSOpenPanel()
-        picker.canChooseDirectories = true
-        picker.canChooseFiles = false
-        if picker.runModal() == .OK, let url = picker.url {
-            selection.folder = VoiceSelection.customFolder(in: url)
-            selectPack()
-        }
-    }
-    @objc private func defaultFolder() {
-        selection.folder = VoiceSelection.defaultFolder
-        selectPack()
     }
 
     @objc private func deleteFile() {
@@ -370,10 +333,11 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     private func fetch(_ files: [VoiceFile]) {
         guard let first = files.first else {
             progress.doubleValue = 1
-            refresh()
+            refresh(style.l("校验通过。", "Verified."))
             return
         }
         let generation = request
+        progress.doubleValue = 0
         let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let job = transport.downloadTask(with: first.url) { [weak self] url, response, _ in
             let valid = (response as? HTTPURLResponse)?.statusCode == 200 && response?.url?.scheme == "https"
@@ -399,7 +363,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
                 guard let self, self.request == generation, self.task === job else { return }
                 let bytes = job.countOfBytesReceived
                 self.progress.doubleValue = Double(bytes) / Double(first.size)
-                self.status.stringValue = "\(first.name) · \(bytes / 1_000_000) / \(first.size / 1_000_000) MB"
+                self.status.stringValue = "\(first.name) · \(Int(min(1, self.progress.doubleValue) * 100))%"
                 if bytes > first.size { self.cancel() }
             }
         }

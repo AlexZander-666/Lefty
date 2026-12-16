@@ -26,10 +26,12 @@ internal static class FileSearch
     };
     private readonly record struct Hit(int Rank, string Name, string Path);
 
+    private static int CompareName(int rank, ReadOnlySpan<char> name, Hit b) =>
+        rank != b.Rank ? rank.CompareTo(b.Rank) : SearchNameOrderComparer.CompareNames(name, b.Name);
+
     private static int Compare(Hit a, Hit b)
     {
-        int order = a.Rank.CompareTo(b.Rank);
-        if (order == 0) order = SearchNameOrderComparer.Instance.Compare(a.Name, b.Name);
+        int order = CompareName(a.Rank, a.Name, b);
         return order != 0 ? order : StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path);
     }
 
@@ -184,10 +186,12 @@ internal static class FileSearch
                 {
                     var entries = new FileSystemEnumerable<Hit>(directory, (ref FileSystemEntry entry) =>
                     {
-                        string name = entry.FileName.ToString();
-                        if (entry.IsDirectory) return new Hit(-2, name, entry.ToFullPath());
-                        int rank = query.Rank(name);
-                        return rank < 0 ? new Hit(-1, name, "") : new Hit(rank, name, entry.ToFullPath());
+                        if (entry.IsDirectory) return new Hit(-2, "", entry.ToFullPath());
+                        int rank = query.RankEntry(entry.FileName, out string? name);
+                        // Equal names still need the full path to break ties.
+                        if (rank < 0 || found.Count == Limit && CompareName(rank, entry.FileName, found.Max) > 0)
+                            return new Hit(-1, "", "");
+                        return new Hit(rank, name ?? entry.FileName.ToString(), entry.ToFullPath());
                     }, Options);
                     foreach (var entry in entries)
                     {

@@ -36,6 +36,7 @@ final class DraftPanel: NSPanel {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard attachedSheet == nil else { return super.performKeyEquivalent(with: event) }
         if event.type == .keyDown && desk?.loadedTools?.captureKey(event) == true { return true }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.charactersIgnoringModifiers == "w", let desk { desk.hide(); return true }
@@ -64,30 +65,6 @@ private final class HintLabel: NSTextField {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-final class DraftDrag: NSButton, NSDraggingSource {
-    weak var editor: NSTextView?
-    static func payload(_ draft: String) -> String {
-        var start = draft.startIndex
-        for index in draft.indices {
-            let character = draft[index]
-            guard character.isWhitespace else { break }
-            if character.isNewline { start = draft.index(after: index) }
-        }
-        return String(draft[start...])
-    }
-    override func mouseDown(with event: NSEvent) {
-        guard let editor else { return }
-        let text = Self.payload(editor.string)
-        guard !text.isEmpty else { return }
-        let item = NSDraggingItem(pasteboardWriter: text as NSString)
-        let icon = NSImage(systemSymbolName: "doc.text", accessibilityDescription: toolTip)
-        item.setDraggingFrame(NSRect(x: 8, y: 4, width: 22, height: 24), contents: icon)
-        beginDraggingSession(with: [item], event: event, source: self)
-    }
-    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
-        -> NSDragOperation { .copy }
-}
-
 @MainActor
 final class Desk: NSObject, NSTextViewDelegate {
     enum Mode { case draft, correction, words }
@@ -103,7 +80,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     private let hint = HintLabel(labelWithString: "")
     private let mark = NSImageView()
     private let message = NSTextField(wrappingLabelWithString: "")
-    private let drag = DraftDrag()
+    let tip = StudioButton(frame: .zero)
     let more = NSButton()
     let languageTheme = FavoriteButton()
     let pinWindow = FavoriteButton()
@@ -219,12 +196,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         scroll.documentView = editor
         hint.font = editor.font
         message.font = .systemFont(ofSize: 12)
+        message.alignment = .center
         message.maximumNumberOfLines = 3
+        tip.isBordered = false
+        tip.target = self
+        tip.action = #selector(showTip)
         for item in [mark, scroll, hint, message] as [NSView] { paper.addSubview(item) }
-        for button in [languageTheme, pinWindow, settings, more, fold, overflow, resizeHandle] { paper.addSubview(button) }
-        drag.isBordered = false
-        drag.editor = editor
-        paper.addSubview(drag)
+        for button in [languageTheme, pinWindow, settings, more, fold, tip, overflow, resizeHandle] { paper.addSubview(button) }
         applyAppearance(style)
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(lostFocus(_:)), name: NSWindow.didResignKeyNotification, object: panel)
@@ -239,8 +217,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         style = value
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.title = style.l("左助", "Lefty")
-        mark.image = LuobiMark.template(18, label: panel.title)
-        mark.contentTintColor = style.ink
+        mark.image = LuobiMark.image(18, label: panel.title)
         hint.stringValue = style.l("写下此刻的想法…", "Write down a thought…")
         for label in [hint, message] { label.textColor = style.secondary }
         paper.paper = style.paper
@@ -248,14 +225,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         editor.setAccessibilityLabel(style.l("草稿", "Draft"))
         editor.textColor = style.ink
         editor.insertionPointColor = style.ink
-        icon(more, "ellipsis", style.l("更多工具", "More Tools"), #selector(showMenu))
+        tip.style = style
+        tip.title = style.l("赏你了", "Tip")
+        tip.toolTip = tip.title
+        tip.setAccessibilityHelp(style.l("使用支付宝或微信自愿打赏", "Leave a tip with Alipay or WeChat Pay"))
+        icon(more, "ellipsis", style.l("还有呢", "More Goodies"), #selector(showMenu))
         resizeHandle.configure(style, owner: self)
         configureTools()
-        drag.title = ""
-        drag.image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: style.l("拖出文字", "Drag Text"))
-        drag.contentTintColor = style.ink
-        drag.setAccessibilityLabel(style.l("拖出文字", "Drag Text"))
-        drag.toolTip = style.l("拖到支持文字拖放的输入框，松开后请核对", "Drag the draft to a text field and check the result.")
         if changed {
             message.stringValue = ""
             message.toolTip = nil
@@ -276,7 +252,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         button.isBordered = false
         let keys = command.map { shortcuts.hint($0, all: true, registered: registeredKeys) } ?? ""
         button.toolTip = label + keys
-        button.setAccessibilityHelp(keys.isEmpty ? nil : button.toolTip)
+        button.setAccessibilityHelp(command.map { $0.description(style) + keys } ?? button.toolTip)
         button.target = self
         button.action = action
         button.setAccessibilityLabel(label)
@@ -308,6 +284,20 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc private func openSettings() { runShortcut(.settings) }
+    @objc private func showTip() {
+        guard panel.attachedSheet == nil else { return }
+        cancelIconMove()
+        simulatedTyping.cancel()
+        voice.cancel()
+        let previous = panel.firstResponder as? NSView
+        let sheet = TipSheet(style: style, available: workArea.size)
+        panel.beginSheet(sheet) { [weak self, weak previous] _ in
+            guard let self, self.panel.isVisible, self.panel.attachedSheet == nil else { return }
+            if let previous, previous.window === self.panel, !previous.isHiddenOrHasHiddenAncestor,
+               self.panel.makeFirstResponder(previous) { return }
+            self.panel.makeFirstResponder(self.editor)
+        }
+    }
     private func configureTools() {
         cancelIconMove()
         for (action, button) in headerButtons {
@@ -315,7 +305,7 @@ final class Desk: NSObject, NSTextViewDelegate {
             button.configureMove(action, in: self)
         }
         more.isHidden = !LeftyCommand.allCases.contains { $0.inMore && shortcuts.enabled($0) }
-        icon(fold, "minus", style.l("收起", "Hide"), #selector(hide), command: .hide)
+        icon(fold, "minus", LeftyCommand.hide.name(style), #selector(hide), command: .hide)
         icon(settings, LeftyCommand.settings.symbol, LeftyCommand.settings.name(style), #selector(openSettings), command: .settings)
         icon(languageTheme, "paintpalette", LeftyCommand.appearance.name(style), #selector(customize), command: .appearance)
         updatePinIcon()
@@ -343,14 +333,14 @@ final class Desk: NSObject, NSTextViewDelegate {
             if action != .voice {
                 let symbol = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "star" : action.symbol
                 let label = action == .scan && !shortcuts.enabled(.scan)
-                    ? style.l("截图与录屏工具", "Capture & Record Tools") : action.name(style)
+                    ? style.l("拍点啥", "Screen Grabs") : action.name(style)
                 icon(button, symbol, label, #selector(favorite(_:)), command: action)
             }
             button.tag = index
             paper.addSubview(button)
             return button
         }
-        icon(overflow, "chevron.down", style.l("更多常用功能", "More Favorites"), #selector(showOverflow))
+        icon(overflow, "chevron.down", style.l("还有呢", "More Goodies"), #selector(showOverflow))
     }
 
     private func outerRegions(_ layout: FavoriteLayout, count: Int) -> [FavoriteLayout.Region] {
@@ -397,7 +387,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         case .save:
             guard !editor.hasMarkedText() else { return }
             simulatedTyping.cancel()
-            inform(notes.save(editor.string, style: style) ?? "")
+            switch notes.save(editor.string, style: style) {
+            case .blank:
+                if mode == .draft { panel.makeFirstResponder(editor) }
+            case .saved:
+                if !voice.active { inform("") }
+            case .failed(let error): inform(error)
+            }
         case .voice: dictate()
         case .appearance: customize()
         case .revise: edit()
@@ -405,7 +401,6 @@ final class Desk: NSObject, NSTextViewDelegate {
         case .pin: pin()
         case .undo: undoDraft()
         case .clear: clearDraft()
-        case .copy: copyDraft()
         case .hide: hide()
         case .guide: guide()
         case .restore: restore()
@@ -456,11 +451,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         // On unusually short displays the panel and any required warning take
         // precedence. Favorites remain available in More.
         let compactTools = mode != .draft && area.height < 469
-        let canDrag = !compactTools && shortcuts.enabled(.copy)
         func metrics(_ outside: Int) -> WorkspaceSizing {
             let remaining = compactTools ? 0 : favoriteButtons.count - outside
-            return WorkspaceSizing(count: remaining, drag: canDrag && (remaining > 0 || outside == 0),
-                                   expanded: mode != .draft)
+            return WorkspaceSizing(count: remaining, expanded: mode != .draft)
         }
         func requested(_ sizing: WorkspaceSizing) -> CGSize {
             let base = sizing.requestedSize(screen: area.size, manual: manualContentSize, textHeight: 0)
@@ -496,7 +489,6 @@ final class Desk: NSObject, NSTextViewDelegate {
             if regions.count == outerCount { break }
             outerCount = regions.count
         }
-        drag.isHidden = !canDrag
         let automaticX = (located ? panel.frame.midX : area.midX) - size.width / 2
         let x = corner?.x ?? (located && manualContentSize != nil ? panel.frame.minX : automaticX)
         let y = (corner?.y ?? (located ? panel.frame.maxY : area.midY + size.height / 2)) - size.height
@@ -520,9 +512,9 @@ final class Desk: NSObject, NSTextViewDelegate {
             button.frame = NSRect(x: next, y: top, width: 32, height: 30)
             next += 34
         }
-        more.frame = NSRect(x: right - 66, y: top, width: 32, height: 30)
-        fold.frame = NSRect(x: right - 32, y: top, width: 32, height: 30)
-        let shareWidth = sizing.reservedWidth
+        tip.frame = NSRect(x: right - 64, y: top, width: 64, height: 30)
+        fold.frame = NSRect(x: tip.frame.minX - 38, y: top, width: 32, height: 30)
+        more.frame = NSRect(x: fold.frame.minX - 34, y: top, width: 32, height: 30)
         func slot(_ index: Int) -> CGRect {
             NSRect(x: left + CGFloat(index % strip.columns) * 37, y: body.minY + CGFloat(index / strip.columns) * 37,
                    width: 34, height: 32)
@@ -538,9 +530,6 @@ final class Desk: NSObject, NSTextViewDelegate {
         placeFavorites(regions)
         overflow.isHidden = !strip.overflow
         overflow.frame = slot(strip.count)
-        drag.frame = sizing.hasToolbar
-            ? NSRect(x: right - shareWidth, y: body.minY, width: 34, height: 32)
-            : NSRect(x: right - 102, y: top, width: 32, height: 30)
         resizeHandle.frame = sizing.hasToolbar
             ? NSRect(x: right - 26, y: body.minY + 2, width: 28, height: 28)
             : NSRect(x: right - 10, y: body.minY - 7, width: 22, height: 22)
@@ -589,11 +578,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         if let selection = selection { selection.cancel(); return }
         if #available(macOS 14, *) { NSApp.activate() }
         else { NSApp.activate(ignoringOtherApps: true) }
+        if let sheet = panel.attachedSheet { sheet.makeKeyAndOrderFront(nil); return }
         layoutDesk()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(editor)
     }
     @objc func hide() {
+        if let sheet = panel.attachedSheet as? TipSheet { panel.endSheet(sheet) }
         cancelIconMove()
         simulatedTyping.cancel()
         scanGeneration += 1
@@ -609,8 +600,8 @@ final class Desk: NSObject, NSTextViewDelegate {
         guard let id = sender.representedObject as? String, let action = LeftyCommand(rawValue: id) else { return }
         runShortcut(action)
     }
-    private func addTool(_ action: LeftyCommand, to menu: NSMenu) {
-        let name = action.name(style)
+    private func addTool(_ action: LeftyCommand, to menu: NSMenu, inMore: Bool = false) {
+        let name = inMore ? action.menuName(style) : action.name(style)
         let item = menu.addItem(withTitle: name + shortcuts.hint(action, registered: registeredKeys),
                                 action: #selector(chooseTool(_:)), keyEquivalent: "")
         item.toolTip = name + shortcuts.hint(action, all: true, registered: registeredKeys)
@@ -632,12 +623,12 @@ final class Desk: NSObject, NSTextViewDelegate {
         let menu = NSMenu()
         let available = LeftyCommand.allCases.filter { $0.inMore }
         let pinned = shortcuts.favorites.filter { available.contains($0) }
-        for action in pinned { addTool(action, to: menu) }
+        for action in pinned { addTool(action, to: menu, inMore: true) }
         if !shortcuts.favoritesOnly && pinned.count < available.count {
             if !pinned.isEmpty { menu.addItem(.separator()) }
-            let other = NSMenu(title: style.l("更多功能", "More Tools"))
+            let other = NSMenu(title: style.l("还有呢", "More Goodies"))
             for action in available where !pinned.contains(action) {
-                addTool(action, to: action.scope == .global && !action.menuOnly ? other : menu)
+                addTool(action, to: action.scope == .global && !action.menuOnly ? other : menu, inMore: true)
             }
             if !other.items.isEmpty { menu.addItem(withTitle: other.title, action: nil, keyEquivalent: "").submenu = other }
         }
@@ -676,7 +667,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
     private func updatePinIcon() {
         let pinned = panel.level == .floating
-        let name = pinned ? style.l("取消置顶", "Unpin Window") : style.l("置顶", "Pin Window")
+        let name = pinned ? style.l("取消置顶", "Unpin Window") : LeftyCommand.pin.name(style)
         icon(pinWindow, pinned ? "pin.fill" : "pin", name, #selector(pin), command: .pin)
     }
     @objc private func pin() {
@@ -701,23 +692,23 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(label(.recent))  查看最近记录。点标志旁的齿轮设置快捷键，长按并拖动同组图标排序。
         \(label(.workspace))  唤起或收起工作台。单击菜单栏图标可回到工作台。拖动空白处移动窗口。
         \(label(.scan))  框选后拖动选区或边角调整范围，按回车确认。可取词、置顶原图或复制截图与全文。滚轮缩放贴图，双击缩略或恢复，⇧⌘C 复制后关闭，Esc 关闭。
-        回改\(shortcuts.hint(.revise))。点麦克风开始或结束离线听写，Esc 取消。
-        语言与主题\(shortcuts.hint(.appearance))。Esc  关闭工具或收起窗口。
+        改个字\(shortcuts.hint(.revise))。点麦克风开始或结束离线听写，Esc 取消。
+        皮肤\(shortcuts.hint(.appearance))。Esc  关闭工具或收起窗口。
 
-        最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。复制或拖放后请核对目标和文字。
+        最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。粘贴后请核对目标和文字。
 
-        「更多」中的模拟键盘输入需要辅助功能权限。只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
+        在「还有呢」点「\(LeftyCommand.simulate.menuName(style))」打开「不让粘贴？」。需辅助功能权限，只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
         """, """
         \(label(.write))   Open Quick Note. Save and copy with \(label(.save)). Paste with ⌘V. Esc hides unfinished text.
         \(label(.recent))   Show recent notes. Use the gear beside the logo to set shortcuts. Hold and drag icons to reorder within a group.
         \(label(.workspace))   Show or hide the workspace. Click the menu bar icon to return to it. Drag empty space to move it.
         \(label(.scan))   Drag to move or resize the area, then press Return. Capture text, pin an image or copy the image or full text. Scroll to zoom, double-click to shrink or restore. ⇧⌘C copies and closes a pin. Esc closes it.
-        Revise\(shortcuts.hint(.revise)). Click the mic to start or stop dictation. Esc cancels.
-        Language & Theme\(shortcuts.hint(.appearance)). Esc   Close tools or hide the window.
+        Fix a Typo\(shortcuts.hint(.revise)). Click the mic to start or stop dictation. Esc cancels.
+        Make It Mine\(shortcuts.hint(.appearance)). Esc   Close tools or hide the window.
 
-        Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after copying or dragging.
+        Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after pasting.
 
-        Simulate Typing in More requires Accessibility access. Select a plain text field in another app and confirm to type one line. Editing, hiding or changing targets stops typing. Check any text already entered.
+        Choose \(LeftyCommand.simulate.menuName(style)) in More Goodies to open Type for Me. Allow Accessibility access, select a plain text field in another app and confirm to type one line. Editing, hiding or changing targets stops typing. Check any text already entered.
         """)
         help.addButton(withTitle: style.l("知道了", "Got It"))
         help.beginSheetModal(for: panel, completionHandler: nil)
@@ -764,9 +755,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     func refresh() {
-        let text = editor.string
-        hint.isHidden = !text.isEmpty || editor.hasMarkedText()
-        drag.isEnabled = !text.isEmpty
+        hint.isHidden = !editor.string.isEmpty || editor.hasMarkedText()
     }
 
     func insert(_ text: String, replacing range: NSRange? = nil) {
@@ -790,9 +779,5 @@ final class Desk: NSObject, NSTextViewDelegate {
         simulatedTyping.cancel()
         present(.draft)
         editor.undoManager?.undo()
-    }
-    @objc private func copyDraft() {
-        guard !editor.string.isEmpty else { inform(style.l("请先写下要复制的内容。", "Write something first.")); return }
-        inform(notes.copy(editor.string) ? "" : style.l("复制失败，请重试。", "Copy failed. Try again."))
     }
 }

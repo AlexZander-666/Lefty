@@ -57,17 +57,13 @@ internal static partial class Checks
         }
         finally { File.Delete(file); }
         var settings = new ShortcutEditor(style, filled.WithRemoval(true), _ => null, true);
-        var downloads = new FeatureDownloads(settings, style) { Opacity = 0, ShowActivated = false };
         try
         {
-            downloads.Show();
-            await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
-            Snapshot(downloads, "downloads");
             settings.RestoreFeature(Feature.Recent);
             Expect(settings.Value.Enabled(Feature.Recent) && !settings.Value.Enabled(Feature.Scroll),
-                "download manager stages one restored tool");
+                "restore one feature without enabling other removed tools");
         }
-        finally { downloads.Close(); settings.Close(); }
+        finally { settings.Close(); }
 
         Point[] wing = [new(0,.04), new(.3,0), new(.64,.02), new(.83,.1), new(.97,.3), new(1,.5), new(.95,.78),
             new(.85,.89), new(.68,.87), new(.59,.8), new(.45,.8), new(.44,.97), new(.07,1), new(.18,.54),
@@ -85,7 +81,8 @@ internal static partial class Checks
                 "legacy shapes use the standard rectangular workspace");
             Expect(panel.Favorites.Children.OfType<Button>().Take(2).SequenceEqual(
                 new[] { panel.Mic, panel.Scan }) &&
-                panel.TranslateButton.IsVisible && panel.Customize.IsVisible, "active favorites lead the toolbar");
+                panel.TranslateButton.IsVisible == Features.TranslationAvailable && panel.Customize.IsVisible,
+                "active favorites lead the toolbar and legacy pins cannot enable absent tools");
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             Expect(panel.Header.Children.Contains(panel.Customize) && panel.Customize.IsVisible &&

@@ -38,7 +38,7 @@ final class CapturePin: NSPanel {
     convenience init(image: NSImage, style: Appearance, screen: NSScreen?) {
         self.init(contentRect: NSRect(x: 0, y: 0, width: 180, height: 100),
                   styleMask: [.borderless], backing: .buffered, defer: false)
-        title = style.l("置顶原图", "Pinned Image")
+        title = LeftyCommand.pinCapture.name(style)
         appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         backgroundColor = style.paper
         isReleasedWhenClosed = false

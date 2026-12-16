@@ -34,11 +34,10 @@ internal static class UninstallRegistry
         value.All(c => char.IsLetterOrDigit(c) || " .,_-+()&'".Contains(c)) &&
         !Protected.Contains(value, StringComparer.OrdinalIgnoreCase);
 
-    internal static string[] Candidates(InstalledProgram app, InstalledProgram[] others)
+    internal static string[] Candidates(InstalledProgram app, InstalledProgram[] others, UninstallFolders.Scope? scope = null)
     {
         const StringComparison ignoreCase = StringComparison.OrdinalIgnoreCase;
         if (!ValidSegment(app.Name) || !ValidSegment(app.Publisher) ||
-            (!string.IsNullOrWhiteSpace(app.InstallLocation) && UninstallFolders.SharedInstall(app, others)) ||
             others.Any(other => other.Id.Equals(app.Id, ignoreCase) || other.Name.Equals(app.Name, ignoreCase) ||
                 (!string.IsNullOrWhiteSpace(app.Command) && other.Command.Equals(app.Command, ignoreCase)) ||
                 (!string.IsNullOrWhiteSpace(app.InstallLocation) &&
@@ -46,7 +45,18 @@ internal static class UninstallRegistry
                 (other.Publisher.Equals(app.Publisher, ignoreCase) &&
                     (other.Name.Contains(app.Name, ignoreCase) || app.Name.Contains(other.Name, ignoreCase)))))
             return [];
-        return Roots.Select(root => $@"{root}\{app.Publisher}\{app.Name}").ToArray();
+        try
+        {
+            scope ??= UninstallFolders.SystemScope();
+            if (scope.SharedInstall(app.InstallLocation, others)) return [];
+            var shortened = scope.VerifiedShortName(app, others);
+            string[] names = shortened != null && ValidSegment(shortened) ? [app.Name, shortened] : [app.Name];
+            return names.SelectMany(name => Roots.Select(root => $@"{root}\{app.Publisher}\{name}")).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return [];
+        }
     }
 
     internal static string[] Find(InstalledProgram app, InstalledProgram[] others) =>

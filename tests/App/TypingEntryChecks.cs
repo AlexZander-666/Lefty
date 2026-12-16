@@ -19,10 +19,16 @@ internal static partial class Checks
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             panel.UpdateLayout();
         }
+        MenuItem ConfirmationItem()
+        {
+            panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return panel.More.ContextMenu!.Items.OfType<MenuItem>().Single(item => item.Tag is Feature.Simulate);
+        }
         try
         {
-            Expect(KeyMap.Default.Simulate.ToString() == "Ctrl+F" && Features.Name(Feature.Simulate, false) == "确认模拟输入",
-                "the confirmation command and its shortcut are unchanged");
+            Expect(KeyMap.Default.Simulate.ToString() == "Ctrl+F" && Features.Description(Feature.Simulate, false) == "确认模拟输入" &&
+                KeyMap.Default.Hint(Feature.StartTyping) == "Ctrl+Shift+D" && !panel.HandleKey(Key.F, ModifierKeys.Control),
+                "Ctrl+Shift+D starts the request and Ctrl+F only confirms a pending request");
             var old = KeyMap.Default.WithPins([Feature.Edit, Feature.Scan]);
             var pinned = old.ChangePin(Feature.StartTyping, true);
             foreach (var map in new[] { KeyMap.Default, old, pinned, pinned.WithRemoval(true) })
@@ -30,22 +36,58 @@ internal static partial class Checks
                 panel.Shortcuts = map;
                 panel.UpdateShortcutHints();
                 await Layout();
-                Expect(panel.Simulate.IsVisible && panel.Simulate.IsEnabled && panel.Simulate.Content is "模拟手动输入" &&
-                    panel.Simulate.ContentTemplate != null && panel.Simulate.ToolTip is string hint && hint.Contains("模拟手动输入") &&
+                Expect(panel.Simulate.IsVisible && panel.Simulate.IsEnabled && panel.Simulate.Content is "不让粘贴？" &&
+                    panel.Simulate.ContentTemplate != null && panel.Simulate.ToolTip is string hint &&
+                    hint == "不让粘贴？  Ctrl+Shift+D" &&
                     panel.Header.Children.Contains(panel.Simulate) &&
                     panel.Favorites.Children.OfType<Button>()
                         .All(b => b != panel.Simulate && b.Tag is not (Feature.Simulate or Feature.StartTyping)),
                     "the home screen offers one labeled keyboard icon for old and pinned layouts");
             }
             panel.Editor.Clear();
+            panel.Shortcuts = original;
+            panel.UpdateShortcutHints();
+            ConfirmationItem().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(!panel.TypingRow.IsVisible && !panel.Status.IsVisible && panel.Editor.Text.Length == 0,
+                "the confirmation menu cannot arm or show a footer for a blank note");
             panel.Voice.ShowLevel(System.TimeSpan.FromSeconds(1), .1);
             panel.Simulate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Expect(panel.Voice.Active && panel.Status.Text.Contains("听写") && !panel.TypingRow.IsVisible,
                 "typing cannot start with a draft that is still being dictated");
             panel.Voice.Cancel();
-            panel.Simulate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Expect(panel.Status.Text == SimulatedTyping.Rejection("") && !panel.TypingRow.IsVisible,
+            Expect(panel.HandleKey(Key.D, ModifierKeys.Control | ModifierKeys.Shift) &&
+                !panel.Status.IsVisible && !panel.TypingRow.IsVisible,
                 "empty drafts cannot start a typing session");
+            panel.Shortcuts = original.WithKeys(Feature.Simulate, []) with { FromMore = [Feature.Simulate] };
+            panel.UpdateShortcutHints();
+            await Layout();
+            panel.Editor.Text = "Sample";
+            var onHome = panel.Favorites.Children.OfType<Button>().Single(b => b.Tag is Feature.Simulate);
+            Expect(onHome.IsVisible && onHome.ToolTip is "真敲了啊" && panel.Simulate.IsVisible,
+                "a saved confirmation icon without a key is distinct from the typing request");
+            onHome.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Expect(!panel.TypingRow.IsVisible && panel.Status.Text.Contains("设置确认") && panel.Editor.Text == "Sample",
+                "the docked shortcut requests setup and never confirms typing");
+            panel.TypingRow.Visibility = Visibility.Visible;
+            try { Expect(!onHome.IsEnabled, "the docked shortcut cannot repeat a pending request"); }
+            finally { panel.TypingRow.Visibility = Visibility.Collapsed; }
+            Expect(onHome.IsEnabled, "the docked shortcut recovers after cancellation");
+            panel.Shortcuts = original.WithKeys(Feature.Simulate, []);
+            panel.UpdateShortcutHints();
+            await Layout();
+            var unset = ConfirmationItem();
+            Expect(unset.InputGestureText.Length == 0, "an unbound confirmation does not advertise a default key");
+            unset.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(!panel.TypingRow.IsVisible && panel.Status.Text.Contains("设置确认") && panel.Editor.Text == "Sample",
+                "the menu uses the existing shortcut setup guidance without typing");
+            panel.TypingRow.Visibility = Visibility.Visible;
+            try
+            {
+                var pending = ConfirmationItem();
+                Expect(!pending.IsEnabled, "a pending confirmation cannot be repeated from More");
+                panel.More.ContextMenu!.IsOpen = false;
+            }
+            finally { panel.TypingRow.Visibility = Visibility.Collapsed; }
             var blocker = new Window();
             var handle = new WindowInteropHelper(blocker).EnsureHandle();
             var occupied = new Chord(Key.F23, ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift);
@@ -53,7 +95,10 @@ internal static partial class Checks
             try
             {
                 panel.Shortcuts = original.WithKeys(Feature.Simulate, [occupied]);
+                panel.UpdateShortcutHints();
                 panel.Editor.Text = "Sample";
+                var custom = ConfirmationItem();
+                Expect(custom.InputGestureText == occupied.ToString(), "More displays the configured confirmation shortcut");
                 bool opened = false;
                 void Command(Feature f) => opened = f == Feature.Shortcuts;
                 panel.CommandRequested += Command;
@@ -65,7 +110,7 @@ internal static partial class Checks
                     warning = dialog.Message.Text;
                     dialog.AcceptAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }, DispatcherPriority.ApplicationIdle);
-                try { panel.Simulate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+                try { custom.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }
                 finally { close.Abort(); panel.CommandRequested -= Command; }
                 Expect(opened && warning?.Contains(occupied.ToString()) == true && !panel.TypingRow.IsVisible &&
                     panel.Editor.Text == "Sample", "occupied confirmation key opens settings prompt without typing");
@@ -78,15 +123,22 @@ internal static partial class Checks
             }
             panel.ApplyAppearance(Appearance.Default with { English = true, Dark = true });
             await Layout();
-            Expect(panel.Simulate.Content is "Simulate typing" && panel.Simulate.IsVisible && panel.Simulate.IsEnabled,
+            Expect(panel.Simulate.Content is "Type for Me" && panel.Simulate.IsVisible && panel.Simulate.IsEnabled,
                 "English typing entry is available in the header");
+            Expect(ConfirmationItem().Header is "Go for It", "the confirmation menu follows the interface language");
+            panel.More.ContextMenu!.IsOpen = false;
             panel.Shortcuts = old.WithRemoval(true);
             panel.UpdateShortcutHints();
             await Layout();
-            Expect(!panel.Simulate.IsVisible, "an explicitly removed typing action stays hidden");
+            Expect(!panel.Simulate.IsVisible && !panel.HandleKey(Key.D, ModifierKeys.Control | ModifierKeys.Shift, repeat: true),
+                "an explicitly removed typing action stays hidden and unbound");
+            panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Expect(!panel.More.ContextMenu!.Items.OfType<MenuItem>().Any(item => item.Tag is Feature.Simulate),
+                "removing the typing pair also removes the confirmation menu item");
         }
         finally
         {
+            if (panel.More.ContextMenu is { } menu) menu.IsOpen = false;
             panel.Shortcuts = original;
             panel.Editor.Text = draft;
             panel.ApplyAppearance(Appearance.Default);

@@ -20,6 +20,15 @@ internal static partial class Checks
 
     private static void PreferenceChecks()
     {
+        var host = new Window();
+        Palette.Apply(host, Appearance.Default);
+        var paper = (SolidColorBrush)host.Resources["Paper"];
+        Palette.Apply(host, Appearance.Default with { English = true });
+        Expect(paper.IsFrozen && ReferenceEquals(paper, host.Resources["Paper"]) &&
+            host.Resources["English"] is true, "language switches reuse unchanged palette resources");
+        Palette.Apply(host, Appearance.Default with { Dark = true });
+        Expect(((SolidColorBrush)host.Resources["Paper"]).Color != paper.Color, "changed palette replaces brush");
+        host.Close();
         var directory = Directory.CreateTempSubdirectory("Luobi-appearance-");
         string file = Path.Combine(directory.FullName, "appearance.json");
         try
@@ -69,18 +78,19 @@ internal static partial class Checks
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             panel.UpdateLayout();
         }
-        Expect(panel.Editor.IsVisible && panel.Mic.IsVisible && panel.Scan.IsVisible && panel.TranslateButton.IsVisible &&
+        Expect(panel.Editor.IsVisible && panel.Mic.IsVisible && panel.Scan.IsVisible &&
+            panel.TranslateButton.IsVisible == Features.TranslationAvailable &&
             !panel.Shortcuts.Enabled(Feature.Pick) && !panel.Shortcuts.Enabled(Feature.Deliver) &&
-            panel.Follow.IsVisible && !panel.Status.IsVisible, "home tools without target controls");
+            panel.WebSearch.IsVisible && !panel.Status.IsVisible, "home tools without target controls");
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Render();
         var menu = panel.More.ContextMenu!;
         var items = menu.Items.OfType<MenuItem>().ToArray();
-        Expect(menu.IsOpen && panel.Favorites.Children.Contains(panel.Follow) && panel.Header.Children.Contains(panel.Customize) &&
-            panel.Favorites.Children.Contains(panel.DragText) && items.Select(item => item.Header)
+        Expect(menu.IsOpen && panel.Favorites.Children.Contains(panel.WebSearch) && panel.Header.Children.Contains(panel.Customize) &&
+            panel.Favorites.Children.Contains(panel.Scan) && items.Select(item => item.Header)
                 .SequenceEqual(MoreCommands.Select(f => Features.Name(f, false))),
             "More presents the Chinese commands and leaves primary tools on the toolbar");
-        Expect(panel.Customize.Content is "语言与主题" && !panel.Shortcuts.Enabled(Feature.Help),
+        Expect(panel.Customize.Content is "皮肤" && !panel.Shortcuts.Enabled(Feature.Help),
             "appearance and language remain available without retired tools");
         bool requested = false;
         void Request() => requested = true;
@@ -95,9 +105,10 @@ internal static partial class Checks
         panel.ApplyAppearance(style);
         await Render();
         Save(panel, "custom");
-        Expect(panel.Editor.SelectedText == "草稿" && panel.Follow.IsVisible, "customizations preserve selection");
+        Expect(panel.Editor.SelectedText == "草稿" && panel.WebSearch.IsVisible, "customizations preserve selection");
         Expect(panel.Shell.Clip == null && panel.OutlineEdge.Data == null && panel.Edges.IsVisible &&
-            panel.Surface.CornerRadius == new CornerRadius(21), "old outline cannot clip the rectangular workspace");
+            panel.Surface.CornerRadius == new CornerRadius(0) && panel.Surface.Effect == null,
+            "the pixel frame avoids a blur pass and old outlines cannot clip the rectangular workspace");
         Expect(panel.Editor.IsVisible && panel.Editor.ActualWidth > 250 && panel.Viewport.ScrollableHeight < 1,
             "custom window fits core controls");
         Expect(!panel.HandleKey(Key.E, ModifierKeys.Control) && !panel.Drawer.IsVisible,
@@ -107,22 +118,26 @@ internal static partial class Checks
         Save(panel, "custom-more");
         Expect(!panel.Drawer.IsVisible && panel.Shell.Clip == null && panel.Editor.SelectedText == "草稿" &&
             panel.More.ContextMenu is { IsOpen: true } && !panel.Status.IsVisible, "More keeps the rectangular draft and selection intact");
-        Expect(!panel.HandleKey(Key.Q, ModifierKeys.Control) && !panel.HandleKey(Key.D, ModifierKeys.Control),
-            "retired target shortcuts leave the drawer alone");
+        Expect(panel.Shortcuts.Hint(Feature.Translate) == (Features.TranslationAvailable ? "Ctrl+Q" : "") &&
+            panel.HandleKey(Key.Q, ModifierKeys.Control, repeat: true) == Features.TranslationAvailable &&
+            !panel.HandleKey(Key.D, ModifierKeys.Control) && !panel.BindingRow.IsVisible && !panel.Drawer.IsVisible,
+            "Ctrl+Q only runs with translation installed and Ctrl+D stays in history without binding a target");
         panel.Fold();
         panel.Reveal();
         panel.ApplyAppearance(Appearance.Default);
         await Render();
-        Expect(panel.Shell.Clip == null && panel.Editor.Text == "保留草稿与选区", "restore rectangular window without losing draft");
+        Expect(panel.Shell.Clip == null && panel.Editor.Text == "保留草稿与选区",
+            $"restore rectangular window without losing draft (unclipped={panel.Shell.Clip == null}, length={panel.Editor.Text.Length})");
         Expect(panel.Editor.IsKeyboardFocused, "restore draft keyboard focus, active=" + panel.IsActive);
         Expect(!panel.HandleKey(Key.D, ModifierKeys.Control) &&
             !panel.HandleKey(Key.Enter, ModifierKeys.Control) && !panel.HandleKey(Key.Enter, ModifierKeys.None) &&
             !panel.HandleKey(Key.OemComma, ModifierKeys.Control) &&
-            !panel.HandleKey(Key.D1, ModifierKeys.Control | ModifierKeys.Shift) &&
+            panel.HandleKey(Key.D1, ModifierKeys.Control | ModifierKeys.Shift, repeat: true) &&
+            !panel.HandleKey(Key.D1, ModifierKeys.Control | ModifierKeys.Shift, imeActive: true) &&
             !panel.HandleKey(Key.Q, ModifierKeys.Control, imeActive: true) &&
             !panel.HandleKey(Key.ImeProcessed, ModifierKeys.Control) &&
             !panel.HandleKey(Key.C, ModifierKeys.Control) && !panel.Drawer.IsVisible,
-            "unbound insert, old shortcuts, IME and native editing keys are left alone");
+            "the tutorial shortcut respects composition and native editing keys are left alone");
         bool sawStudio = false;
         _ = panel.Dispatcher.InvokeAsync(() =>
         {
@@ -149,7 +164,7 @@ internal static partial class Checks
         Expect(panel.More.ContextMenu is { IsOpen: true } englishMenu && englishMenu.Items.OfType<MenuItem>()
             .Select(item => item.Header).SequenceEqual(MoreCommands.Select(f => Features.Name(f, true))),
             "More presents each English command including voice settings and updates");
-        Expect(panel.Customize.IsVisible && panel.Customize.Content is "Language and theme",
+        Expect(panel.Customize.IsVisible && panel.Customize.Content is "Make It Mine",
             "English appearance command");
         Expect(!panel.HandleKey(Key.E, ModifierKeys.Control) && panel.Editor.Text == "Bring the blue notebook.",
             "the retired revision key leaves the draft untouched in the English drawer");
@@ -161,7 +176,7 @@ internal static partial class Checks
         panel.Fold();
         panel.Reveal();
         await panel.ReadPng(Sample());
-        Expect(panel.Query.IsVisible && panel.Results.Children.Count > 0, "English OCR returns selectable text");
+        Expect(panel.FindOcr.IsVisible && panel.Results.Children.OfType<OcrTiles>().Any(), "English OCR returns selectable text");
         await CheckEnglish("capture-en");
         panel.Fold();
         panel.Reveal();

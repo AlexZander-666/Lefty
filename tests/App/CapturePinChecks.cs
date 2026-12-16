@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -73,6 +74,27 @@ internal static partial class Checks
             Expect(picture == null && pin!.IsVisible && !panel.CaptureActions.IsVisible,
                 "fold releases the drawer image but not the explicit pin");
             double initialWidth = pin!.Picture.Width;
+            Expect(pin.Picture.ToolTip == null && pin.Grip.ToolTip == null &&
+                AutomationProperties.GetHelpText(pin.Picture).Contains("滚轮"),
+                "pin guidance is available without obscuring the picture");
+            pin.UpdateLayout();
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var anchor = new Point(pin.Picture.ActualWidth / 2, pin.Picture.ActualHeight / 2);
+            var target = pin.Picture.PointToScreen(anchor);
+            for (int i = 0; i < 20; i++) pin.QueueZoom(6, anchor);
+            Expect(pin.Picture.Width == initialWidth, "pin wheel events share a pending render");
+            for (int i = 0; i < 80 && (pin.Picture.Width == initialWidth ||
+                RenderOptions.GetBitmapScalingMode(pin.Picture) != BitmapScalingMode.HighQuality); i++)
+                await System.Threading.Tasks.Task.Delay(20);
+            Expect(Math.Abs(pin.Picture.Width - initialWidth * 1.2) < .01 && pin.Picture.Source == image &&
+                RenderOptions.GetBitmapScalingMode(pin.Picture) == BitmapScalingMode.HighQuality,
+                "fine wheel steps sum to a full notch and restore high quality after zooming");
+            var zoomed = pin.Picture.PointToScreen(new Point(pin.Picture.ActualWidth / 2, pin.Picture.ActualHeight / 2));
+            Expect((zoomed - target).Length <= 3, $"pin keeps the zoom anchor within three physical pixels ({target} to {zoomed})");
+            pin.QueueZoom(-120, anchor);
+            pin.ToggleThumbnail();
+            pin.ToggleThumbnail();
+            Expect(Math.Abs(pin.Picture.Width - initialWidth) < .01, "switching views preserves the final queued wheel delta");
             pin.ScaleBy(1.25);
             Expect(pin.Picture.Width > initialWidth && pin.Picture.Source == image,
                 "scaling the display preserves full-resolution pixels");

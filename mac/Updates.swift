@@ -44,8 +44,10 @@ struct MacUpdate: Decodable {
     // Only publish a complete, verified ZIP. Stage on the same volume, outside Downloads.
     func save(in folder: URL, receive: (_ write: (Data) throws -> Void) throws -> Void) throws -> URL {
         let files = FileManager.default
-        let target = folder.appendingPathComponent(name)
-        guard !files.fileExists(atPath: target.path) else { throw UpdateFailure.exists }
+        let stem = (name as NSString).deletingPathExtension
+        guard let target = (0..<1000).lazy.map({ index in
+            folder.appendingPathComponent(index == 0 ? self.name : "\(stem) (\(index)).zip")
+        }).first(where: { !files.fileExists(atPath: $0.path) }) else { throw UpdateFailure.exists }
         let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
         defer { try? files.removeItem(at: staging) }
         let partial = staging.appendingPathComponent("update.part")
@@ -75,12 +77,75 @@ struct MacUpdate: Decodable {
     }
 }
 
-// Use gh's existing github.com session. The app never asks for a token or follows URLs from the release.
+// Inspect redirect responses ourselves. The package URL never comes from release metadata.
+final class UpdateRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    static func allows(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+        return ["release-assets.githubusercontent.com", "objects.githubusercontent.com",
+                "github-releases.githubusercontent.com"].contains(host)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 private enum ReleaseRequest {
     static let repository = "AlexZander-666/Lefty"
     enum Response { case checked(MacUpdate?), saved(URL) }
 
-    static func run(_ process: Process, current: String, package: MacUpdate?) throws -> Response {
+    static func run(_ process: Process, current: String, package: MacUpdate?) async throws -> Response {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = package == nil ? 30 : 900
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let endpoint = package.map { "assets/\($0.id)" } ?? "latest"
+        let api = "https://api.github.com/repos/\(repository)/releases/\(endpoint)"
+        guard var url = URL(string: api) else { throw UpdateFailure.invalid }
+        for hop in 0...3 {
+            try Task.checkCancellation()
+            var request = URLRequest(url: url)
+            request.setValue("Lefty", forHTTPHeaderField: "User-Agent")
+            request.setValue(package == nil ? "application/vnd.github+json" : "application/octet-stream",
+                             forHTTPHeaderField: "Accept")
+            let (file, response) = try await session.download(for: request, delegate: UpdateRedirectPolicy())
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse else { throw UpdateFailure.unavailable }
+            if hop == 0 && [401, 403, 404, 429].contains(http.statusCode) {
+                return try signedIn(process, current: current, package: package)
+            }
+            if [301, 302, 303, 307, 308].contains(http.statusCode) {
+                guard package != nil, let location = http.value(forHTTPHeaderField: "Location"),
+                      let next = URL(string: location), UpdateRedirectPolicy.allows(next) else { throw UpdateFailure.invalid }
+                url = next
+                continue
+            }
+            guard http.statusCode == 200 else { throw UpdateFailure.unavailable }
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
+            if let package {
+                guard Int64(size) == package.size else { throw UpdateFailure.invalid }
+                let folder = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+                let input = try FileHandle(forReadingFrom: file)
+                defer { try? input.close() }
+                return .saved(try package.save(in: folder) { write in
+                    while let chunk = try input.read(upToCount: 65536), !chunk.isEmpty { try write(chunk) }
+                })
+            }
+            guard size > 0 && size <= 4 * 1024 * 1024 else { throw UpdateFailure.invalid }
+            return .checked(try MacUpdate.available(in: Data(contentsOf: file), current: current))
+        }
+        throw UpdateFailure.invalid
+    }
+
+    private static func signedIn(_ process: Process, current: String, package: MacUpdate?) throws -> Response {
         let candidates = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
         guard let gh = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             throw UpdateFailure.missingCLI
@@ -160,7 +225,7 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
         let rect = NSRect(x: 0, y: 0, width: 464, height: 194)
         let panel = NSPanel(contentRect: rect, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
-        panel.title = style.l("检查更新", "Check for Updates")
+        panel.title = LeftyCommand.updates.name(style)
         panel.delegate = self
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
@@ -186,9 +251,6 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
             button.action = action
             view.addSubview(button)
         }
-        let web = StudioButton(frame: .zero)
-        web.title = style.l("GitHub 发布页", "GitHub Releases")
-        add(web, #selector(openReleases), 20, 142)
         add(dismissButton, #selector(dismiss), 186, 92)
         dismissButton.keyEquivalent = "\u{1b}"
         add(actionButton, #selector(start), 288, 156)
@@ -222,7 +284,7 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
         display(candidate == nil ? style.l("正在检查 GitHub 正式版…", "Checking GitHub for stable releases…") :
                 style.l("正在下载并校验更新包…", "Downloading and verifying the update…"), style.l("请稍候", "Working…"), busy: true)
         let task = Task.detached(priority: .utility) {
-            try ReleaseRequest.run(request, current: version, package: candidate)
+            try await ReleaseRequest.run(request, current: version, package: candidate)
         }
         job = task
         Task {
@@ -244,24 +306,19 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
             case .failure(UpdateFailure.exists):
                 display(style.l("「下载」中已有同名文件。请先移走或重命名。", "A file with this name exists in Downloads. Move or rename it first."), retry)
             case .failure(UpdateFailure.missingCLI):
-                display(style.l("未找到 GitHub CLI。可点「GitHub 发布页」，使用有权访问仓库的账号在浏览器中下载。",
-                                "GitHub CLI was not found. Choose GitHub Releases to download in your browser with an account that has access."), retry)
+                display(style.l("无法匿名访问更新，且未找到 GitHub CLI。请稍后重试或检查私有仓库权限。",
+                                "Anonymous access failed and GitHub CLI is unavailable. Retry later or check private repository access."), retry)
             case .failure(UpdateFailure.invalid):
                 package = nil
-                display(style.l("未找到可验证的 Mac 更新包。请查看 GitHub 发布页。",
-                                "No verifiable Mac update was found. Check GitHub Releases."), retry)
+                display(style.l("无法验证 Mac 更新包的来源、版本或 SHA-256，已停止下载。",
+                                "Could not verify the package source, version or SHA-256. Download stopped."), retry)
             case .failure:
-                display(style.l("无法检查或下载。请检查网络、下载目录及 GitHub CLI 登录状态，或在浏览器中打开发布页。需要私有仓库访问权限。",
-                                "Check your network, Downloads folder and GitHub CLI sign-in, or open GitHub Releases in your browser. Private repository access is required."), retry)
+                display(style.l("无法获取更新，请检查网络和下载目录。私有仓库需要已登录且有权限的 GitHub CLI。",
+                                "Check the network and Downloads folder. Private releases require a signed-in GitHub CLI with access."), retry)
             }
         }
     }
 
-    @objc private func openReleases() {
-        if let url = URL(string: "https://github.com/\(ReleaseRequest.repository)/releases/latest") {
-            NSWorkspace.shared.open(url)
-        }
-    }
     @objc private func dismiss() { close() }
     func windowWillClose(_ notification: Notification) {
         job?.cancel()

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Numerics.Tensors;
 using System.Text;
@@ -24,12 +25,35 @@ public sealed class Translator : IDisposable
     private readonly Dictionary<string,int> vocabulary;
     private readonly string[] pieces;
     private readonly InferenceSession encoder, decoder;
-    private readonly string[] firstOutputs, cachedOutputs;
+    private readonly string[] firstOutputs, cachedOutputs, firstKeys, cachedKeys;
+
+    private static Stream OpenLexicon(string path) =>
+        File.Exists(path + ".br") ? new BrotliStream(File.OpenRead(path + ".br"), CompressionMode.Decompress)
+            : File.OpenRead(path);
 
     private static (SentencePieceTokenizer, Dictionary<string,int>, string[]) ReadLexicon(string directory)
     {
-        using var source = File.OpenRead(Path.Combine(directory,"source.spm"));
+        using var source = OpenLexicon(Path.Combine(directory,"source.spm"));
         var tokenizer = SentencePieceTokenizer.Create(source,false,false);
+        // Packaged vocabularies use the zero-based line number as Marian ID.
+        // Source builds and older offline installations still carry JSON.
+        string compact = Path.Combine(directory,"vocab.txt");
+        if (File.Exists(compact) || File.Exists(compact + ".br"))
+        {
+            using var reader = new StreamReader(OpenLexicon(compact), new UTF8Encoding(false,true), false, 16384);
+            var ordered = new string[Pad + 1];
+            var lookup = new Dictionary<string,int>(ordered.Length, StringComparer.Ordinal);
+            for (int id = 0; id < ordered.Length; id++)
+            {
+                if (reader.ReadLine() is not { Length: > 0 } piece || !lookup.TryAdd(piece,id))
+                    throw new InvalidDataException();
+                ordered[id] = piece;
+            }
+            if (reader.ReadLine() != null || ordered[End] != "</s>" ||
+                ordered[Unknown] != "<unk>" || ordered[Pad] != "<pad>")
+                throw new InvalidDataException();
+            return (tokenizer, lookup, ordered);
+        }
         using var vocab = File.OpenRead(Path.Combine(directory,"vocab.json"));
         var vocabulary = JsonSerializer.Deserialize<Dictionary<string,int>>(vocab) ?? throw new InvalidDataException();
         var pieces = new string[Pad + 1];
@@ -62,10 +86,17 @@ public sealed class Translator : IDisposable
             // without building a second packed copy of the 65001 x 512 float table.
             options.AddSessionConfigEntry("session.disable_quant_qdq", "1");
             options.AddSessionConfigEntry("session.disable_prepacking", "1");
+            // Decoder cache dimensions grow every step. Do not retain an arena
+            // sized by the longest phrase while the user pauses to type.
+            options.EnableCpuMemArena = false;
             decoder = new InferenceSession(Path.Combine(directory,"decoder_model_merged_quantized.onnx"),options);
             (tokenizer, vocabulary, pieces) = lexicon.GetAwaiter().GetResult();
             firstOutputs = decoder.OutputNames.ToArray();
             cachedOutputs = firstOutputs.Where(n => !n.Contains(".encoder.",StringComparison.Ordinal)).ToArray();
+            static string[] CacheKeys(string[] outputs) => outputs.Skip(1)
+                .Select(n => "past_key_values." + n["present.".Length..]).ToArray();
+            firstKeys = CacheKeys(firstOutputs);
+            cachedKeys = CacheKeys(cachedOutputs);
         }
         catch
         {
@@ -177,6 +208,7 @@ public sealed class Translator : IDisposable
             {
                 token.ThrowIfCancellationRequested();
                 string[] names = cached[0] ? cachedOutputs : firstOutputs;
+                string[] keys = cached[0] ? cachedKeys : firstKeys;
                 using var predictions = decoder.Run(run,inputs,names);
                 var output = predictions.ToArray();
                 var candidates = Rank(output[0].GetTensorMutableDataAsSpan<float>(),beams,step == 0 ? 1 : Beams);
@@ -210,7 +242,7 @@ public sealed class Translator : IDisposable
                 // cache follows each surviving beam's parent, including forks.
                 for (int i = 1; i < names.Length; i++)
                 {
-                    string key = "past_key_values." + names[i]["present.".Length..];
+                    string key = keys[i - 1];
                     var values = output[i].GetTensorDataAsSpan<float>();
                     int stride = values.Length / Beams;
                     inputs[key].Dispose();
@@ -242,6 +274,8 @@ public sealed class Translator : IDisposable
         // Compare normalized log probabilities across beams, not raw logits.
         // Keep twice the beam width so EOS endings can be removed safely.
         var candidates = new Candidate[2 * Beams * active];
+        const int block = 512;
+        Span<float> maxima = stackalloc float[(Pad + block - 1) / block];
         for (int i = 0; i < active; i++)
         {
             var row = logits.Slice(i * (Pad + 1),Pad);
@@ -249,11 +283,19 @@ public sealed class Translator : IDisposable
             TensorPrimitives.Subtract(row,TensorPrimitives.Max(row),row);
             TensorPrimitives.Exp(row,row);
             double score = beams[i].Score - Math.Log(TensorPrimitives.Sum(row));
+            // Each pick only changes one block. Search blocks in original ID
+            // order so equal probabilities still prefer the lowest token ID.
+            for (int b = 0; b < maxima.Length; b++)
+                maxima[b] = TensorPrimitives.Max(row.Slice(b * block, Math.Min(block, Pad - b * block)));
             for (int j = 0; j < 2 * Beams; j++)
             {
-                int id = TensorPrimitives.IndexOfMax(row);
+                int b = TensorPrimitives.IndexOfMax(maxima);
+                int start = b * block;
+                var slice = row.Slice(start, Math.Min(block, Pad - start));
+                int id = start + TensorPrimitives.IndexOfMax(slice);
                 candidates[i * 2 * Beams + j] = new Candidate(id,i,score + Math.Log(row[id]));
                 row[id] = 0;
+                maxima[b] = TensorPrimitives.Max(slice);
             }
         }
         Array.Sort(candidates,static (a,b) => b.Score.CompareTo(a.Score));

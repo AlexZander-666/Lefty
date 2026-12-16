@@ -13,8 +13,11 @@ func appearanceChecks() throws {
     let screen = CGSize(width: 1280, height: 720)
     var style = Appearance.standard
     try check(style.size(for: standard, maxSize: screen) == standard, "default draft dimensions")
-    let compact = WorkspaceSizing(count: 3, drag: true, expanded: false)
-    let crowded = WorkspaceSizing(count: 28, drag: true, expanded: false)
+    let compact = WorkspaceSizing(count: 3, expanded: false)
+    let crowded = WorkspaceSizing(count: 28, expanded: false)
+    try check(WorkspaceSizing(count: 0, expanded: false).toolbar(in: standard).height == 0 &&
+              WorkspaceSizing(count: 11, expanded: false).toolbar(in: standard).count == 11,
+              "empty toolbars collapse and only the resize handle reserves space")
     let normal = compact.requestedSize(screen: screen, manual: nil, textHeight: 0)
     let packed = crowded.requestedSize(screen: screen, manual: nil, textHeight: 0)
     let long = compact.requestedSize(screen: screen, manual: nil, textHeight: 2000)
@@ -96,7 +99,7 @@ func appearanceChecks() throws {
     sculpted.shortcuts.followShape = true
     sculpted.shortcuts.favorites = LeftyCommand.allCases.filter { $0.parent == nil }
     let inner = sculpted.favoriteButtons.dropFirst(sculpted.outerCount)
-    let remaining = WorkspaceSizing(count: inner.count, drag: !inner.isEmpty, expanded: false)
+    let remaining = WorkspaceSizing(count: inner.count, expanded: false)
     let available = sculpted.style.content(in: sculpted.panel.contentView?.bounds ?? .zero)
     try check(sculpted.favoriteButtons.prefix(sculpted.outerCount).allSatisfy { $0.region != nil && !$0.isHidden } &&
               inner.allSatisfy { $0.region == nil } && sculpted.innerToolbarHeight == remaining.toolbar(in: available.size).height,
@@ -185,11 +188,41 @@ func appearanceChecks() throws {
           let lang = controls.compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.label(forSegment: 0) == "中文" }) else {
         throw OutlineError.invalid
     }
+    func checkStudioLayout(_ english: Bool) throws {
+        let buttons = controls.compactMap { $0 as? StudioButton }
+        let groups = controls.compactMap { $0 as? NSSegmentedControl }
+        guard let bounds = editor.window?.contentView?.bounds,
+              let preview = controls.first(where: { $0.frame.height > 200 }),
+              let defaults = buttons.first(where: { $0.title == (english ? "Restore Defaults" : "恢复默认") }),
+              let cancel = buttons.first(where: { $0.title == (english ? "Cancel" : "取消") }),
+              let theme = groups.first(where: { $0.label(forSegment: 0) == (english ? "Light" : "明亮") })
+        else { throw OutlineError.invalid }
+        try check(preview.toolTip == nil && defaults.frame.minY > preview.frame.maxY && defaults.frame.maxX == preview.frame.maxX &&
+                  theme.frame.maxY < preview.frame.minY && theme.frame.minX == preview.frame.minX &&
+                  theme.frame.size == lang.frame.size && theme.frame.maxX < lang.frame.minX &&
+                  lang.frame.maxX < cancel.frame.minX && cancel.frame.maxX < apply.frame.minX &&
+                  apply.frame.maxX == preview.frame.maxX &&
+                  [lang.frame, cancel.frame, apply.frame].allSatisfy { $0.midY == theme.frame.midY },
+                  "restore sits above preview and both equal groups align with Cancel and Apply")
+        func fits(_ title: String, _ width: CGFloat) -> Bool {
+            let font = NSFont.systemFont(ofSize: 13)
+            return (title as NSString).size(withAttributes: [.font: font]).width + 8 <= width
+        }
+        try check(controls.allSatisfy { a in
+            bounds.contains(a.frame) && controls.allSatisfy { b in a === b || !a.frame.intersects(b.frame) }
+        } && buttons.allSatisfy { fits($0.title, $0.frame.width) } && groups.allSatisfy { group in
+            (0..<group.segmentCount).allSatisfy {
+                fits(group.label(forSegment: $0) ?? "", group.frame.width / CGFloat(group.segmentCount))
+            }
+        }, "compact appearance controls and localized labels fit, English = \(english)")
+    }
+    try checkStudioLayout(false)
     try check(readable(apply) && readable(lang), "dark studio button and segment labels contrast with their backgrounds")
     lang.selectedSegment = 1
     lang.sendAction(lang.action, to: lang.target)
     try check(editor.window?.title == "Lefty" && apply.title == "Apply" &&
               lang.label(forSegment: 0) == "Chinese" && !restored.english, "instant local language preview")
+    try checkStudioLayout(true)
     editor.close()
     let englishStudio = AppearanceStudio(style: style) { _ in }
     try check(englishStudio.window?.title == "Lefty" && englishStudio.window?.backgroundColor == style.paper,

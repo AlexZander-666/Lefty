@@ -35,12 +35,11 @@ internal static partial class Checks
                     "capture tools start at the bottom right of the active monitor");
                 var tools = buttons.OfType<Button>().Select(b => b.Tag).OfType<Feature>().ToArray();
                 Expect(buttons.OfType<Button>().Where(b => b.Tag is Feature).All(b =>
-                    ((StackPanel)b.Content).Children.OfType<TextBlock>().First().Text ==
-                        System.Windows.Automation.AutomationProperties.GetName(b) &&
-                    ((StackPanel)b.Content).Children.OfType<TextBlock>().Last().Text ==
-                        System.Windows.Automation.AutomationProperties.GetAcceleratorKey(b) &&
-                    ((string)b.ToolTip).EndsWith(System.Windows.Automation.AutomationProperties.GetAcceleratorKey(b))),
-                    "capture tools show the active selection keys beside the labels");
+                    b.Content is System.Windows.Shapes.Path && b.ToolTip is string hint &&
+                    hint.Contains(System.Windows.Automation.AutomationProperties.GetName(b)) &&
+                    hint.Contains(System.Windows.Automation.AutomationProperties.GetAcceleratorKey(b)) &&
+                    System.Windows.Automation.AutomationProperties.GetHelpText(b).Length > 0),
+                    "capture uses compact icons with localized names and keyboard hints");
                 Expect(new[] { Feature.Scroll, Feature.Record, Feature.PinCapture, Feature.CopyCapture, Feature.CopyFull }
                     .All(f => tools.Contains(f)) && tools.Count(f => f == Feature.Scan) == 2,
                     "all enabled capture modes and outputs are available before drawing");
@@ -48,8 +47,18 @@ internal static partial class Checks
                 if (english)
                 {
                     glass.SelectArea(area);
-                    glass.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(glass)!, 0, Key.X)
-                        { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                    Expect(new[] { MarkKind.Rectangle, MarkKind.Pen, MarkKind.Arrow, MarkKind.Mosaic, MarkKind.Text }
+                        .All(kind => buttons.OfType<Button>().Any(b => Equals(b.Tag, kind))) &&
+                        buttons.OfType<Button>().Any(b => b.Tag is Feature.SaveImage),
+                        "selection offers direct markup, mosaic, text and local PNG export");
+                    // Exercise the same key dispatcher without depending on a transient popup input
+                    // source or modifiers physically held on the machine running the test.
+                    Expect(glass.IsVisible && glass.Selection == area && glass.Choice == null && bar.IsVisible &&
+                        buttons.OfType<Button>().Any(b => b.Tag is Feature.CopyFull && b.IsEnabled),
+                        $"selected region retains its output toolbar (visible={glass.IsVisible}, mode={glass.SelectedMode}, " +
+                        $"pending={glass.PendingAction}, chosen={glass.Choice?.Action})");
+                    Expect(!glass.HandleKey(Key.X, ModifierKeys.Alt) && glass.Choice == null &&
+                        glass.HandleKey(Key.X), "only unmodified X commits the selected region");
                 }
                 else
                 {
@@ -68,6 +77,7 @@ internal static partial class Checks
 
     private static async Task ScrollReturnChecks(Desk panel)
     {
+        await CheckScrollOutputRecovery();
         // Follow the actual selector → controller → workbench route with two
         // generated views. Neither the desktop nor the clipboard is a source.
         var original = panel.Shortcuts;
@@ -76,7 +86,7 @@ internal static partial class Checks
         BitmapSource Read(D.Rectangle area)
         {
             if (area != region) throw new InvalidOperationException();
-            int top = reads++ * 60;
+            int top = Math.Min(1, reads++) * 60;
             var pixels = new byte[area.Width * area.Height * 3];
             for (int y = 0; y < area.Height; y++)
                 for (int x = 0; x < area.Width; x++)
@@ -91,7 +101,6 @@ internal static partial class Checks
             for (int i = 0; i < 150 && !ready(); i++) await Task.Delay(20);
             Expect(ready(), message);
         }
-        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var prior = Application.Current.Windows.Cast<Window>().ToArray();
         Window? Controller() => Application.Current.Windows.Cast<Window>().Except(prior)
             .SingleOrDefault(w => w is not Snip && w.IsLoaded);
@@ -103,30 +112,25 @@ internal static partial class Checks
             panel.BeginScan(CaptureMode.Scroll, read: Read);
             await WaitFor(() => Selector() != null, "scroll-only shortcut opens the selector");
             Selector()!.SelectArea(region);
-            await WaitFor(() => !panel.IsModal && panel.IsVisible, "scrolling without outputs returns to the workspace");
-            Expect(reads == 0 && Controller() == null && panel.Status.IsVisible &&
-                panel.Status.Text.Contains("常用功能"), "explain how to restore an output before capturing");
+            await WaitFor(() => Controller() is ScrollCapture.Session { Views: 2 }, "scroll-only preset still permits PNG export");
+            ((ScrollCapture.Session)Controller()!).Finish();
+            await WaitFor(() => !panel.IsModal && panel.IsVisible && panel.SavePicture.IsVisible, "scroll-only result has local save");
+            Expect(panel.AnnotatePicture.IsVisible && !panel.CopyPicture.IsVisible && !panel.PinCapture.IsVisible,
+                "markup and save keep removed outputs hidden");
+            panel.HandleKey(Key.Escape, ModifierKeys.None);
+            reads = 0;
             panel.Shortcuts = KeyMap.Default.WithPins([Feature.Scroll, Feature.CopyCapture]).WithRemoval(true);
             panel.UpdateShortcutHints();
             panel.BeginScan(CaptureMode.Scroll, read: Read);
             await WaitFor(() => Selector() != null, "scroll selector opens from the workspace");
             Selector()!.SelectArea(region);
             await WaitFor(() => Controller() != null, "scroll controller replaces the selector");
-            var bar = Controller()!;
-            var content = (StackPanel)((Border)bar.Content).Child;
-            var buttons = ((Panel)content.Children[^1]).Children.Cast<Button>().ToArray();
-            // WM_MOUSEACTIVATE with HTCLIENT and WM_LBUTTONDOWN. Query the
-            // controller's own HWND only. No keyboard or mouse input is sent.
-            Expect(!bar.ShowActivated && !bar.IsActive && buttons.All(b => !b.Focusable) &&
+            var bar = (ScrollCapture.Session)Controller()!;
+            Expect(!bar.ShowActivated && !bar.IsActive &&
                 SendControllerMessage(bar.Handle(), 0x0021, bar.Handle(), (0x0201 << 16) | 1) == 3,
-                "mouse activation keeps the document active without discarding the controller click");
-            for (int i = 1; i <= 2; i++)
-            {
-                Click(buttons[0]);
-                await WaitFor(() => buttons[0].IsEnabled && reads == i && buttons[1].IsEnabled,
-                    "scrolling capture uses the supplied view reader");
-            }
-            Click(buttons[1]);
+                "preview interaction keeps the document active");
+            await WaitFor(() => bar.Views == 2, "automatic capture uses the supplied view reader");
+            bar.Finish();
             await WaitFor(() => !panel.IsModal && panel.IsVisible && panel.CopyPicture.IsVisible,
                 "finished scroll returns to image actions even without OCR");
             BitmapSource? copied = null;
@@ -303,13 +307,27 @@ internal static partial class Checks
             image.CopyPixels(pixels, 24 * 3, 0);
             Expect(Enumerable.Range(0, 24 * 24).All(i => pixels[i * 3] == 50 &&
                 pixels[i * 3 + 1] == 205 && pixels[i * 3 + 2] == 50), "actual layered window pixels without the overlay");
+            // Exercise the production worker and opaque preview on fixture pixels only.
+            var pending = Task.Run(() => FrozenDesktop.Capture(region, DesktopPixels.Read));
+            var selector = new Snip(region, frozenPreview: true) { ShowActivated = false };
+            try
+            {
+                await selector.PreparePreview(CaptureMode.Region, pending);
+                Expect(((Grid)selector.Content).Background is System.Windows.Media.ImageBrush { IsFrozen: true } &&
+                    !selector.IsVisible, "frozen preview and toolbar are ready before showing the selector");
+                var odd = (await pending).Crop(new D.Rectangle(region.X, region.Y, 23, 21));
+                var copy = new byte[23 * 21 * 3];
+                odd.CopyPixels(copy, 23 * 3, 0);
+                Expect(copy.AsSpan().SequenceEqual(pixels.AsSpan(0, copy.Length)), "native worker capture preserves color and odd-width rows");
+            }
+            finally { selector.Close(); }
         }
         finally { source.Close(); }
     }
 
     private static async Task ScrollingPixelsFixture(Desk desk)
     {
-        const int width = 160, height = 120, step = 68;
+        const int width = 160, height = 120, step = 34;
         using var rows = new D.Bitmap(width, height);
         using var source = new Forms.Form
         {
@@ -327,12 +345,12 @@ internal static partial class Checks
             }
             source.Refresh();
         }
-        bool scrolled = false;
+        int top = 0;
         source.MouseWheel += (_, e) =>
         {
             if (e.Delta >= 0 || Native.GetForegroundWindow() != source.Handle) return;
-            scrolled = true;
-            Draw(step);
+            top += step;
+            Draw(top);
         };
         source.Show();
         Draw(0);
@@ -358,62 +376,77 @@ internal static partial class Checks
         var region = source.RectangleToScreen(pixels);
         Expect(source.ClientRectangle.Contains(pixels) && region.Width == width && region.Height == height,
             $"scroll fixture physical bounds {region.Width} × {region.Height}");
-        int reads = 0, mismatches = 0;
-        BitmapSource Read(D.Rectangle area)
+        int reads = 0, mismatches = 0, probes = 0;
+        nint document = source.Handle, controller = 0;
+        void CheckArea(D.Rectangle area)
         {
             if (area != region || area.Width != width || area.Height != height) throw new InvalidOperationException();
             for (int y = area.Top; y < area.Bottom; y += 4)
                 for (int x = area.Left; x < area.Right; x += 4)
-                    if (WindowFromPoint(new D.Point(x, y)) != source.Handle)
+                {
+                    var hit = WindowFromPoint(new D.Point(x, y));
+                    if (hit != document && (hit == 0 || hit != controller))
                         throw new InvalidOperationException("Synthetic scroll fixture obscured.");
+                }
+        }
+        byte[] Probe(D.Rectangle area, D.Rectangle bar)
+        {
+            CheckArea(area);
+            var sample = ScrollCapture.ProbeScreen(area, bar);
+            System.Threading.Interlocked.Increment(ref probes);
+            return sample;
+        }
+        BitmapSource Read(D.Rectangle area)
+        {
+            CheckArea(area);
             var frame = Snip.Read(area);
             var sample = new byte[width * height * 3];
             frame.CopyPixels(sample, width * 3, 0);
-            mismatches = Enumerable.Range(0, width * height).Count(i =>
-                sample[3*i] != i / width + reads * step || sample[3*i+1] != 90 || sample[3*i+2] != 40);
+            mismatches += Enumerable.Range(0, width * height).Count(i =>
+                sample[3*i] != i / width + top || sample[3*i+1] != 90 || sample[3*i+2] != 40);
             reads++;
             return frame;
         }
         var prior = Application.Current.Windows.Cast<Window>().ToArray();
-        var result = ScrollCapture.RunAsync(region, Appearance.Default, (Style)desk.Resources[typeof(Button)], Read);
+        var result = ScrollCapture.RunAsync(region, Appearance.Default, Read, Probe);
         try
         {
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            var bar = Application.Current.Windows.Cast<Window>().Except(prior).Single();
-            var content = (StackPanel)((Border)bar.Content).Child;
-            var buttons = ((Panel)content.Children[^1]).Children.Cast<Button>().ToArray();
+            var bar = (ScrollCapture.Session)Application.Current.Windows.Cast<Window>().Except(prior).Single();
+            controller = bar.Handle();
+            Expect(ScrollCapture.DocumentAt(region) == document,
+                "physical pointer hit tests pass through the selected region to the scrolling document");
+            for (int n = 0; n < 150 && System.Threading.Volatile.Read(ref probes) < 2; n++) await Task.Delay(20);
+            Expect(probes >= 2 && reads > 0 && bar.Views == 1,
+                "first view and idle probes start without a controller click");
             Expect(Native.GetForegroundWindow() == source.Handle && !bar.IsActive,
                 $"opening the scroll controller leaves the synthetic document active (bar active: {bar.IsActive})");
-            for (int i = 0; i < 2; i++)
+            for (int i = 1; i <= 2; i++)
             {
-                if (i > 0)
+                if (i == 2)
                 {
-                    // Deliver one wheel message only to this synthetic control.
-                    // Do not move the pointer or send system-wide input.
-                    int point = ((region.Top + 10) << 16) | ((region.Left + 10) & 0xffff);
-                    SendControllerMessage(source.Handle, 0x020a, -120 << 16, point);
-                    Expect(scrolled, "the active document handles a wheel step after Start");
-                    Native.SetWindowPos(bar.Handle(), -1, region.Left, region.Top, 0, 0, 0x11);
-                    await Task.Delay(90);
-                    Expect(Native.GetForegroundWindow() == source.Handle && !buttons[0].Focusable,
-                        "Add view cannot take keyboard focus from the active scroll document");
+                    Native.SetWindowPos(controller, -1, region.Left + width / 2, region.Top, 0, 0, 0x11);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 }
-                buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                for (int n = 0; !buttons[0].IsEnabled && n < 150; n++) await Task.Delay(20);
-                Expect(reads == i + 1 && mismatches == 0 && buttons[1].IsEnabled && bar.IsVisible && bar.Opacity == 1,
-                    $"capture synthetic rows and restore the scroll controller (view {i + 1}, reads {reads}, mismatched pixels {mismatches})");
+                // Send wheel input only to this synthetic control. No pointer
+                // movement, controller clicks or system-wide input.
+                int point = ((region.Top + 10) << 16) | ((region.Left + 10) & 0xffff);
+                SendControllerMessage(document, 0x020a, -120 << 16, point);
+                Expect(top == i * step, "the active document handles a wheel step");
+                for (int n = 0; n < 150 && bar.Views < i + 1; n++) await Task.Delay(20);
+                Expect(bar.Views == i + 1 && mismatches == 0 &&
+                    bar.IsVisible && bar.Opacity == 1 && Native.GetForegroundWindow() == document,
+                    $"automatically append synthetic wheel rows and preserve focus (view {i + 1}, reads {reads}, mismatched pixels {mismatches})");
             }
             Expect(Native.GetForegroundWindow() == source.Handle, "adding the view leaves the document active");
-            bar.Activate();
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Expect(buttons[0].Focusable && buttons[0].Focus(), "reactivating the controller restores keyboard navigation");
-            buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            bar.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(bar)!, 0, Key.Enter)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
             var image = await result.WaitAsync(TimeSpan.FromSeconds(4));
-            Expect(image != null && image.PixelWidth == width && image.PixelHeight == height + step,
-                $"two physical frames form one image with the exact overlap removed ({image?.PixelWidth} × {image?.PixelHeight})");
-            var bytes = new byte[width * 3 * (height + step)];
+            Expect(image != null && image.PixelWidth == width && image.PixelHeight == height + 2 * step,
+                $"three physical frames form one image with the exact overlap removed ({image?.PixelWidth} × {image?.PixelHeight})");
+            var bytes = new byte[width * 3 * (height + 2 * step)];
             image!.CopyPixels(bytes, width * 3, 0);
-            Expect(Enumerable.Range(0, width * (height + step)).All(i =>
+            Expect(Enumerable.Range(0, width * (height + 2 * step)).All(i =>
                 bytes[3*i] == i / width && bytes[3*i + 1] == 90 && bytes[3*i + 2] == 40),
                 "every captured scroll pixel matches, including beneath the control bar");
         }

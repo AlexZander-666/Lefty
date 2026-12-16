@@ -38,6 +38,36 @@ internal static partial class Checks
             var sibling = Path.Combine(local, "FrostPad Extras");
             string alias = Path.Combine(root, "redirected", "Program Files");
             var scope = new UninstallFolders.Scope([program], [local], new() { [program] = alias });
+            var x86 = Path.Combine(root, "Program Files (x86)");
+            var roaming = Path.Combine(root, "Roaming");
+            var products = new UninstallFolders.Scope([x86], [local, roaming]);
+            var everything = new InstalledProgram(
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Everything",
+                "Everything 1.4.1.1032 (x86)", "1.4.1.1032", "voidtools", "", Path.Combine(x86, "Everything"));
+            string[] exact = [everything.InstallLocation, Path.Combine(local, "Everything"), Path.Combine(roaming, "Everything")];
+            foreach (var dir in exact.Append(Path.Combine(local, "Everything Backup")).Append(Path.Combine(roaming, "voidtools")))
+                Directory.CreateDirectory(dir);
+            Expect(products.Find(everything, []).Order().SequenceEqual(exact.Order()),
+                "version and architecture suffixes yield only the exact x86 install, Local and Roaming product folders");
+            var viaCommand = everything with { InstallLocation = "", Command = Path.Combine(everything.InstallLocation, "Uninstall.exe") };
+            Expect(products.Find(viaCommand, []).Order().SequenceEqual(exact.Skip(1).Order()) &&
+                products.Find(viaCommand with { Id = "different" }, []).Length == 0 &&
+                products.Find(everything with { InstallLocation = "" }, []).Length == 0 &&
+                products.Find(everything with { InstallLocation = Path.Combine(root, "Downloads", "Everything") }, []).Length == 0,
+                "a shorter product name requires a trusted install path or both registration and uninstaller evidence");
+            var reinstalled = everything with { Id = "other", Name = "Everything 2.0 (x64)", InstallLocation = "" };
+            Expect(products.Find(everything, [reinstalled]).Length == 0 &&
+                products.Find(everything, [reinstalled with { Name = "Other", InstallLocation = Path.Combine(x86, "Everything", "Other") }]).Length == 0 &&
+                products.Find(viaCommand, [reinstalled with { Name = "Other", InstallLocation = everything.InstallLocation }]).Length == 0 &&
+                products.Find(everything, [reinstalled with { Name = "Other", Publisher = "Everything" }]).Length == 0,
+                "another version, nested installation or publisher protects all matching product data");
+            foreach (string generic in new[] { "Tools", "Common Files", "Microsoft", "Settings", "Utilities", "voidtools", "Apps", "Temp" })
+            {
+                var ambiguous = everything with { Name = generic + " 1.4.1.1032 (x86)", InstallLocation = Path.Combine(x86, generic) };
+                Directory.CreateDirectory(ambiguous.InstallLocation);
+                Directory.CreateDirectory(Path.Combine(roaming, generic));
+                Expect(products.Find(ambiguous, []).Length == 0, "never reduce a versioned display name to a shared root");
+            }
             var app = new InstalledProgram("sample", "FrostPad", "1", "Northwind", "", install + "\\");
             foreach (var path in new[] { install, cache, vendor, outside, sibling })
                 Directory.CreateDirectory(path);

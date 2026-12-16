@@ -237,7 +237,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         let style = desk.style
         let edit = editing
         title.isHidden = !edit
-        title.stringValue = style.l("回改", "Revise")
+        title.stringValue = LeftyCommand.revise.name(style)
         title.textColor = style.ink
         layer?.backgroundColor = style.layer.cgColor
         note.textColor = style.secondary
@@ -253,14 +253,13 @@ final class DraftTools: NSView, NSTextFieldDelegate {
             button.isHidden = action.map { !desk.shortcuts.enabled($0) } ?? !menuVisible
             guard !button.isHidden else { button.isEnabled = false; continue }
             button.isEnabled = action.map { available($0) } ?? Self.captureMenu.contains { available($0) }
-            let label = action == .pinCapture ? style.l("置顶原图", "Pin") :
-                action?.name(style) ?? style.l("编辑 ▾", "Edit ▾")
+            let label = action?.name(style) ?? style.l("编辑 ▾", "Edit ▾")
             let fixed = action.map { hasCapture ? CaptureSelectionKeys.resultHints($0) : [] } ?? []
             let hint = action.map { desk.shortcuts.hint($0, extra: fixed) } ?? ""
             let all = action.map { desk.shortcuts.hint($0, all: true, extra: fixed) } ?? ""
             button.setAccessibilityLabel(label)
             button.toolTip = label + all
-            button.setAccessibilityHelp(button.toolTip)
+            button.setAccessibilityHelp((action?.description(style) ?? label) + all)
             button.cell?.lineBreakMode = .byTruncatingMiddle
             button.layer?.backgroundColor = style.paper.cgColor
             button.attributedTitle = NSAttributedString(string: label + hint, attributes: [
@@ -789,8 +788,8 @@ final class CaptureControls: NSView {
         var entries = [("A", l("框选", "Area")), ("W", l("窗口", "Window")), ("F", l("整屏", "Display")),
                        ("D", l("延时", "Delay"))]
         if !recording {
-            if shortcuts.enabled(.stitch) { entries.append(("S", l("长图", "Scroll"))) }
-            if shortcuts.enabled(.recordScreen) { entries.append(("R", l("录屏", "Record"))) }
+            if shortcuts.enabled(.stitch) { entries.append(("S", LeftyCommand.stitch.name(style))) }
+            if shortcuts.enabled(.recordScreen) { entries.append(("R", LeftyCommand.recordScreen.name(style))) }
             for action in LeftyCommand.captureTools where action != .recordScreen && shortcuts.enabled(action) {
                 let item = tools.addItem(withTitle: action.name(style) + shortcuts.hint(action, registered: registered),
                                          action: #selector(run(_:)), keyEquivalent: "")
@@ -810,7 +809,7 @@ final class CaptureControls: NSView {
             button.style = style
             button.identifier = NSUserInterfaceItemIdentifier(key)
             switch key {
-            case "tools": button.toolTip = l("截图工具与动图", "Capture tools and animations")
+            case "tools": button.toolTip = l("拍点啥", "Screen Grabs")
             case "S": button.toolTip = button.title + " / L"
             case "R": button.toolTip = button.title + shortcuts.hint(.recordScreen, all: true, registered: registered)
             default: button.toolTip = button.title
@@ -927,7 +926,12 @@ final class RegionSelection {
         var delayed = false
         private var selection: RegionSelection? { (window as? Overlay)?.selection }
         private var adjusting: Bool { selection?.editing === self && gesture == nil }
-        var status = ""
+        var status: String {
+            guard let selection else { return "" }
+            var keys = selection.keys
+            keys.delayed = keys.delayed || delayed
+            return keys.status(selection.style, animation: selection.animation)
+        }
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() {
@@ -960,8 +964,7 @@ final class RegionSelection {
                 border.lineWidth = 1
                 border.stroke()
             }
-            var hint = status
-            if adjusting, let selection {
+            if adjusting {
                 for x in [region.minX, region.midX, region.maxX] {
                     for y in [region.minY, region.midY, region.maxY] where x != region.midX || y != region.midY {
                         let dot = NSBezierPath(ovalIn: CGRect(x: x - 3.5, y: y - 3.5, width: 7, height: 7))
@@ -970,11 +973,9 @@ final class RegionSelection {
                         dot.stroke()
                     }
                 }
-                let delay = delayed || selection.keys.delayed ? selection.style.l("延时 3 秒   ", "Delay 3s   ") : ""
-                hint = delay + selection.style.l("拖动选区移动，拖边角缩放。回车或双击确认，Esc 取消",
-                                                 "Drag to move or resize. Return or double-click to capture. Esc cancels.")
             }
-            if gesture == nil && !hint.isEmpty {
+            let hint = gesture == nil ? status : ""
+            if !hint.isEmpty {
                 let text = hint as NSString
                 let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium),
                                                                  .foregroundColor: NSColor.white]
@@ -1098,7 +1099,6 @@ final class RegionSelection {
         }
         for window in windows {
             guard let picker = window.contentView as? Picker else { continue }
-            picker.status = keys.status(style, animation: animation)
             picker.controls?.update(keys)
             picker.needsDisplay = true
         }
@@ -1121,7 +1121,6 @@ final class RegionSelection {
             window.selection = self
             window.setFrame(screen.frame, display: false)
             let picker = Picker(frame: NSRect(origin: .zero, size: screen.frame.size))
-            picker.status = keys.status(style, animation: animation)
             let safe = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
             let controls = CaptureControls(style: style, shortcuts: shortcuts, recording: animation != nil,
                                            registered: registered, maxWidth: safe.width - 18)
@@ -1165,7 +1164,10 @@ final class RegionSelection {
             picker.mouseUp(with: up)
         }
         drag(CGPoint(x: 40, y: 40), CGPoint(x: 240, y: 180))
-        guard selection.editing === picker, selection.windows.count == 1, !window.isVisible else { return false }
+        guard selection.editing === picker, selection.windows.count == 1, !window.isVisible, picker.status.isEmpty else { return false }
+        picker.delayed = true
+        guard picker.status == "延时 3 秒" else { return false }
+        picker.delayed = false
         drag(CGPoint(x: 90, y: 90), CGPoint(x: 100, y: 110))
         drag(CGPoint(x: 250, y: 200), CGPoint(x: 280, y: 220))
         guard picker.region == CGRect(x: 50, y: 60, width: 230, height: 160) else { return false }

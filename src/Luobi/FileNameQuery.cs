@@ -19,10 +19,19 @@ internal sealed class FileNameQuery
         phrase = string.Join(' ', Terms);
     }
 
-    internal int Rank(string name)
+    internal int Rank(string name) => RankFolded(Normalize(name));
+
+    // Directory enumeration lends us a name only until the next entry.
+    // Defer copying ASCII names until we know a result can enter the top 50.
+    internal int RankEntry(ReadOnlySpan<char> name, out string? original)
+    {
+        original = Ascii.IsValid(name) ? null : name.ToString();
+        return original == null ? RankFolded(name) : Rank(original);
+    }
+
+    private int RankFolded(ReadOnlySpan<char> folded)
     {
         if (IsEmpty) return -1;
-        string folded = Normalize(name);
         if (folded.StartsWith(phrase, Comparison))
         {
             if (folded.Length == phrase.Length) return 0;
@@ -69,7 +78,11 @@ internal sealed class SearchNameOrderComparer : IComparer<string>
         if (ReferenceEquals(x, y)) return 0;
         if (x == null) return -1;
         if (y == null) return 1;
+        return CompareNames(x, y);
+    }
 
+    internal static int CompareNames(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
+    {
         int i = 0, j = 0;
         while (i < x.Length && j < y.Length)
         {
@@ -82,8 +95,8 @@ internal sealed class SearchNameOrderComparer : IComparer<string>
                 var sj = j;
                 while (j < y.Length && char.IsDigit(y[j])) j++;
 
-                var nx = SkipLeadingZeros(x.AsSpan(si, i - si));
-                var ny = SkipLeadingZeros(y.AsSpan(sj, j - sj));
+                var nx = SkipLeadingZeros(x[si..i]);
+                var ny = SkipLeadingZeros(y[sj..j]);
                 if (nx.Length != ny.Length)
                     return nx.Length.CompareTo(ny.Length);
 

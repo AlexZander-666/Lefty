@@ -74,7 +74,7 @@ final class VoiceControl: NSObject {
 
     private func updateIcon() {
         let label = active ? (recorder != nil ? style.l("结束录音", "Stop recording") : style.l("取消听写", "Cancel dictation"))
-                           : style.l("离线听写", "Offline dictation")
+                           : LeftyCommand.voice.name(style)
         button.image = NSImage(systemSymbolName: active ? "stop.circle.fill" : "mic", accessibilityDescription: label)?
             .withSymbolConfiguration(.init(pointSize: 17, weight: .medium))
         button.toolTip = label + shortcutHint

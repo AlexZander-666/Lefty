@@ -14,10 +14,12 @@ public partial class Desk
 
     internal void ConfigureTranslation(bool enabled, bool english)
     {
+#if !LEFTY_LITE
         Translation.Configure(enabled, english);
         string title = Features.Name(Feature.Translate, english);
         TranslateButton.Content = title;
-        SetToggleIcon(TranslateButton, title, enabled, english);
+        SetToggleIcon(TranslateButton, Feature.Translate, enabled, english);
         FitEditor();
+#endif
     }
 }

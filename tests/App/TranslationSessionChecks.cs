@@ -10,7 +10,7 @@ namespace Luobi;
 
 internal static partial class Checks
 {
-    private static async Task TranslationSessionChecks()
+    private static async Task TranslationSessionChecks(Desk desk)
     {
         Expect(TranslationText.Detect("𠀋你好 123") == (true, false) &&
             TranslationText.Detect("Hello! 3:45") == (false, true) &&
@@ -54,10 +54,39 @@ internal static partial class Checks
         }
         finally { File.Delete(temp); }
 
-        var desk = new Desk();
         string? copy = null;
-        using var session = new DesktopSession(AppearanceProfile.Default, desk, value => copy = value);
+        var session = new DesktopSession(AppearanceProfile.Default, desk, value => copy = value);
+        static void CheckFocus(Window window, TextBox field, string checkpoint)
+        {
+            var front = Native.GetForegroundWindow();
+            string owner = front == window.Handle() ? "expected" : front == 0 ? "none" :
+                Native.IsOurWindow(front) ? "another Lefty test window" : "external";
+            Expect(window.IsActive && field.IsKeyboardFocused && front == window.Handle(),
+                $"{checkpoint} (active: {window.IsActive}, editor focus: {field.IsKeyboardFocused}, foreground: {owner})");
+        }
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task PrepareEmptyEditor(Window window,TextBox field)
+        {
+            // Only the empty synthetic workbench may request activation. Never
+            // refocus an editor during inference or after the result arrives.
+            var handle = window.Handle();
+            if (!Program.Testing || handle == 0 || !Native.IsOurWindow(handle) || field.Text.Length != 0)
+                throw new InvalidOperationException("Unexpected translation fixture.");
+            if (Native.GetForegroundWindow() != handle)
+            {
+                await Task.Run(() =>
+                {
+                    var element = System.Windows.Automation.AutomationElement.FromHandle(handle);
+                    if (element.Current.ProcessId != Environment.ProcessId || element.Current.NativeWindowHandle != handle)
+                        throw new InvalidOperationException("Unexpected translation window.");
+                    element.SetFocus();
+                });
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if (Native.GetForegroundWindow() == handle) field.Focus();
+            }
+            for (int i = 0; i < 30 && (!window.IsActive || !field.IsKeyboardFocused ||
+                Native.GetForegroundWindow() != handle); ++i) await Task.Delay(20);
+        }
         static async Task Ready(TranslationPreview preview)
         {
             for (int i = 0; i < 500 && preview.Output.Text.Length == 0; i++) await Task.Delay(30);
@@ -67,16 +96,23 @@ internal static partial class Checks
         try
         {
             session.ShowDesk();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            // Wait for the requested activation across input queues. Never
+            // refocus after translation starts or weaken the focus checks.
+            await PrepareEmptyEditor(desk,desk.Editor);
+            CheckFocus(desk, desk.Editor, "workspace editor starts focused before translation");
             desk.Editor.Text = "你好";
             await Ready(desk.Translation);
             Expect(desk.Translation.Output.Text.Contains("Hello", StringComparison.OrdinalIgnoreCase),
                 "real offline Chinese to English in workspace");
             Expect(desk.Editor.Text == "你好" && copy == null, "translation preserves draft and clipboard");
-            Expect(desk.Editor.IsKeyboardFocused, $"translation keeps editor focus (workspace active: {desk.IsActive})");
+            CheckFocus(desk, desk.Editor, "translation keeps editor focus");
             Save(desk, "translate-workspace");
             desk.Editor.Text = "Hello 明天见";
-            Expect(desk.Translation.Targets.IsVisible && desk.Translation.Output.Text.Length == 0,
-                "workspace waits for a mixed language choice");
+            await Ready(desk.Translation);
+            Expect(desk.Translation.Targets.IsVisible && desk.Translation.Output.Text.StartsWith("Hello ") &&
+                !TranslationText.Detect(desk.Translation.Output.Text).Chinese && desk.Editor.Text == "Hello 明天见",
+                "real mixed-language input automatically translates to English without changing the draft");
             Click(desk.Translation.ToChinese);
             await Ready(desk.Translation);
             Click(desk.Translation.Copy);
@@ -92,16 +128,19 @@ internal static partial class Checks
             quick.Entry.Text = "Good morning";
             await Task.Delay(520);
             Expect(!quick.Translation.IsVisible, "disabling translation covers both editors");
+            quick.Entry.Clear();
             session.ShowDesk();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Click(desk.TranslateButton);
             session.ShowEntry();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Expect(quick.Entry.IsKeyboardFocused, "quick entry starts focused before translation");
+            await PrepareEmptyEditor(quick,quick.Entry);
+            CheckFocus(quick, quick.Entry, "quick entry starts focused before translation");
+            quick.Entry.Text = "Good morning";
             await Ready(quick.Translation);
             Expect(quick.Translation.Output.Text.Contains("早"), "real offline English to Chinese in quick entry");
             Expect(quick.Entry.Text == "Good morning", "quick translation preserves the draft");
-            Expect(quick.Entry.IsKeyboardFocused, $"quick translation keeps focus (quick active: {quick.IsActive})");
+            CheckFocus(quick, quick.Entry, "quick translation keeps focus");
             session.ShowRecent();
             Expect(!quick.Translation.IsVisible && quick.Translation.Output.Text.Length == 0,
                 "recent notes never display a draft translation");
@@ -114,6 +153,6 @@ internal static partial class Checks
             Expect(!desk.Translation.IsVisible && Environment.TickCount64 - start < 5000,
                 "quitting cancels a long translation without waiting for every line");
         }
-        finally { session.Dispose(); desk.Close(); }
+        finally { session.Dispose(); }
     }
 }

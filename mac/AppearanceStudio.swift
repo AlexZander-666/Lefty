@@ -10,8 +10,8 @@ final class StudioPaper: NSView {
 }
 
 @MainActor
-private func drawStudioLabel(_ text: String, in rect: CGRect, ink: NSColor) {
-    let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: ink]
+private func drawStudioLabel(_ text: String, in rect: CGRect, ink: NSColor, scale: CGFloat = 1) {
+    let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13 * scale), .foregroundColor: ink]
     let label = text as NSString
     let size = label.size(withAttributes: attrs)
     label.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attrs)
@@ -54,7 +54,7 @@ final class AppearanceStudio: NSWindowController {
     private var style: Appearance
     private let apply: (Appearance) -> Void
     private var history: [DraftLook] = []
-    private let canvas = ShapeBoard(frame: NSRect(x: 22, y: 168, width: 510, height: 256))
+    private let canvas = ShapeBoard(frame: NSRect(x: 22, y: 130, width: 510, height: 256))
     private let language = StudioSegments(frame: .zero)
     private let presets = StudioSegments(frame: .zero)
     private let theme = StudioSegments(frame: .zero)
@@ -70,14 +70,15 @@ final class AppearanceStudio: NSWindowController {
     init(style: Appearance, shortcuts: Shortcuts = Shortcuts(), apply: @escaping (Appearance) -> Void) {
         self.style = style
         self.apply = apply
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 554, height: 490),
+        let frame = NSRect(x: 0, y: 0, width: 554, height: 446)
+        let panel = NSPanel(contentRect: frame,
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
         canvas.shortcuts = shortcuts
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.center()
-        let root = StudioPaper(frame: NSRect(x: 0, y: 0, width: 554, height: 490))
+        let root = StudioPaper(frame: frame)
         panel.contentView = root
         func place(_ control: NSControl, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ selector: Selector? = nil) {
             control.frame = NSRect(x: x, y: y, width: width, height: 30)
@@ -92,24 +93,26 @@ final class AppearanceStudio: NSWindowController {
         }
         submit.primary = true
         for button in [defaults, cancel, undoButton, sketch, submit] { button.isBordered = false }
-        place(heading, 22, 438, 152)
-        place(language, 344, 438, 188, #selector(changeLanguage))
+        place(heading, 22, 398, 152)
+        place(defaults, 386, 398, 146, #selector(resetLook))
         root.addSubview(canvas)
         canvas.registerForDraggedTypes([.fileURL])
         canvas.onStroke = { [weak self] points in self?.accept(points) }
         canvas.onImport = { [weak self] url in self?.read(url) }
-        place(presets, 20, 125, 228, #selector(changePreset))
-        place(undoButton, 258, 125, 78, #selector(revert))
-        place(sketch, 378, 125, 158, #selector(chooseFile))
+        place(presets, 22, 88, 260, #selector(changePreset))
+        place(undoButton, 292, 88, 84, #selector(revert))
+        place(sketch, 386, 88, 146, #selector(chooseFile))
+        let row: CGFloat = 46, groupWidth: CGFloat = 168
+        place(theme, 22, row, groupWidth, #selector(changeTheme))
+        place(language, theme.frame.maxX + 10, row, groupWidth, #selector(changeLanguage))
+        place(cancel, 382, row, 70, #selector(dismiss))
+        cancel.keyEquivalent = "\u{1b}"
+        place(submit, 460, row, 72, #selector(commit))
         message.font = .systemFont(ofSize: 12)
         message.lineBreakMode = .byWordWrapping
         message.maximumNumberOfLines = 2
-        place(theme, 20, 84, 516, #selector(changeTheme))
-        place(message, 24, 49, 506)
-        place(defaults, 16, 14, 158, #selector(resetLook))
-        place(cancel, 344, 14, 90, #selector(dismiss))
-        cancel.keyEquivalent = "\u{1b}"
-        place(submit, 438, 14, 98, #selector(commit))
+        message.alignment = .center
+        place(message, 22, 8, 510)
         refresh()
     }
 
@@ -128,7 +131,8 @@ final class AppearanceStudio: NSWindowController {
         labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))
         undoButton.title = l("撤销", "Undo")
         sketch.title = l("导入素描…", "Import Sketch…")
-        canvas.toolTip = l("画出轮廓，拖动圆点捏形。", "Draw a shape and drag the dots to reshape it.")
+        canvas.setAccessibilityLabel(l("外形预览", "Shape preview"))
+        canvas.setAccessibilityHelp(l("画出轮廓，拖动圆点捏形。", "Draw a shape and drag the dots to reshape it."))
         defaults.title = l("恢复默认", "Restore Defaults")
         cancel.title = l("取消", "Cancel")
         submit.title = l("应用", "Apply")
@@ -308,8 +312,13 @@ private final class ShapeBoard: NSView {
                 .font: NSFont.systemFont(ofSize: size * scale), .foregroundColor: ink
             ])
         }
-        label("•••     —", 414, 187, 16, style.secondary)
-        LuobiMark.template(18, label: style.l("左助", "Lefty"))?.draw(in:
+        label("•••     —", 346, 187, 16, style.secondary)
+        let tip = CGRect(x: rect.minX + 411 * scale, y: rect.minY + 185 * scale,
+                         width: 64 * scale, height: 30 * scale)
+        style.layer.setFill()
+        NSBezierPath(roundedRect: tip, xRadius: 8 * scale, yRadius: 8 * scale).fill()
+        drawStudioLabel(style.l("赏你了", "Tip"), in: tip, ink: style.ink, scale: scale)
+        LuobiMark.image(18, label: style.l("左助", "Lefty"))?.draw(in:
             CGRect(x: rect.minX + 21 * scale, y: rect.minY + 187 * scale, width: 18 * scale, height: 18 * scale))
         for (i, action) in [LeftyCommand.appearance, .pin].filter({ shortcuts.enabled($0) }).enumerated() {
             let icon = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.name(style))

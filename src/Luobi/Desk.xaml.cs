@@ -46,7 +46,6 @@ public partial class Desk : Window
             shortcuts = value;
             localKeys = value.Local(KeyScope.Workspace);
             if (!value.Enabled(Feature.Pick)) { target = null; if (waiting) EndPick(); }
-            if (!value.Enabled(Feature.Follow)) StopFollowing();
             if (!value.Enabled(Feature.Voice)) Voice.Cancel();
             if (!value.Enabled(Feature.Simulate)) CancelTyping();
             if (value.Removed && Drawer.IsVisible && !recoveringImage) CloseDrawer();
@@ -64,6 +63,8 @@ public partial class Desk : Window
     {
         profile = initial;
         InitializeComponent();
+        WheelScroll.Attach(ResultScroll);
+        WheelScroll.Attach(FavoriteScroll);
         Shortcuts = initial.Shortcuts ?? KeyMap.Default;
         Voice.Attach(this, Editor, Mic, () => composing, message => Inform(message, true));
         Voice.IsVisibleChanged += (_, _) => RefreshTarget();
@@ -83,7 +84,7 @@ public partial class Desk : Window
         if (!Program.Testing) pick.Tick += WatchPick;
         Loaded += (_, _) => Editor.Focus();
         Translation.IsVisibleChanged += (_, _) => FitEditor();
-        foreach (FrameworkElement part in new FrameworkElement[] { Drawer, Voice, Translation, Status, BindingRow, TypingRow, DefaultBar })
+        foreach (FrameworkElement part in new FrameworkElement[] { Header, CornerButtons, Drawer, Voice, Translation, Feedback, BindingRow, TypingRow, DefaultBar })
             part.SizeChanged += (_, _) => FitEditor();
         RefreshTarget();
         SizeChanged += (_, _) => KeepOnScreen();
@@ -148,7 +149,6 @@ public partial class Desk : Window
     {
         if (More.ContextMenu != null) More.ContextMenu.IsOpen = false;
         CancelTyping();
-        StopFollowing();
         if (waiting) EndPick();
         CloseDrawer();
         Hide();
@@ -165,7 +165,6 @@ public partial class Desk : Window
         foreach (var pin in pins.ToArray()) pin.Close();
         CancelTyping();
         statusTimer.Stop();
-        StopFollowing();
         target = null;
         EndPick();
     }
@@ -186,7 +185,6 @@ public partial class Desk : Window
     {
         Voice.Cancel();
         CancelTyping();
-        StopFollowing();
         if (waiting) EndPick();
         CloseDrawer();
         ClearStatus();
@@ -229,6 +227,7 @@ public partial class Desk : Window
         }
         if (localKeys.TryGetValue(new Chord(key, modifiers), out var feature))
         {
+            if (Features.IsCapture(feature) && (capture == null || !CaptureActions.IsVisible)) return false;
             if (feature == Feature.Deliver && (!Editor.IsKeyboardFocused || target == null || !Write.IsEnabled))
                 return false;
             if (!repeat) RunFeature(feature);
@@ -256,13 +255,29 @@ public partial class Desk : Window
     }
     private void PinClick(object sender, RoutedEventArgs e)
     {
-        StopFollowing();
         Topmost = !Topmost;
         UpdateToggleIcons();
         Editor.Focus();
     }
     private void FindFilesClick(object sender, RoutedEventArgs e) => RunFeature(Feature.FileSearch);
     private void FoldClick(object sender, RoutedEventArgs e) => Fold();
+    private void DismissStatus(object sender, RoutedEventArgs e) { ClearStatus(); Editor.Focus(); }
+
+    private void TipClick(object sender, RoutedEventArgs e)
+    {
+        if (IsModal || quitting) return;
+        if (waiting) EndPick();
+        CancelTyping();
+        Voice.Cancel();
+        busy = true;
+        try { new TipWindow(this, appearance).ShowDialog(); }
+        finally
+        {
+            busy = false;
+            RefreshTarget();
+            if (IsVisible && !quitting) Editor.Focus();
+        }
+    }
     private void HelpClick(object sender, RoutedEventArgs e) => ShowHelp();
     private void DismissClick(object sender, RoutedEventArgs e) { CloseDrawer(); Editor.Focus(); }
     private void UndoClick(object sender, RoutedEventArgs e) { Editor.Focus(); if (Editor.CanUndo) Editor.Undo(); }
@@ -281,34 +296,21 @@ public partial class Desk : Window
         // The paused editing tools are the only consumers of the pause history.
         if (Features.Available(Feature.Edit)) draft.Set(value, Editor.CaretIndex, Environment.TickCount64);
         Hint.Visibility = value.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (Tools.IsVisible || Query.IsVisible || CaptureActions.IsVisible) CloseDrawer();
+        if (Tools.IsVisible || ocrTiles != null || CaptureActions.IsVisible) CloseDrawer();
         // Editing changes the layout and action availability, not the target
         // label, accessible name or shortcut hint.
         RefreshDraftActions();
     }
     private void SelectionChanged(object sender, RoutedEventArgs e)
     {
-        if (IsInitialized && Editor.IsKeyboardFocused && (Query.IsVisible || CaptureActions.IsVisible)) CloseDrawer();
+        if (IsInitialized && Editor.IsKeyboardFocused && (ocrTiles != null || CaptureActions.IsVisible)) CloseDrawer();
     }
 
-    private void CopyClick(object sender, RoutedEventArgs e) => CopyDraft(Clipboard.SetText);
-    internal void CopyDraft(Action<string> setText)
-    {
-        if (Editor.Text.Length == 0) { Inform("先写下要复制的内容。"); return; }
-        try
-        {
-            setText(Editor.Text);
-            ClearStatus();
-        }
-        catch (Exception) { Inform("剪贴板正忙，请稍后重试。", true); }
-        Editor.Focus();
-    }
     private void SearchClick(object sender, RoutedEventArgs e) =>
         SearchDraft(url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }));
 
     internal void SearchDraft(Action<string> search)
     {
-        StopFollowing();
         if (SearchDraft(Editor, search) is { } error) Inform(error, true);
         else ClearStatus();
     }
@@ -316,7 +318,8 @@ public partial class Desk : Window
     internal static string? SearchDraft(TextBox editor, Action<string> search)
     {
         string query = (editor.SelectionLength > 0 ? editor.SelectedText : editor.Text).Trim();
-        if (query.Length is 0 or > 1500) return "请选取 1 至 1,500 个字符进行搜索。";
+        if (query.Length == 0) { editor.Focus(); return null; }
+        if (query.Length > 1500) return "请选取 1 至 1,500 个字符进行搜索。";
         try
         {
             search(Draft.SearchUrl(query));
@@ -352,10 +355,10 @@ public partial class Desk : Window
 
         void CaptureHint(Button button, Feature feature, string resource)
         {
-            string name = (string)FindResource(resource);
+            string name = Label(feature);
             string keys = Shortcuts.Hint(feature);
             button.Content = keys.Length == 0 ? name : name + "  " + KeyLabel(feature);
-            button.ToolTip = keys.Length == 0 ? null : keys;
+            button.ToolTip = (string)FindResource(resource) + (keys.Length == 0 ? "" : "  " + keys);
             System.Windows.Automation.AutomationProperties.SetName(button, name);
             System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, keys);
         }
@@ -369,7 +372,7 @@ public partial class Desk : Window
         FitEditor();
         Status.SetResourceReference(ForegroundProperty, error ? "Ink" : "Secondary");
         Status.FontWeight = error ? FontWeights.SemiBold : FontWeights.Normal;
-        if (!waiting && !error && !followTimer.IsEnabled) statusTimer.Start();
+        if (!waiting && !error) statusTimer.Start();
         if (appearance.Outline.Length > 0 && !Drawer.IsVisible) Status.BringIntoView();
     }
 
@@ -392,7 +395,6 @@ public partial class Desk : Window
         FitEditor();
         Write.IsEnabled = Shortcuts.Enabled(Feature.Deliver) && target != null && Editor.Text.Length > 0 && !waiting && !busy && !Voice.Active;
         UpdateTargetButtons();
-        DragText.IsEnabled = Editor.Text.Length > 0 && !waiting && !busy;
     }
     private void DetachClick(object sender, RoutedEventArgs e)
     {
@@ -406,7 +408,6 @@ public partial class Desk : Window
     {
         Voice.Cancel();
         CancelTyping();
-        StopFollowing();
         if (waiting) { EndPick(); Inform("已取消选择。"); return; }
         CloseDrawer();
         target = null;
@@ -463,7 +464,6 @@ public partial class Desk : Window
 
     internal bool Bind(bool notify, nint expected = 0)
     {
-        StopFollowing();
         target = null;
         string reason = "请先在其他窗口选中输入框。";
         try
@@ -482,7 +482,6 @@ public partial class Desk : Window
     private void WriteClick(object sender, RoutedEventArgs e) => Deliver();
     internal bool Deliver()
     {
-        StopFollowing();
         if (!Shortcuts.Enabled(Feature.Deliver) || !Write.IsEnabled || target == null)
         {
             Inform("请先写下内容并选择落点。");
@@ -493,7 +492,7 @@ public partial class Desk : Window
         try
         {
             if (target.RequiresForeground && !Native.SetForegroundWindow(target.WindowHandle))
-                reason = "无法激活目标窗口，请重选或拖出文字。";
+                reason = "无法激活目标窗口，请重新选择。";
             else ok = target.TryWrite(Editor.Text, out reason);
         }
         catch (Exception) { reason = "无法确认写入结果，请检查目标。"; }

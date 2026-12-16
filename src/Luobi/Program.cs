@@ -17,6 +17,7 @@ internal static class Program
     {
         if (args is ["--test-receiver"]) { Checks.ReceiveFixture(); return 0; }
         if (args is ["--test-wpf"]) { Checks.WpfFixture(); return 0; }
+        if (args is ["--test-uninstall-worker", var mode]) return Checks.UninstallWorkerFixture(mode);
         bool probe = args is ["--test-relaunch"];
         Testing = probe || Array.IndexOf(args, "--self-test") >= 0;
         // Keep an optional token out of the environment inherited by helper
@@ -36,8 +37,8 @@ internal static class Program
             return 2;
         }
         if (probe) return 3;
-        // A compact text window needs no dedicated GPU surfaces or animation loop.
-        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        // Let WPF select the rendering tier for full-screen previews, resizes and
+        // scrolling. It retains its software fallback on unsupported displays.
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         if (!Testing || Array.IndexOf(args, "--startup-only") >= 0)
         {

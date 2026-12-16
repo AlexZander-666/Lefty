@@ -47,8 +47,14 @@ func macChecks(arguments: [String]) throws {
         try check(zip.lastPathComponent == package.name && (try? Data(contentsOf: zip)) == Data("abc".utf8),
                   "save verified update ZIP")
         try Data("keep".utf8).write(to: zip)
-        try check((try? save("abc")) == nil && (try? Data(contentsOf: zip)) == Data("keep".utf8),
-                  "do not overwrite downloads")
+        let next = try save("abc")
+        try check(next.lastPathComponent == "Lefty-v1.10-macos-universal (1).zip" &&
+                  (try? Data(contentsOf: zip)) == Data("keep".utf8), "use a new name without overwriting downloads")
+        try check(UpdateRedirectPolicy.allows(URL(string: "https://release-assets.githubusercontent.com/fixture")!) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://example.invalid/file")!) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "http://objects.githubusercontent.com/file")!) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://user@objects.githubusercontent.com/file")!),
+                  "allow only secure GitHub asset redirects")
     }
     let desk = Desk(style: .standard)
     func fullSuggestionRows(_ tools: DraftTools, count: Int) -> Bool {
@@ -150,9 +156,9 @@ func macChecks(arguments: [String]) throws {
               menuCommands.allSatisfy { action in
                   !everything.toolbar.contains(action) && allMenu.filter { $0 == action.rawValue }.count == 1
               }, "menu-only favorites stay reachable without taking toolbar slots")
-    try check(adaptive.panel.frame.width > originalFrame.width &&
+    try check(adaptive.panel.frame.width == originalFrame.width &&
               adaptive.favoriteButtons.allSatisfy { $0.isHidden || !$0.frame.intersects(adaptive.resizeHandle.frame) },
-              "a large toolbar expands without covering resize controls")
+              "remaining favorites fit at the original width without covering resize controls")
     try snapshot("adaptive-favorites", view: adaptive.panel.contentView)
     do {
         let home = Desk(style: .standard)
@@ -196,27 +202,78 @@ func macChecks(arguments: [String]) throws {
                   "moving grouped capture never enables removed commands or rearranges child actions")
     }
     let defaults = Shortcuts()
-    try check(DraftDrag.payload("\r\n \t\r\n  第一行\n\n尾行 \r\n") == "  第一行\n\n尾行 \r\n" &&
-              DraftDrag.payload("\tText\n") == "\tText\n" && DraftDrag.payload("\n\n").isEmpty,
-              "drag removes leading blank lines only and retains indentation and trailing breaks")
-    try check(defaults.global.map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4"] &&
-              defaults.problem(.standard) == nil && [LeftyCommand.save, .voice, .appearance, .revise, .showWorkspace, .copy, .simulate].map({
+    let priorFavorites = Shortcuts.decode(Data(#"""
+        {"bindings":{"copy":[{"name":"D","mask":4096}],"save":[{"name":"J","mask":4096}]},
+         "favorites":["voice","copy","save"],"favoritesOnly":true,"followShape":false,
+         "anchors":{"copy":[0.3,0.4],"voice":[0.5,0.5]}}
+        """#.utf8))
+    try check(LeftyCommand(rawValue: "copy") == nil && priorFavorites.favorites == [.voice, .save] &&
+              priorFavorites.favoritesOnly && !priorFavorites.followShape && priorFavorites[.save] == [KeyChord("J")] &&
+              priorFavorites.anchors == ["voice": CGPoint(x: 0.5, y: 0.5)] && priorFavorites.problem(.standard) == nil,
+              "discard the retired copy command while retaining custom keys, favorites and positions")
+    let chords = LeftyCommand.allCases.flatMap { defaults[$0] }
+    let leftKeys = Set("12345QWERTASDFGZXCVB".map(String.init))
+    try check(LeftyCommand.allCases.count == 44 && LeftyCommand.allCases.allSatisfy { defaults[$0].count == 1 } &&
+              Set(chords).count == 44 && Set(chords.map(\.id)).count == 44 &&
+              chords.allSatisfy { leftKeys.contains($0.name) && $0.mask & UInt32(controlKey) != 0 } &&
+              defaults.global.count == 16 && defaults.global.allSatisfy { $0.mask & UInt32(optionKey) == 0 },
+              "every command has a unique left-hand shortcut and global keys avoid the VoiceOver modifier")
+    try check(defaults.global.prefix(4).map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4"] &&
+              defaults.problem(.standard) == nil && [LeftyCommand.save, .voice, .appearance, .revise, .showWorkspace, .simulate].map({
                 defaults[$0].first?.label
-              }) == ["⌃S", "⌃W", "⌃R", "⌃E", "⌃Q", "⌃D", "⌃F"],
+              }) == ["⌃S", "⌃W", "⌃R", "⌃E", "⌃Q", "⌃F"],
               "one-hand Control shortcuts for global, save and panel actions")
     var expanded = defaults
     expanded[.write] = []
-    expanded[.whiteboard] = KeyChord.names.map { KeyChord($0, UInt32(optionKey | shiftKey)) }
-    expanded[.recordGIF] = [KeyChord("F8"), KeyChord("F9")]
-    expanded[.revise] = [KeyChord("U"), KeyChord("J")]
+    expanded[.whiteboard] = [KeyChord("0", UInt32(optionKey | shiftKey))]
+    expanded[.recordGIF] = [KeyChord("F8")]
+    expanded[.revise] = [KeyChord("U")]
     expanded.favorites = [.recordGIF, .revise, .whiteboard]
-    let manyKeys = try JSONEncoder().encode(expanded)
-    try check(Shortcuts.decode(manyKeys) == expanded && expanded.global.count == KeyChord.names.count + 5 &&
-              expanded.globalCommand(KeyChord("F9").id) == .recordGIF && expanded.globalCommand(KeyChord("1").id) == nil &&
-              expanded.globalCommand(KeyChord("J").id) == nil, "multi-key routes, unbinding and ordered favorites persist")
+    do {
+        let legacy = Data(#"""
+            {"bindings":{"write":[],"recent":[{"name":"2","mask":4096}],
+             "scan":[{"name":"4","mask":4096},{"name":"2","mask":4096}],
+             "revise":[{"name":"U","mask":4096},{"name":"J","mask":4096}],
+             "settings":[],"guide":[{"name":"3","mask":4608}]},
+             "favorites":["scan","revise"],"favoritesOnly":false,"followShape":false,"anchors":{}}
+            """#.utf8)
+        let firstOnly = Shortcuts.decode(legacy)
+        let saved = try JSONEncoder().encode(firstOnly)
+        let json = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
+        let bindings = json?["bindings"] as? [String: [Any]]
+        try check(firstOnly.global.prefix(2).map(\.name) == ["2", "4"] && firstOnly[.write].isEmpty &&
+                  firstOnly[.revise] == [KeyChord("U")] && firstOnly.favorites == [.scan, .revise] &&
+                  !firstOnly.matches(.revise, UInt16(kVK_ANSI_J), [.control]) &&
+                  bindings?.values.allSatisfy({ $0.count <= 1 }) == true && Shortcuts.decode(saved) == firstOnly,
+                  "keep only the first saved binding before conflict detection and persistence")
+        try check(firstOnly[.settings].isEmpty && firstOnly[.save].isEmpty && firstOnly[.recordScreen].isEmpty &&
+                  firstOnly[.guide] == [KeyChord("3", UInt32(controlKey | shiftKey))] &&
+                  firstOnly[.tutorial] == defaults[.tutorial] && firstOnly.problem(.standard) == nil,
+                  "fill only unused defaults, preserving missing original defaults, explicit clears and custom keys")
+        var changed = firstOnly
+        var handles = RegisteredKeys<UInt32>()
+        var released: [UInt32] = []
+        _ = handles.change(firstOnly, register: { $0.id }, release: { released.append($0) })
+        changed[.scan] = [KeyChord("9")]
+        _ = handles.change(changed, register: { $0.id }, release: { released.append($0) })
+        try check(released == [KeyChord("4").id] && handles.active[KeyChord("9").id] != nil &&
+                  changed.globalCommand(KeyChord("4").id) == nil, "replacement releases the previous global binding")
+        changed[.scan] = []
+        _ = handles.change(changed, register: { $0.id }, release: { released.append($0) })
+        try check(released.last == KeyChord("9").id && handles.active.count == firstOnly.global.count - 1 &&
+                  changed.hint(.scan).isEmpty, "clearing a command removes its registration and hint")
+        changed[.tutorial] = []
+        let cleared = Shortcuts.decode(try JSONEncoder().encode(changed))
+        try check(cleared == changed && cleared[.tutorial].isEmpty && cleared[.scan].isEmpty,
+                  "cleared new and original defaults stay unassigned after a restart")
+    }
+    let singleKeys = try JSONEncoder().encode(expanded)
+    try check(Shortcuts.decode(singleKeys) == expanded && expanded.global.count == defaults.global.count - 1 &&
+              expanded.globalCommand(KeyChord("F8").id) == .recordGIF && expanded.globalCommand(KeyChord("1").id) == nil &&
+              expanded.globalCommand(KeyChord("F9").id) == nil, "single-key routes, unbinding and ordered favorites persist")
     var invalidKeys = expanded
-    invalidKeys[.copy] = [KeyChord("F9")]
-    try check(invalidKeys.problem(.standard) != nil, "reject alias collisions across scopes")
+    invalidKeys[.clear] = [KeyChord("F8")]
+    try check(invalidKeys.problem(.standard) != nil, "reject shortcut collisions across scopes")
     invalidKeys = expanded
     invalidKeys.favorites = [.voice, .voice]
     try check(invalidKeys.problem(.standard) != nil, "reject duplicate favorites")
@@ -231,10 +288,10 @@ func macChecks(arguments: [String]) throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let current = folder.appendingPathComponent("Lefty Voice", isDirectory: true)
         let legacy = folder.appendingPathComponent("Zephyr Voice", isDirectory: true)
-        try check(VoiceSelection.customFolder(in: folder) == current &&
-                  VoiceSelection.customFolder(in: current) == current &&
-                  VoiceSelection.customFolder(in: legacy) == legacy,
-                  "new voice folders use Lefty and existing custom folders stay in place")
+        try check(VoiceSelection.savedFolder(nil) == VoiceSelection.defaultFolder &&
+                  VoiceSelection.savedFolder(folder) == VoiceSelection.defaultFolder &&
+                  VoiceSelection.savedFolder(current) == current && VoiceSelection.savedFolder(legacy) == legacy,
+                  "voice preferences preserve existing dedicated folders and otherwise use the default")
         let fixture = VoiceFile(id: "sample", name: "sample.bin", url: folder, size: 3,
                                 sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         let source = folder.appendingPathComponent("import")
@@ -289,7 +346,8 @@ func macChecks(arguments: [String]) throws {
               "legacy custom chords win over new local defaults but new collisions are rejected")
     let previousDF = Shortcuts.decode(Data(#"{"write":{"name":"D","mask":4096},"recent":{"name":"F","mask":4096},"workspace":{"name":"3","mask":4096},"scan":{"name":"4","mask":4096},"save":{"name":"S","mask":4096}}"#.utf8))
     try check(previousDF[.write] == [KeyChord("D")] && previousDF[.recent] == [KeyChord("F")] &&
-              previousDF[.copy].isEmpty && previousDF[.simulate].isEmpty, "new D/F bindings never override a prior global shortcut")
+              previousDF[.simulate].isEmpty && previousDF[.copyRecent].isEmpty,
+              "existing global D/F bindings survive migration")
     func sendControl(_ key: KeyChord, to panel: NSPanel) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control],
                                            timestamp: 0, windowNumber: panel.windowNumber, context: nil,
@@ -298,49 +356,61 @@ func macChecks(arguments: [String]) throws {
         panel.sendEvent(event)
     }
     let workspaceKeys = Desk(style: .standard)
-    try check(workspaceKeys.voice.button.toolTip == "离线听写  ⌃W" && workspaceKeys.mode == .draft &&
+    var englishNames = Appearance.standard
+    englishNames.english = true
+    try check(LeftyCommand.allCases.allSatisfy { item in
+        item.matches(item.name(.standard)) && item.matches(item.name(englishNames)) &&
+        item.matches(item.description(.standard)) && item.matches(item.description(englishNames))
+    } && LeftyCommand.voice.matches("语音转文字") && LeftyCommand.voice.matches("offline DICTATION") &&
+        LeftyCommand.settings.matches("常用功能") && LeftyCommand.settings.matches("Favorites") &&
+        LeftyCommand.simulate.matches("模拟手动输入") && LeftyCommand.appearance.matches("换身行头") &&
+        LeftyCommand.write.matches("随手一记") && LeftyCommand.scan.matches("咔嚓") && LeftyCommand.recent.matches("刚写了啥"),
+        "new and old command names stay searchable in either language")
+    try check(workspaceKeys.voice.button.toolTip == "听我说  ⌃W" && workspaceKeys.mode == .draft &&
               workspaceKeys.shortcuts.matches(.voice, UInt16(KeyChord("W").code), [.control]),
               "workspace names dictation with its active binding")
     do {
         var hints = defaults
-        hints[.revise] = [KeyChord("G"), KeyChord("H")]
-        hints[.voice] = [KeyChord("B"), KeyChord("V")]
-        hints[.save] = [KeyChord("Y"), KeyChord("N")]
+        hints[.pin] = []
+        hints[.revise] = [KeyChord("G")]
+        hints[.voice] = [KeyChord("B")]
+        hints[.save] = [KeyChord("Y")]
         hints[.scan] = [KeyChord("4"), KeyChord("5")]
         let note = Quick(style: .standard, shortcuts: hints)
         let home = Desk(style: .standard, shortcuts: hints)
         let menuItem = home.toolMenu().items.first { $0.representedObject as? String == "revise" }
-        try check(menuItem?.title == "回改  ⌃G" && menuItem?.toolTip == "回改  ⌃G / ⌃H" &&
+        try check(menuItem?.title == "改个字  ⌃G" && menuItem?.toolTip == "改个字  ⌃G" &&
                   menuItem?.keyEquivalent == "" && home.favoriteButtons.last?.toolTip == menuItem?.toolTip &&
-                  home.voice.button.toolTip == "离线听写  ⌃B / ⌃V" &&
+                  home.voice.button.toolTip == "听我说  ⌃B" &&
                   note.voice.button.toolTip == home.voice.button.toolTip &&
-                  note.panel.contentView?.subviews.contains { $0.toolTip == "保存并复制  ⌃Y / ⌃N" } == true,
-                  "configured primary key appears in menus, all bindings in tooltips, no duplicate event handlers")
+                  note.panel.contentView?.subviews.contains { $0.toolTip == "保存  ⌃Y" } == true,
+                  "the menu and tooltip agree on one active shortcut")
         let active: Set<UInt32> = [KeyChord("5").id]
         try check(hints.hint(.scan, registered: []) == "  ⌃4  ⚠︎" &&
-                  hints.hint(.scan, registered: active) == "  ⌃5  ⚠︎" &&
-                  hints.hint(.scan, all: true, registered: active) == "  ⌃4 ⚠︎ / ⌃5",
-                  "global conflicts show the first working key and mark the failed one")
+                  hints.hint(.scan, registered: active) == "  ⌃4  ⚠︎" &&
+                  hints.hint(.scan, all: true, registered: active) == "  ⌃4 ⚠︎" &&
+                  hints.globalCommand(KeyChord("5").id) == nil,
+                  "a registration conflict cannot reactivate a discarded alias")
         hints[.revise] = []
         hints[.voice] = []
         hints[.save] = []
         home.shortcuts = hints
         note.shortcuts = hints
-        try check(home.toolMenu().items.contains { $0.title == "回改" } &&
-                  home.favoriteButtons.last?.toolTip == "回改" && note.voice.button.toolTip == "离线听写" &&
-                  note.panel.contentView?.subviews.contains { $0.toolTip == "保存并复制" } == true,
+        try check(home.toolMenu().items.contains { $0.title == "改个字" } &&
+                  home.favoriteButtons.last?.toolTip == "改个字" && note.voice.button.toolTip == "听我说" &&
+                  note.panel.contentView?.subviews.contains { $0.toolTip == "保存" } == true,
                   "clearing keys refreshes existing controls without stale hints")
         home.shortcuts = defaults
-        try check(home.favoriteButtons.last?.toolTip == "回改  ⌃E", "reset restores the default shortcut hint")
+        try check(home.favoriteButtons.last?.toolTip == "改个字  ⌃E", "reset restores the default shortcut hint")
     }
     try sendControl(KeyChord("E"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .correction, "AppKit Control E opens revision")
     try sendControl(KeyChord("E"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .draft && !workspaceKeys.panel.isVisible, "AppKit Control E closes revision offscreen")
     workspaceKeys.shortcuts = expanded
-    try sendControl(KeyChord("J"), to: workspaceKeys.panel)
+    try sendControl(KeyChord("U"), to: workspaceKeys.panel)
     try check(workspaceKeys.mode == .correction && workspaceKeys.favoriteButtons.count == 2,
-              "second local key runs and custom toolbar replaces defaults")
+              "reassigned local key runs and custom toolbar replaces defaults")
     try sendControl(KeyChord("U"), to: workspaceKeys.panel)
     var minimal = expanded
     minimal.favorites = []
@@ -353,9 +423,9 @@ func macChecks(arguments: [String]) throws {
     workspaceKeys.shortcuts = minimal
     let stripped = try JSONEncoder().encode(minimal)
     let strippedMenu = workspaceKeys.toolMenu()
-    try check(Shortcuts.decode(stripped) == minimal && minimal.global.isEmpty &&
+    try check(Shortcuts.decode(stripped) == minimal && minimal.global == defaults[.settings] &&
               minimal.localVoice == nil && minimal.hint(.save).isEmpty &&
-              !minimal.matches(.revise, UInt16(KeyChord("J").code), [.control]) &&
+              !minimal.matches(.revise, UInt16(KeyChord("U").code), [.control]) &&
               workspaceKeys.panel.frame.height < regularHeight && strippedMenu.items.isEmpty &&
               workspaceKeys.more.isHidden && !workspaceKeys.settings.isHidden,
               "only the recovery route remains, no empty toolbar or stale bindings")
@@ -381,8 +451,37 @@ func macChecks(arguments: [String]) throws {
     let defaultMenu = (toolsMenu.items + toolsMenu.items.flatMap { $0.submenu?.items ?? [] }).compactMap { $0.representedObject as? String }
     try check(!defaultMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true }, "More excludes all capture commands")
     try check(excluded.allSatisfy { !defaultMenu.contains($0.rawValue) } &&
-              !toolsMenu.items.contains { $0.title == "常用功能" }, "More excludes header and shortcut-only actions")
+              !toolsMenu.items.contains { $0.title == LeftyCommand.settings.name(.standard) }, "More excludes header and shortcut-only actions")
     try check(menuCommands.allSatisfy { defaultMenu.contains($0.rawValue) }, "default More menu lists secondary tools directly")
+    for english in [false, true] {
+        var style = Appearance.standard
+        style.english = english
+        let name = style.l("真敲了啊", "Go for It")
+        let original = style.l("不让粘贴？", "Type for Me")
+        var keys = defaults
+        let fixture = Desk(style: style, shortcuts: keys)
+        let menu = fixture.toolMenu()
+        guard let index = menu.items.firstIndex(where: { ($0.representedObject as? String) == "simulate" })
+        else { throw OutlineError.invalid }
+        let item = menu.items[index]
+        let invalid = "one\ntwo"
+        guard let rejection = SimulatedTyping.rejection(invalid, style: style) else { throw OutlineError.invalid }
+        fixture.editor.string = invalid
+        menu.performActionForItem(at: index)
+        let fields = fixture.panel.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
+        try check(item.title == name + defaults.hint(.simulate) && item.toolTip == item.title &&
+                  item.keyEquivalent.isEmpty && fixture.editor.string == invalid &&
+                  fields.contains { $0.stringValue == rejection } && !fixture.panel.isVisible,
+                  "More opens the existing typing guide and rejects multiline text before permissions or input")
+        keys.favorites = [.simulate]
+        keys.favoritesOnly = true
+        keys[.simulate] = []
+        fixture.shortcuts = keys
+        try check(LeftyCommand.simulate.matches(name) && LeftyCommand.simulate.matches(original) &&
+                  fixture.toolMenu().items.map(\.title) == [name] &&
+                  fixture.favoriteButtons.first?.toolTip == original,
+                  "the single menu alias and original typing favorite stay searchable without a shortcut")
+    }
     try check(workspaceKeys.loadedTools == nil &&
               workspaceKeys.favoriteButtons.allSatisfy { $0.image != nil && $0.title.isEmpty },
               "removed tools release inactive panels and the workspace uses icon buttons")
@@ -400,7 +499,7 @@ func macChecks(arguments: [String]) throws {
               panelFixture.tools.captureActions == [false, true, false, false],
               "context shortcut only previews the enabled correction")
     var custom = defaults
-    custom[.write] = [KeyChord("D", UInt32(controlKey | shiftKey))]
+    custom[.write] = [KeyChord("J", UInt32(controlKey | shiftKey))]
     custom[.recent] = [KeyChord("5", UInt32(cmdKey | optionKey))]
     custom[.save] = [KeyChord("F", UInt32(optionKey))]
     let encoded = try JSONEncoder().encode(custom)
@@ -424,7 +523,7 @@ func macChecks(arguments: [String]) throws {
     let result = registry.change(swapped, register: { _ in nil }, release: { released.append($0) })
     try check(result == nil && registry.active == original, "swap two hotkeys without re-registering")
     let updated = registry.change(custom, register: { $0.id }, release: { released.append($0) })
-    try check(updated == nil && registry.active.count == 4 && registry.active[custom[.save][0].id] == nil,
+    try check(updated == nil && registry.active.count == defaults.global.count && registry.active[custom[.save][0].id] == nil,
               "save stays local to the two editors")
     var filtered = expanded
     filtered.favoritesOnly = true
@@ -443,7 +542,7 @@ func macChecks(arguments: [String]) throws {
     _ = registry.change(filtered, register: { $0.id }, release: { released.append($0) })
     try check(Set(registry.active.keys) == Set(filtered.global.map(\.id)) &&
               filtered.globalCommand(defaults[.recent][0].id) == nil &&
-              filtered.globalCommand(KeyChord("F9").id) == .recordGIF,
+              filtered.globalCommand(KeyChord("F8").id) == .recordGIF,
               "removal releases all excluded registrations and preserves favorites")
     filtered.favoritesOnly = false
     _ = registry.change(filtered, register: { $0.id }, release: { released.append($0) })
@@ -464,42 +563,69 @@ func macChecks(arguments: [String]) throws {
             let noteButtons = note.panel.contentView?.subviews.compactMap { $0 as? NSButton } ?? []
             try check(noteButtons.contains { $0.toolTip == LeftyCommand.save.name(style) + "  ⌥F" } &&
                       adaptive.languageTheme.toolTip == LeftyCommand.appearance.name(style) + "  ⌃R" &&
-                      adaptive.voice.button.toolTip == style.l("离线听写", "Offline dictation") + "  ⌃W" &&
-                      adaptive.settings.toolTip == LeftyCommand.settings.name(style) &&
+                      adaptive.voice.button.toolTip == style.l("听我说", "Talk to Type") + "  ⌃W" &&
+                      adaptive.settings.toolTip == LeftyCommand.settings.name(style) + defaults.hint(.settings) &&
                       !adaptive.toolMenu().items.contains { $0.title == LeftyCommand.save.name(style) },
                       "Quick Note and workspace reflect each profile's active bindings")
-            try check(handle.toolTip?.contains(style.l("双击", "Double-click")) == true &&
+            try check(handle.toolTip == style.l("调整大小", "Resize") &&
                       !visibleFavorites.isEmpty && visibleFavorites.count < everything.favorites.count &&
                       visibleFavorites.allSatisfy { !$0.frame.intersects(handle.frame) } &&
                       adaptive.panel.contentView?.bounds.contains(handle.frame) == true,
                       "themed compact workspace leaves resize and overflow controls accessible")
             try snapshot("workspace-compact-\(theme)-\(english ? "en" : "zh")", view: adaptive.panel.contentView)
+            adaptive.setWorkspaceSize(CGSize(width: 352, height: 210))
+            let tip = adaptive.tip
+            let neighbors = adaptive.panel.contentView?.subviews.compactMap { $0 as? NSButton } ?? []
+            try check(tip.title == style.l("赏你了", "Tip") && !tip.isHidden && tip.action != nil &&
+                      tip.frame.maxX == adaptive.panel.frame.width - 17 &&
+                      neighbors.allSatisfy { $0 === tip || $0.isHidden || !$0.frame.intersects(tip.frame) },
+                      "fixed tip button fits the narrow workspace and stays separate from reorderable tools")
+            let sheet = TipSheet(style: style, available: CGSize(width: 390, height: 550))
+            guard let view = sheet.contentView else { throw OutlineError.invalid }
+            try check(sheet.title == tip.title && sheet.backgroundColor == style.paper &&
+                      sheet.frame.height <= 550 && sheet.frame.width <= 390 &&
+                      view.subviews.allSatisfy { view.bounds.contains($0.frame) } &&
+                      (!english || !containsHan(view)), "localized tip sheet fits short displays")
+            for (index, width) in [(1, 1242), (0, 1080)] {
+                let symbol = index == 0 ? "\u{f702}" : "\u{f703}"
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.function],
+                                                   timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
+                                                   characters: symbol, charactersIgnoringModifiers: symbol,
+                                                   isARepeat: false, keyCode: index == 0 ? 123 : 124)
+                else { throw OutlineError.invalid }
+                sheet.sendEvent(event)
+                try check(sheet.method.selectedSegment == index &&
+                          sheet.picture.image?.representations.first?.pixelsWide == width &&
+                          sheet.picture.imageScaling == .scaleProportionallyUpOrDown,
+                          "each payment method displays its own bundled, uncropped image")
+            }
             adaptive.resetWorkspaceSize()
             let updates = UpdatePanel(style: style, current: "1.9.9")
             updates.offer(package)
             guard let updateView = updates.window?.contentView else { throw OutlineError.invalid }
             let updateActions = updateView.subviews.compactMap { $0 as? StudioButton }
             try check(updates.window?.backgroundColor == style.paper && updates.window?.isVisible == false &&
-                      updateActions.count == 3 && updateActions.allSatisfy { $0.isEnabled && updateView.bounds.contains($0.frame) },
+                      updateActions.count == 2 && updateActions.allSatisfy { $0.isEnabled && updateView.bounds.contains($0.frame) },
                       "localized update offer without network access")
             try snapshot("updates-\(theme)-\(english ? "en" : "zh")", view: updateView)
             let packs = VoicePacks(style: style, selection: VoiceSelection(model: "qwen", language: "auto"), fixture: true)
             guard let voiceView = packs.window?.contentView else { throw OutlineError.invalid }
             let packActions = voiceView.subviews.compactMap { $0 as? StudioButton }
-            let links = voiceView.subviews.compactMap { $0 as? VoiceDownloadLink }
+            let downloads = voiceView.subviews.compactMap { $0 as? VoiceModelButton }
             let menu = voiceView.subviews.compactMap { $0 as? NSPopUpButton }.first
-            let recommendations = [style.l("中文推荐", "Recommended for Chinese"),
-                                   style.l("英文推荐", "Recommended for English")]
-            try check(links.count == 2 && menu?.numberOfItems == 3 &&
-                      links.enumerated().allSatisfy { index, link in
+            let names = ["Qwen3-ASR 0.6B Q4", "Transcribe 2 Nano Q8", style.l("双模型", "Dual models")]
+            try check(downloads.count == 2 && menu?.itemTitles == names &&
+                      downloads.enumerated().allSatisfy { index, button in
                           let model = catalog.first { $0.id == VoiceSelection.models[index] }
-                          return link.url.absoluteString == model.map { $0.url.absoluteString + "?download=true" } &&
-                              link.attributedTitle.string.contains(recommendations[index]) &&
-                              menu?.itemTitles[index].contains(recommendations[index]) == true &&
-                              link.isEnabled && voiceView.bounds.contains(link.frame)
-                      }, "speech model recommendations and direct browser downloads")
+                          return button.file.url == model?.url && button.target === packs &&
+                              button.attributedTitle.string == names[index] + "   ·   " + style.l("下载此模型", "Download model") &&
+                              button.isEnabled && voiceView.bounds.contains(button.frame)
+                      }, "plain speech model names with direct in-app downloads")
             try check(packs.window?.backgroundColor == style.paper && packs.window?.isVisible == false &&
-                      packActions.count == 8 && packActions.filter(\.isEnabled).count == 5 &&
+                      packActions.count == 6 && packActions.filter(\.isEnabled).count == 3 &&
+                      voiceView.subviews.compactMap({ $0 as? NSTextField }).allSatisfy {
+                          !$0.stringValue.contains(" MB") && !$0.stringValue.contains("/Luobi/Voice")
+                      } &&
                       packActions.allSatisfy { voiceView.bounds.contains($0.frame) },
                       "speech settings follow theme without making requests")
             try snapshot("dictation-\(theme)-\(english ? "en" : "zh")", view: voiceView)
@@ -533,7 +659,7 @@ func macChecks(arguments: [String]) throws {
             try check(tour.stepIndex == 1 && tour.command.stringValue.contains(custom[.recent][0].label),
                       "tour clamps first step and shows current history shortcut")
             tour.switchLanguage()
-            try check(tour.stepIndex == 1 && tour.title == (english ? "左助 · 新手教程" : "Lefty · Getting Started"),
+            try check(tour.stepIndex == 1 && tour.title == (english ? "左助 · 动画教程" : "Lefty · Animated Tour"),
                       "switch tour language without advancing")
             tour.switchLanguage()
             let actions = surface.subviews.compactMap { $0 as? StudioButton }.filter { !$0.isHidden }
@@ -616,14 +742,33 @@ func macChecks(arguments: [String]) throws {
     compactTour.close()
     var applied: Shortcuts?
     let editor = ShortcutEditor(style: .standard, current: custom) { applied = $0; return nil }
+    func checkFeatureTitle(_ editor: ShortcutEditor, _ title: String, _ heading: String) throws {
+        let fields = editor.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
+        let labels = fields.map(\.stringValue)
+        var language = Appearance.standard
+        language.english = heading == "My Faves"
+        let original = LeftyCommand.write.description(language)
+        let shortLabel = LeftyCommand.write.name(language) + editor.read().hint(.write)
+        try check(editor.window?.title == title && labels.contains(heading) &&
+                  labels.contains(heading == "好喜欢" ? "一键搞定" : "Hotkeys") &&
+                  !labels.contains(where: { $0.hasPrefix(original + " · ") }) &&
+                  fields.contains(where: { $0.toolTip == shortLabel }) &&
+                  !fields.contains(where: { $0.toolTip?.contains(original + " · ") == true }),
+                  "settings tooltips contain only the current name and shortcut")
+    }
+    try checkFeatureTitle(editor, "好喜欢 · 一键搞定", "好喜欢")
     try check(editor.read() == custom, "hotkey editor displays all modifiers and keys")
-    editor.addKey()
-    try check(editor.read()[.write].count == 2 && editor.read().problem(.standard) != nil,
-              "new rows require an explicit modifier")
-    let deleteRow = NSButton()
-    deleteRow.tag = 1
-    editor.removeKey(deleteRow)
-    try check(editor.read() == custom, "remove one alias without losing other commands")
+    guard let keyPicker = editor.window?.contentView?.subviews.compactMap({ $0 as? NSPopUpButton }).first else {
+        throw OutlineError.invalid
+    }
+    keyPicker.selectItem(withTitle: "K")
+    try check(editor.read()[.write] == [KeyChord("K", UInt32(controlKey | shiftKey))] &&
+              editor.read()[.recent] == custom[.recent], "picking a new key replaces the current shortcut")
+    editor.clearKey()
+    try check(editor.read()[.write].isEmpty && editor.read()[.recent] == custom[.recent],
+              "clear the selected command without losing other bindings")
+    keyPicker.selectItem(withTitle: "K")
+    try check(editor.read()[.write] == [KeyChord("K")], "an unassigned command can be bound directly")
     editor.display(duplicate)
     editor.commit()
     try check(applied == nil, "shortcut editor blocks duplicate assignments")
@@ -631,20 +776,37 @@ func macChecks(arguments: [String]) throws {
     try check(editor.read() == defaults, "restore left-hand defaults")
     func verifyShortcutSurface(_ controller: ShortcutEditor) throws {
         guard let view = controller.window?.contentView,
-              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds),
+              let search = view.subviews.compactMap({ $0 as? NSSearchField }).first,
+              let list = view.subviews.compactMap({ $0 as? NSScrollView }).first,
+              let commands = list.documentView else {
             throw CocoaError(.fileReadUnknown)
         }
         view.layoutSubtreeIfNeeded()
+        let rows = commands.subviews.compactMap { $0 as? NSButton }.filter { $0.frame.width > 100 }
+        let spacing = search.frame.minY - list.frame.maxY
+        let headers = view.subviews.compactMap { $0 as? NSTextField }.filter {
+            $0 !== search && $0.frame.midY >= search.frame.minY
+        }
+        try check(controller.window?.isMovable == true && controller.window?.styleMask.contains(.titled) == true &&
+                  headers.count == 2 && headers.allSatisfy { label in
+                      label.hitTest(NSPoint(x: label.frame.midX, y: label.frame.midY)) == nil
+                  } && search.hitTest(NSPoint(x: search.frame.midX, y: search.frame.midY)) != nil,
+                  "the title and both top labels allow dragging without intercepting search")
+        try check(view.bounds.height <= 420 && spacing >= 0 && spacing <= 10 &&
+                  rows.count >= 10 && rows[9].frame.maxY <= list.contentSize.height &&
+                  (1..<10).allSatisfy { rows[$0 - 1].frame.maxY <= rows[$0].frame.minY },
+                  "the search field leads directly into ten full rows without an instruction strip")
         view.cacheDisplay(in: view.bounds, to: image)
-        let groups = view.subviews.compactMap { $0 as? NSScrollView }
-            .flatMap { $0.documentView?.subviews ?? [] }.compactMap { $0 as? NSSegmentedControl }
+        let groups = view.subviews.compactMap { $0 as? NSSegmentedControl }
         guard let group = groups.first, let swatch = group.bitmapImageRepForCachingDisplay(in: group.bounds) else {
             throw OutlineError.invalid
         }
         group.cacheDisplay(in: group.bounds, to: swatch)
         let selected = swatch.colorAt(x: swatch.pixelsWide / 24, y: swatch.pixelsHigh / 2)?.usingColorSpace(.sRGB)
         let inactive = swatch.colorAt(x: swatch.pixelsWide * 7 / 24, y: swatch.pixelsHigh / 2)?.usingColorSpace(.sRGB)
-        try check((image.colorAt(x: 5, y: 5)?.alphaComponent ?? 0) > 0.98 &&
+        try check(groups.count == 1 && view.subviews.compactMap({ $0 as? NSPopUpButton }).count == 1 &&
+                  (image.colorAt(x: 5, y: 5)?.alphaComponent ?? 0) > 0.98 &&
                   abs((selected?.brightnessComponent ?? 0) - (inactive?.brightnessComponent ?? 0)) > 0.5 &&
                   view.subviews.allSatisfy { view.bounds.contains($0.frame) },
                   "opaque shortcut panel with contrasting modifier states and no clipped controls")
@@ -663,6 +825,18 @@ func macChecks(arguments: [String]) throws {
     notes.copy = { savedText.append($0); return true }
     let quick = Quick(style: .standard, notes: notes)
     let saveDesk = Desk(style: .standard, notes: notes)
+    let blank = " \n "
+    quick.editor.string = blank
+    saveDesk.editor.string = blank
+    quick.prepare(.write)
+    saveDesk.refresh()
+    let height = quick.panel.frame.height
+    quick.submit()
+    try sendControl(KeyChord("S"), to: saveDesk.panel)
+    let status = saveDesk.panel.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
+    try check(quick.panel.frame.height == height && status.allSatisfy { $0.isHidden || $0.frame.height == 0 || $0.stringValue.isEmpty } &&
+              quick.editor.string == blank && saveDesk.editor.string == blank && quick.history.isEmpty && savedText.isEmpty,
+              "blank saves keep drafts and focus without a status row or clipboard change")
     let exact = "  记录 👋\nLine 2\t "
     saveDesk.editor.string = exact
     quick.editor.string = "untouched"
@@ -686,9 +860,10 @@ func macChecks(arguments: [String]) throws {
     quick.editor.string = " \n "
     quick.submit()
     try check(savedText.count == 2, "blank saves never replace the clipboard")
-    try sendControl(KeyChord("D"), to: saveDesk.panel)
-    try check(savedText.last == exact && savedText.count == 3 && quick.history == ["untouched", exact],
-              "Control D copies without creating a second history record")
+    quick.prepare(.recent)
+    try check(quick.key(UInt16(kVK_ANSI_D), modifiers: [.control]) && savedText.last == "untouched" &&
+              savedText.count == 3 && quick.history == ["untouched", exact],
+              "Control D copies the selected recent note without creating a new entry")
     saveDesk.shortcuts = minimal
     try sendControl(KeyChord("S"), to: saveDesk.panel)
     try check(savedText.count == 3 && quick.history.count == 2,
@@ -696,9 +871,32 @@ func macChecks(arguments: [String]) throws {
     quick.editor.string = ""
     quick.clear()
     quick.prepare(.write)
-    try check(quick.panel.title == "左助快写", "Chinese Quick Note title")
-    try check(LuobiMark.installed && LuobiMark.template(21, label: "Lefty")?.isTemplate == true,
-              "bundled Lefty template for the input and status bar")
+    try check(quick.panel.title == "左助 · 说写就写", "Chinese Quick Note title")
+    do {
+        guard let art = LuobiMark.pixels, art.width == 256, art.height == 256,
+              let canvas = CapturePixels.context(art.width, art.height),
+              let bytes = canvas.data?.assumingMemoryBound(to: UInt8.self) else { throw OutlineError.invalid }
+        canvas.draw(art, in: CGRect(x: 0, y: 0, width: art.width, height: art.height))
+        var clear = 0, ink = 0, white = 0, shade = 0
+        for y in 0..<art.height {
+            for x in 0..<art.width {
+                let i = y * canvas.bytesPerRow + 4 * x
+                if bytes[i + 3] == 0 { clear += 1 }
+                else if bytes[i] < 70 { ink += 1 }
+                else if bytes[i] > 240 { white += 1 }
+                else if bytes[i] > 150 { shade += 1 }
+            }
+        }
+        try check(clear > 1000 && ink > 1000 && white > 1000 && shade > 100,
+                  "the bundled character retains transparent space, dark features, white body and gray shading")
+        for side: CGFloat in [16, 18, 20, 21] {
+            guard let image = LuobiMark.image(side, label: "Lefty") else { throw OutlineError.invalid }
+            try check(!image.isTemplate && image.size == NSSize(width: side, height: side),
+                      "untinted pixel character for the menu bar, workspace, input and tutorial at \(side) pt")
+        }
+        try check(Bundle.main.url(forResource: "Lefty", withExtension: "icns").flatMap { NSImage(contentsOf: $0) } != nil,
+                  "the application bundle contains a readable Lefty icon")
+    }
     try check(!quick.hasDraft && !quick.panel.isVisible && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
               "Quick Note stays hidden until requested")
     let leftScreen = CGRect(x: -1600, y: 140, width: 1600, height: 900)
@@ -754,12 +952,11 @@ func macChecks(arguments: [String]) throws {
         note.panel.makeFirstResponder(note.editor)
         note.editor.string = "one"
         note.editor.setSelectedRange(NSRange(location: 0, length: 3))
-        try sendControl(KeyChord("D"), to: note.panel)
-        try check(note.key(UInt16(kVK_ANSI_D), modifiers: [.control], repeated: true) &&
-                  copies == ["one"] && local.history.isEmpty && note.editor.string == "one" &&
+        try check(!note.key(UInt16(kVK_ANSI_D), modifiers: [.control]) &&
+                  copies.isEmpty && local.history.isEmpty && note.editor.string == "one" &&
                   !note.key(UInt16(kVK_ANSI_C), modifiers: [.command]) &&
                   !note.key(UInt16(kVK_ANSI_J), modifiers: [.control]) &&
-                  !note.key(UInt16(kVK_ANSI_4), modifiers: [.control]), "Quick copy skips repeats, global and editing keys")
+                  !note.key(UInt16(kVK_ANSI_4), modifiers: [.control]), "Quick leaves Control+D, global and editing keys alone")
         try sendControl(KeyChord("E"), to: note.panel)
         try sendControl(KeyChord("J"), to: note.panel)
         note.revisionTools?.apply(at: 0)
@@ -775,7 +972,7 @@ func macChecks(arguments: [String]) throws {
         try check(note.key(UInt16(kVK_ANSI_F), modifiers: [.control]) && note.editor.string == "two\nlines",
                   "Quick simulated typing handles the shortcut and rejects multiline input before checking permissions")
         note.prepare(.recent)
-        try check(!note.key(UInt16(kVK_ANSI_D), modifiers: [.control]), "Recent Notes keeps separate bindings")
+        try check(!note.key(UInt16(kVK_ANSI_K), modifiers: [.control]), "Recent Notes keeps separate bindings")
     }
     quick.editor.string = ""
     quick.openStudio = { studioCalls += 1 }
@@ -793,11 +990,12 @@ func macChecks(arguments: [String]) throws {
     quick.editor.string = "retained"
     try check(!quick.key(UInt16(kVK_ANSI_S), modifiers: [.control]) && quick.editor.string == "retained" &&
               quick.voice.button.superview == nil, "removed commands no longer handle keys or mount their controls")
-    var multiple = defaults
-    multiple[.save].append(KeyChord("K"))
-    quick.shortcuts = multiple
-    try check(quick.key(UInt16(kVK_ANSI_K), modifiers: [.control]) && quick.history == ["retained"],
-              "additional local key works after restoration")
+    var reassignedSave = defaults
+    reassignedSave[.save] = [KeyChord("K")]
+    quick.shortcuts = reassignedSave
+    try check(!quick.key(UInt16(kVK_ANSI_S), modifiers: [.control]) &&
+              quick.key(UInt16(kVK_ANSI_K), modifiers: [.control]) && quick.history == ["retained"],
+              "only the replacement key works after restoration")
     quick.clear()
     quick.prepare(.write)
     quick.shortcuts = defaults
@@ -837,6 +1035,14 @@ func macChecks(arguments: [String]) throws {
     quick.prepare(.recent)
     quick.wheel(-4, precise: false)
     try check(quick.selected == 1, "one wheel event advances one entry")
+    quick.wheel(-19, precise: true)
+    quick.wheel(22, precise: true)
+    try check(quick.selected == 0, "trackpad reversal does not have to undo a partial scroll")
+    try check(quick.key(121, modifiers: []) && quick.selected == 5 &&
+              quick.key(119, modifiers: []) && quick.selected == 49 &&
+              quick.key(116, modifiers: []) && quick.selected == 44 &&
+              quick.key(115, modifiers: []) && quick.selected == 0,
+              "page keys, End and Home navigate the five visible recent rows without copying")
     _ = quick.key(126, modifiers: [])
     for _ in 0..<55 { _ = quick.key(125, modifiers: []) }
     try check(quick.selected == 49, "keyboard history navigation stops at last item")
@@ -863,10 +1069,11 @@ func macChecks(arguments: [String]) throws {
     ivory.ivory = true
     ivory.english = true
     let keysEnglish = ShortcutEditor(style: ivory, current: custom) { _ in nil }
+    try checkFeatureTitle(keysEnglish, "My Faves & Hotkeys", "My Faves")
     try snapshot("shortcuts-en", view: keysEnglish.window?.contentView)
     keysEnglish.close()
     quick.apply(ivory)
-    try check(quick.panel.title == "Lefty Quick Note", "English Quick Note title")
+    try check(quick.panel.title == "Lefty · Jot It Down", "English Quick Note title")
     try check(quick.history.count == 50 && quick.history.last == "记录 3", "changing theme retains all notes")
     quick.clear()
     quick.prepare(.write)
@@ -878,6 +1085,8 @@ func macChecks(arguments: [String]) throws {
     quick.prepare(.recent)
     quick.wheel(-42, precise: true)
     try check(quick.selected == 1 && quick.history.count == 5, "trackpad advances one item")
+    quick.apply(ivory)
+    try check(quick.selected == 1 && quick.history.count == 5, "a style refresh keeps the selected note")
     try snapshot("recent-ivory", view: quick.panel.contentView)
     var night = Appearance.standard
     night.dark = true

@@ -179,6 +179,113 @@ public sealed class WriteTarget : IDisposable
     private static bool Splits(string text, int index) => index > 0 && index < text.Length
         && (char.IsLowSurrogate(text[index]) || (text[index - 1] == '\r' && text[index] == '\n'));
 
+    // A typing session owns this one snapshot until the last grapheme. Only
+    // paragraph separators use EM_REPLACESEL. Never synthesize a Return key.
+    public sealed class LineSession : IDisposable
+    {
+        private readonly WriteTarget target;
+        private readonly string draft;
+        private int nextBreak, addedCarriages;
+        private bool ended;
+        public bool IsRich => target.rich;
+        // RichEdit toggles these presentation bits when inserted paragraphs
+        // change the scroll range. All edit, access and input flags must match.
+        private bool SameStyle(int style) => ((style ^ target.snapshot.Style) & ~(0x00100000 | 0x00200000)) == 0;
+
+        internal LineSession(WriteTarget target, string draft)
+        {
+            this.target = target;
+            this.draft = draft;
+            nextBreak = draft.IndexOf('\n');
+        }
+
+        private bool Matches(int length)
+        {
+            target.VerifyWindow(true);
+            var before = target.snapshot;
+            var now = target.ReadSnapshot();
+            if (length == 0) return now == before;
+            string delta = draft[..length].ReplaceLineEndings(target.rich ? "\r" : "\r\n");
+            return SameStyle(now.Style) && before.Limit == now.Limit &&
+                now.Start == before.Start + delta.Length && now.End == now.Start &&
+                now.Text.Length == now.Start + before.Text.Length - before.End &&
+                now.Text.AsSpan(0,before.Start).SequenceEqual(before.Text.AsSpan(0,before.Start)) &&
+                now.Text.AsSpan(before.Start,delta.Length).SequenceEqual(delta) &&
+                now.Text.AsSpan(now.Start).SequenceEqual(before.Text.AsSpan(before.End));
+        }
+
+        public bool CanTypeAt(int offset)
+        {
+            if (ended || offset < 0 || offset >= draft.Length || nextBreak >= 0 && offset > nextBreak) return false;
+            try
+            {
+                if (offset == 0) return Matches(0);
+                target.VerifyWindow(true);
+                int caret = target.snapshot.Start + offset + addedCarriages;
+                int selection = Query(target.focus,0x00B0);
+                return (selection & 0xffff) == caret && (selection >>> 16) == caret &&
+                    SameStyle(GetWindowLongW(target.focus,-16)) &&
+                    Query(target.focus,0x00D2) == 0 && Query(target.focus,0x00D5) == target.snapshot.Limit;
+            }
+            catch (Exception) { return false; }
+        }
+
+        public bool InsertBreak(int offset, Func<bool> stillConfirmed)
+        {
+            if (ended || offset < 0 || offset != nextBreak) return false;
+            ended = true;
+            try
+            {
+                if (!Matches(offset) || !stillConfirmed()) return false;
+                target.VerifyWindow(true);
+                if (!Replace(target.focus,target.rich ? "\r" : "\r\n") || !Matches(offset+1)) return false;
+                if (!target.rich) addedCarriages++;
+                nextBreak = draft.IndexOf('\n',offset+1);
+                ended = false;
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        public bool Complete()
+        {
+            if (ended || nextBreak >= 0) return false;
+            ended = true;
+            try { return Matches(draft.Length); }
+            catch (Exception) { return false; }
+        }
+
+        public void Dispose() { ended = true; target.Dispose(); }
+    }
+
+    public static LineSession? BeginLines(nint window, string draft, out string reason)
+    {
+        reason = "无法确认目标支持多行，请选择 Windows 多行文本框。";
+        if (window == 0 || draft.Length is 0 or > 4096 || !draft.Contains('\n') ||
+            draft.Any(c => c != '\n' && (char.IsControl(c) || c is '\u2028' or '\u2029'))) return null;
+        var target = Capture(out _,window);
+        if (target == null) return null;
+        try
+        {
+            var before = target.snapshot;
+            if (target.pid != Environment.ProcessId && target.element == null && (before.Style & 4) != 0)
+            {
+                int after = before.Text.Length - (before.End - before.Start) +
+                    (target.rich ? draft.Length : draft.ReplaceLineEndings("\r\n").Length);
+                if (after <= before.Limit && after + (target.rich ? draft.Count(c => c == '\n') +
+                    before.Text.Count(c => c == '\r') : 0) <= MaxLength)
+                {
+                    target.VerifyWindow(true);
+                    return new LineSession(target,draft);
+                }
+                reason = "写入后将超过输入框或安全核验的长度限制。";
+            }
+        }
+        catch (Exception) { reason = Changed; }
+        target.Dispose();
+        return null;
+    }
+
     private void WriteNative(string text)
     {
         if ((snapshot.Style & 4) == 0 && text.ReplaceLineEndings("").Length != text.Length)

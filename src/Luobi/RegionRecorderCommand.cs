@@ -33,6 +33,23 @@ internal sealed partial class RegionRecorder
         return info;
     }
 
+    internal static async Task<(bool Ready, string? Encoder)> PrepareEncodingAsync(string extension, bool audio,
+        Func<string?> installed, Func<CancellationToken, Task<string?>> find,
+        Func<CancellationToken, Task<string?>> ensureEncoder, Func<CancellationToken, Task<bool>> ensureAudio,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (extension == "mp4" && !audio) return (true, null);
+        string? encoder = installed() ?? await find(token);
+        token.ThrowIfCancellationRequested();
+        encoder ??= await ensureEncoder(token);
+        token.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(encoder)) return (false, null);
+        if (audio && !await ensureAudio(token)) return (false, null);
+        token.ThrowIfCancellationRequested();
+        return (true, encoder);
+    }
+
     // Portable installs may coexist with a minimal FFmpeg which lacks devices.
     // Do not search the working directory, the recording folder or network paths.
     internal static async Task<string?> FindAsync(CancellationToken token)
@@ -150,7 +167,8 @@ internal sealed partial class RegionRecorder
 
     // Keep the audio pipe alive while FFmpeg consumes its final buffered frames.
     // Closing stdin alone does not stop a live screen input on Windows.
-    internal static async Task<bool> EncodeAsync(ProcessStartInfo info, RegionRecorderAudio? audio, CancellationToken stop)
+    private static async Task<bool> EncodeAsync(ProcessStartInfo info, Func<int, CancellationToken, Task>? feedAudio,
+        CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         using var job = CreateJobObject(0, 0);
@@ -162,7 +180,7 @@ internal sealed partial class RegionRecorder
         try
         {
             if (!AssignProcessToJobObject(job, encoder.SafeHandle)) return false;
-            pump = audio?.FeedAsync(encoder.Id, lifetime.Token);
+            pump = feedAudio?.Invoke(encoder.Id, lifetime.Token);
             var errors = HasErrorAsync(encoder.StandardError.BaseStream);
             var output = HasFramesAsync(encoder.StandardOutput, info.ArgumentList.Contains("libwebp_anim"));
             var exit = encoder.WaitForExitAsync();

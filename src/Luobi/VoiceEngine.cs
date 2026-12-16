@@ -29,20 +29,26 @@ internal static class VoiceEngine
         // Keep both verified files open without write/delete sharing until the child exits.
         await using var weights = File.OpenRead(Path.Combine(options.Directory, model.Name));
         await using var archive = File.OpenRead(Path.Combine(options.Directory, engine.Name));
-        await VoiceStore.VerifyAsync(archive, engine, stop);
-        await VoiceStore.VerifyAsync(weights, model, stop);
+        await VoiceStore.VerifyInstalledAsync(archive, engine, stop);
         var stage = Directory.CreateTempSubdirectory("Lefty-ASR-");
         try
         {
-            using var zip = new ZipArchive(archive, ZipArchiveMode.Read, true);
-            string folder = Path.GetFileNameWithoutExtension(engine.Name);
-            void Extract(string name)
+            // Only the verified engine can be unpacked. Join both workers even on error
+            // before starting the child or releasing the staging directory and handles.
+            void Unpack()
             {
-                var item = zip.GetEntry(folder + "/" + name) ?? throw new InvalidDataException();
-                item.ExtractToFile(Path.Combine(stage.FullName, name));
+                using var zip = new ZipArchive(archive, ZipArchiveMode.Read, true);
+                string folder = Path.GetFileNameWithoutExtension(engine.Name);
+                void Extract(string name)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    var item = zip.GetEntry(folder + "/" + name) ?? throw new InvalidDataException();
+                    item.ExtractToFile(Path.Combine(stage.FullName, name));
+                }
+                Extract("crispasr.exe");
+                if (engine.Id == "win") Extract("openblas.dll");
             }
-            Extract("crispasr.exe");
-            if (engine.Id == "win") Extract("openblas.dll");
+            await Task.WhenAll(VoiceStore.VerifyInstalledAsync(weights, model, stop), Task.Run(Unpack, stop));
             var start = new ProcessStartInfo(Path.Combine(stage.FullName, "crispasr.exe"))
             {
                 WorkingDirectory = stage.FullName, UseShellExecute = false, CreateNoWindow = true,

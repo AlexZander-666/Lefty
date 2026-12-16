@@ -261,7 +261,7 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         let panel = EditorPanel(contentRect: area, styleMask: mask, backing: .buffered, defer: false)
         super.init(window: panel)
         panel.delegate = self
-        panel.title = board ? style.l("画板", "Whiteboard") : style.l("编辑截图", "Edit Capture")
+        panel.title = (board ? LeftyCommand.whiteboard : .annotate).name(style)
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.level = .floating

@@ -7,7 +7,7 @@ if not defined vsroot goto missing
 call "%vsroot%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 pushd "%~1" || exit /b 1
-cl /nologo /std:c++17 /permissive- /EHsc /utf-8 /W4 /WX /MT /O1 /Gy /guard:cf /LD "%~dp0Ocr.cpp" windowsapp.lib oleaut32.lib /link /OUT:Lefty.Windows.dll /OPT:REF,ICF /GUARD:CF /Brepro
+cl /nologo /std:c++17 /permissive- /EHsc /utf-8 /W4 /WX /MT /O1 /Gy /guard:cf /LD "%~dp0Ocr.cpp" "%~dp0Mp4.cpp" windowsapp.lib oleaut32.lib shlwapi.lib shcore.lib /link /OUT:Lefty.Windows.dll /OPT:REF,ICF /GUARD:CF /Brepro
 set "result=%errorlevel%"
 popd
 exit /b %result%

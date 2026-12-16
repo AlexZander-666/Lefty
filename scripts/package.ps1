@@ -1,4 +1,4 @@
-param([switch]$Lite, [switch]$LocalTrial, [switch]$SideBySide)
+param([switch]$Lite, [switch]$LocalTrial, [switch]$SideBySide, [switch]$CaptureFixture, [string]$BundleFolder)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\dotnet.ps1"
@@ -28,6 +28,40 @@ function New-LuobiZip([string]$Directory, [string]$ZipPath) {
         }
     }
     finally { $zip.Dispose() }
+}
+
+function Convert-LeftyVocabulary([string]$Folder, [string]$Expected) {
+    # Windows PowerShell lacks System.Text.Json. Keep the original JSON there.
+    if (-not ('System.Text.Json.JsonDocument' -as [type])) { return }
+    $source = Join-Path $Folder 'vocab.json'
+    $target = Join-Path $Folder 'vocab.txt'
+    $json = [System.Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($source))
+    try {
+        $pieces = [string[]]::new(65001)
+        foreach ($item in $json.RootElement.EnumerateObject()) {
+            $id = $item.Value.GetInt32()
+            if ($id -lt 0 -or $id -ge $pieces.Length -or $null -ne $pieces[$id] -or
+                $item.Name -match '[\r\n]' -or !$item.Name) { throw 'Invalid vocabulary entry.' }
+            $pieces[$id] = $item.Name
+        }
+        [IO.File]::WriteAllText($target, ($pieces -join "`n") + "`n", [Text.UTF8Encoding]::new($false, $true))
+        if ((Get-FileHash -LiteralPath $target).Hash -ne $Expected) { throw 'Vocabulary ID mismatch.' }
+        # Only the new staging directory is changed. The source cache stays intact.
+        Remove-Item -LiteralPath $source
+    } finally { $json.Dispose() }
+}
+
+function Assert-LeftyLitePublish([string]$Folder) {
+    # Reject both stale payloads and dependencies before running any staged executable.
+    $unexpected = Get-ChildItem -LiteralPath $Folder -Recurse -Force | Where-Object {
+        $_.Name -match '^(Translation|Translation\.dll|Microsoft\.ML\.(OnnxRuntime|Tokenizers).*\.dll|onnxruntime.*\.dll|System\.Numerics\.Tensors\.dll|vocab\.(json|txt))$|\.(onnx|spm)$|\.spm\.br$|vocab\.txt\.br$'
+    } | Select-Object -First 1
+    if ($unexpected) { throw "Unexpected translation asset in Lite: $($unexpected.Name)" }
+    $manifest = Get-Content -LiteralPath (Join-Path $Folder 'Lefty.deps.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $libraries = $manifest.libraries.PSObject.Properties.Name
+    if (!$libraries -or ($libraries -match '^(Translation|Microsoft\.ML\.(OnnxRuntime|Tokenizers)[^/]*|System\.Numerics\.Tensors)/')) {
+        throw 'Invalid Lite dependency manifest or unexpected translation dependency.'
+    }
 }
 
 function Find-LuobiDesktopRuntime([string]$Dotnet) {
@@ -100,10 +134,17 @@ if ($Lite) {
 $selfContained = (!$Lite).ToString().ToLowerInvariant()
 $oldRoot = $env:DOTNET_ROOT_X64
 $dist = Join-Path $root 'dist'
-if ($SideBySide) {
+if ($SideBySide -or $PSBoundParameters.ContainsKey('BundleFolder')) {
     if ($LocalTrial) { throw 'LocalTrial already publishes to a separate directory.' }
-    # Preserve the directory of a running copy and its in-memory drafts.
-    $dist = Join-Path $dist ('build-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    # Both editions can share one timestamped output folder without accepting a path.
+    if (!$PSBoundParameters.ContainsKey('BundleFolder')) { $BundleFolder = 'build-' + (Get-Date -Format 'yyyyMMdd-HHmmss') }
+    $stamp = [datetime]::MinValue
+    if (![datetime]::TryParseExact($BundleFolder, "'build-'yyyyMMdd-HHmmss", [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::None, [ref]$stamp)) { throw 'BundleFolder must be build-yyyyMMdd-HHmmss.' }
+    $dist = Join-Path $dist $BundleFolder
+    if ((Test-Path -LiteralPath $dist) -and ((Get-Item -LiteralPath $dist -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The bundle folder must not be a link or junction.'
+    }
 }
 $stage = Join-Path $dist ('.build-' + [Guid]::NewGuid().ToString('N'))
 $publish = Join-Path $stage $name
@@ -119,8 +160,8 @@ if ($LocalTrial) {
 Push-Location -LiteralPath $root
 try {
     $dotnet = Find-LuobiDotnet
-    & "$PSScriptRoot/prepare-translation.ps1"
     if ($Lite) { $env:DOTNET_ROOT_X64 = Find-LuobiDesktopRuntime $dotnet }
+    else { & "$PSScriptRoot/prepare-translation.ps1" }
     $guides = @('README.md', 'mac/README.md')
     foreach ($guide in $guides) {
         if (!(Test-Path -LiteralPath $guide -PathType Leaf)) { throw "Missing $guide." }
@@ -139,6 +180,7 @@ try {
     Invoke-LuobiDotnet $dotnet "1/3 Publish $name" @(
         'publish', 'src/Luobi/Luobi.csproj', '-c', 'Release', '-r', 'win-x64',
         '--self-contained', $selfContained, '-o', $publish, '-p:PublishSingleFile=false',
+        "-p:LeftyLite=$($Lite.ToString().ToLowerInvariant())",
         '-p:DebugType=None', '-p:DebugSymbols=false', '-p:CopyOutputSymbolsToPublishDirectory=false'
     )
     foreach ($file in 'Lefty.exe', 'Lefty.dll', 'Lefty.runtimeconfig.json', 'Lefty.deps.json', 'Lefty.Windows.dll') {
@@ -147,21 +189,31 @@ try {
         }
     }
     $bundled = Test-Path -LiteralPath (Join-Path $publish 'coreclr.dll') -PathType Leaf
-    # A stale decoder can still translate correctly but doubles the embedding storage.
-    foreach ($direction in 'zh-en', 'en-zh') {
-        foreach ($part in 'encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx') {
-            $cache = if ($part.StartsWith('decoder')) { 'translation-check/shared' } else { 'translation-check' }
-            $expected = Join-Path $root "artifacts/$cache/$direction/$part"
-            $actual = Join-Path $publish "Translation/$direction/$part"
-            if ((Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash -ne
-                (Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash) {
-                throw "Unexpected translation model: $direction/$part"
+    if ($Lite) {
+        Assert-LeftyLitePublish $publish
+    } else {
+        # A stale decoder can still translate correctly but doubles the embedding storage.
+        foreach ($direction in 'zh-en', 'en-zh') {
+            foreach ($part in 'encoder_model_quantized.onnx', 'decoder_model_merged_quantized.onnx', 'config.json', 'source.spm', 'vocab.json') {
+                $cache = if ($part.StartsWith('decoder')) { 'translation-check/shared' } else { 'translation-check' }
+                $expected = Join-Path $root "artifacts/$cache/$direction/$part"
+                $actual = Join-Path $publish "Translation/$direction/$part"
+                if ((Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash -ne
+                    (Get-FileHash -LiteralPath $actual -Algorithm SHA256).Hash) {
+                    throw "Unexpected translation model: $direction/$part"
+                }
             }
         }
+        Convert-LeftyVocabulary "$publish/Translation/zh-en" '5c7d016544b58d2a0db6311ca665157b3ea167c8b2644c527e2093f48e997390'
+        Convert-LeftyVocabulary "$publish/Translation/en-zh" 'a71cfb46798e3d8350b183b16018ab276216583eebb07bc625de78cbb1afebab'
+        & (Join-Path $PSScriptRoot 'compress-vocabulary.ps1') -ModelRoot (Join-Path $publish 'Translation')
     }
     if ($bundled -eq [bool]$Lite) { throw "Incorrect runtime packaging for $name." }
-    foreach ($projection in 'Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll') {
-        if (Test-Path -LiteralPath (Join-Path $publish $projection)) { throw "Unexpected Windows SDK projection: $projection" }
+    foreach ($projection in 'Lefty.Windows.dll', 'NAudio.Core.dll', 'NAudio.Wasapi.dll') {
+        if (!(Test-Path -LiteralPath (Join-Path $publish $projection))) { throw "Missing Windows MP4 runtime: $projection" }
+    }
+    foreach ($unused in 'Microsoft.Windows.SDK.NET.dll', 'WinRT.Runtime.dll') {
+        if (Test-Path -LiteralPath (Join-Path $publish $unused)) { throw "Unexpected SDK projection: $unused" }
     }
     if (Get-ChildItem -LiteralPath $publish -Filter '*.pdb' -Recurse -File) {
         throw 'Publish unexpectedly contains PDB symbols.'
@@ -195,12 +247,13 @@ try {
         ) | Set-Content -LiteralPath (Join-Path $publish 'Start-Lefty.cmd') -Encoding Ascii
         @(
             'Lefty Lite - Windows x64'
+            'This edition does not include translation, translation models or the ONNX runtime.'
             'Requires the Microsoft .NET 8 Desktop Runtime (x64).'
             'https://dotnet.microsoft.com/en-us/download/dotnet/8.0'
             'Extract the entire ZIP, keep all files together and double-click Start-Lefty.cmd.'
             'The launcher can also use a local .NET 8 Desktop runtime in %USERPROFILE%\.dotnet.'
             'With a system-wide Desktop Runtime installation, you can open Lefty.exe directly.'
-            'For a portable edition with the runtime included, use Lefty-v1.3-win-x64.zip.'
+            'For offline translation and a bundled .NET runtime, use Lefty-v1.3-win-x64.zip.'
         ) | Set-Content -LiteralPath (Join-Path $publish 'README-LITE.txt') -Encoding Ascii
     }
     $docs = New-Item -Path (Join-Path $publish 'docs') -ItemType Directory -Force
@@ -246,7 +299,17 @@ try {
         finally { Pop-Location }
         return
     }
-    Write-Host '==> 2/3 Create ZIP, extract and run the packaged self-test'
+    # Exercise the exact staged build before creating any archive. This includes
+    # isolated uninstall workers, first-use MP4 encoding and scroll stitching.
+    Write-Host '==> 2/3 Run integration checks before ZIP, then verify extraction and startup'
+    Push-Location -LiteralPath $publish
+    try {
+        $checks = @('--self-test')
+        if ($CaptureFixture) { $checks += '--capture-fixture' }
+        & '.\Lefty.exe' @checks | Write-Output
+        if ($LASTEXITCODE -ne 0) { throw "Pre-ZIP integration check failed (exit $LASTEXITCODE)." }
+    }
+    finally { Pop-Location }
     New-LuobiZip $publish $archive
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $check)
     $extracted = Join-Path $check $name
@@ -265,8 +328,8 @@ try {
             throw 'Unexpected framework or architecture in the extracted application metadata.'
         }
         # Piping the GUI executable waits for it and forwards its test output.
-        & '.\Lefty.exe' --self-test | Write-Output
-        if ($LASTEXITCODE -ne 0) { throw "Packaged self-test failed (exit $LASTEXITCODE)." }
+        & '.\Lefty.exe' --self-test --startup-only | Write-Output
+        if ($LASTEXITCODE -ne 0) { throw "Packaged startup check failed (exit $LASTEXITCODE)." }
     }
     finally { Pop-Location }
 

@@ -37,8 +37,7 @@ public partial class Desk
         var placed = cells.Select(cell => cell.Feature).ToHashSet();
         Mold.Visibility = appearance.ClayActive && Shortcuts.Enabled(Feature.Mold) && !placed.Contains(Feature.Mold)
             ? Visibility.Visible : Visibility.Collapsed;
-        // Only tools that could not fit the outline and the text drag handle
-        // need space inside the writing area.
+        // Only tools that could not fit the outline need space inside the writing area.
         bool overflow = false;
         foreach (var (f, button) in pinnedButtons)
         {
@@ -87,25 +86,26 @@ public partial class Desk
         string name = Label(feature);
         string keys = Shortcuts.Hint(feature);
         string hint = keys.Length == 0 ? name : name + "  " + keys;
+        hint += "\n" + Features.Description(feature, appearance.English);
         string? detail = feature switch
         {
             Feature.Search => "Text.SearchHint",
-            Feature.Drag => "Text.DragHint",
             Feature.StartTyping => "Text.SimulateHint",
             _ => null
         };
         if (detail != null) hint += "\n" + FindResource(detail);
-        FeatureIcons.Apply(button, feature, name, hint, KeyLabel(feature));
+        FeatureIcons.Apply(button, feature, name, hint, keys);
         System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, keys);
     }
 
     private KeyMap? renderedMap;
     private bool renderedEnglish;
     private Dictionary<Feature, Button>? controls;
-    private string KeyLabel(Feature f) => Shortcuts.Enabled(f) ? Shortcuts.KeysFor(f).FirstOrDefault().ToString() : "";
+    private string KeyLabel(Feature f) => Shortcuts.Hint(f);
     private string Label(Feature f) => Features.Name(f, appearance.English);
-    private static void SetToggleIcon(Button button, string title, bool active, bool english)
+    private static void SetToggleIcon(Button button, Feature feature, bool active, bool english)
     {
+        string title = Features.Name(feature, english);
         string state = english ? (active ? "On" : "Off") : (active ? "已开启" : "已关闭");
         string keys = System.Windows.Automation.AutomationProperties.GetAcceleratorKey(button);
         button.ToolTip = keys.Length == 0 ? title : title + "  " + keys;
@@ -116,8 +116,7 @@ public partial class Desk
 
     private void UpdateToggleIcons()
     {
-        SetToggleIcon(Pin, Label(Feature.Pin), Topmost, appearance.English);
-        SetToggleIcon(Follow, Label(Feature.Follow), followTimer.IsEnabled, appearance.English);
+        SetToggleIcon(Pin, Feature.Pin, Topmost, appearance.English);
     }
 
     private void RefreshFavorites()
@@ -125,21 +124,20 @@ public partial class Desk
         if (ReferenceEquals(Shortcuts, renderedMap) && appearance.English == renderedEnglish) return;
         if (renderedMap == null) EnableHomeReorder();
         CancelHomeReorder();
+        ReturnHomeIcons();
         renderedMap = Shortcuts;
         renderedEnglish = appearance.English;
         TranslateButton.Content = Label(Feature.Translate);
         controls ??= new()
         {
-            [Feature.Voice] = Mic, [Feature.Scan] = Scan, [Feature.Copy] = CopyButton,
-            [Feature.Pick] = Pick,
-            [Feature.Follow] = Follow, [Feature.Drag] = DragText, [Feature.Search] = WebSearch,
+            [Feature.Voice] = Mic, [Feature.Scan] = Scan,
+            [Feature.Pick] = Pick, [Feature.Search] = WebSearch,
             [Feature.Undo] = UndoDraft, [Feature.Clear] = ClearDraft,
             [Feature.Help] = GuideButton
         };
-        // Reuse the live controls (including dictation, drag and target states).
-        // Pins give the initial order. Custom positions never enable or disable tools.
+        Header.Children.Clear();
         Favorites.Children.Clear();
-        foreach (var button in pinnedButtons.Values) button.Visibility = Visibility.Visible;
+        homeIcons.Clear();
         pinnedButtons.Clear();
         DefaultBar.Children.Clear();
         ToolbarControls.Children.Clear();
@@ -147,50 +145,59 @@ public partial class Desk
         UseIcon(Mold, Feature.Mold);
         UseIcon(Pick, Feature.Pick);
         UseIcon(Write, Feature.Deliver);
-        // The header starts a session. Its paired confirmation shortcut only
-        // applies in the target field and must never appear as a second button.
-        Simulate.Visibility = Shortcuts.Enabled(Feature.StartTyping) && Shortcuts.Enabled(Feature.Simulate)
-            ? Visibility.Visible : Visibility.Collapsed;
-        UseIcon(Simulate, Feature.StartTyping);
-        More.Visibility = MoreTools.Any(Shortcuts.Enabled) ? Visibility.Visible : Visibility.Collapsed;
         UseIcon(More, Feature.More);
-        Show(FindFilesButton, Feature.FileSearch);
-        Show(Customize, Feature.Appearance);
-        Show(Pin, Feature.Pin);
-        Show(TranslateButton, Feature.Translate);
-        UseIcon(FindFilesButton, Feature.FileSearch);
-        UseIcon(Customize, Feature.Appearance);
-        UseIcon(Pin, Feature.Pin);
-        UseIcon(TranslateButton, Feature.Translate);
+        System.Windows.Automation.AutomationProperties.SetHelpText(More, appearance.English
+            ? "Drop an icon here or drag one out of the menu." : "拖到这里收纳，也可从菜单拖回工作台。");
         headerHintWidth = null;
+        void Add(Feature feature, FrameworkElement element)
+        {
+            if (!HomeEnabled(feature) || InMenu(feature)) return;
+            if (element is Button button) UseIcon(button, feature);
+            element.Visibility = Visibility.Visible;
+            homeIcons.Add(feature, element);
+        }
+        Header.Children.Add(BrandSpace);
+        Add(Feature.FileSearch, FindFilesButton);
+        Add(Feature.Appearance, Customize);
+        Add(Feature.Pin, Pin);
+        Add(Feature.Translate, TranslateButton);
+        Add(Feature.StartTyping, Simulate);
         foreach (var f in Shortcuts.Pins.Union(Features.All.Where(Shortcuts.Enabled)))
         {
-            if (f is Feature.StartTyping or Feature.Simulate or Feature.More or Feature.ImageTools ||
-                f is Feature.Appearance or Feature.Pin or Feature.Translate or Feature.Desk or Feature.Save ||
-                MoreTools.Contains(f) || Features.IsCapture(f)) continue;
+            if (DefaultHeader(f) || !HomeEnabled(f) || (MoreTools.Contains(f) && !TakenOut(f))) continue;
             if (f is Feature.Scroll or Feature.Record)
             {
-                if (Shortcuts.Enabled(Feature.Scan) || pinnedButtons.ContainsKey(Feature.Scan)) continue;
-                UseIcon(Scan, Shortcuts.Enabled(Feature.Scroll) ? Feature.Scroll : Feature.Record);
-                pinnedButtons.Add(Feature.Scan, Scan);
-                Favorites.Children.Add(Scan);
+                if (CaptureIcon == f) Add(f, Scan);
                 continue;
             }
             if (!controls.TryGetValue(f, out var button))
             {
                 button = new Button { Content = Label(f), Tag = f };
                 button.Click += (_, _) => ActivateFavorite(f);
+                if (f == Feature.Simulate)
+                {
+                    button.IsEnabled = !TypingRow.IsVisible;
+                    TypingRow.IsVisibleChanged += (_, _) => button.IsEnabled = !TypingRow.IsVisible;
+                }
                 if (f == Feature.Deliver)
                     button.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding("IsEnabled") { Source = Write });
+                controls.Add(f, button);
             }
-            UseIcon(button, f);
-            pinnedButtons.Add(f, button);
-            Favorites.Children.Add(button);
+            button.Content = Label(f);
+            Add(f, button);
         }
-        ApplyHomeOrder(Header, headerButtons, Shortcuts.HeaderOrder);
-        ApplyHomeOrder(Favorites, pinnedButtons, Shortcuts.HomeOrder);
+        PopulateBar(Header, true);
+        PopulateBar(Favorites, false);
+        if (!CornerButtons.Children.Contains(FoldButton))
+        {
+            CornerButtons.Children.Insert(0, FoldButton);
+            CornerButtons.Children.Insert(1, More);
+        }
+        Header.Children.Add(cornerSpace);
+        Header.Children.Add(Mold);
         DefaultBar.Children.Add(Write);
         DefaultBar.Children.Add(FavoriteScroll);
+        FloatHomeIcons();
         clayDirty = true;
 
         void Show(UIElement item, Feature f) => item.Visibility = Shortcuts.Enabled(f) ? Visibility.Visible : Visibility.Collapsed;
@@ -222,7 +229,12 @@ public partial class Desk
     {
         switch (f)
         {
-            case Feature.CopyNote: CommandRequested?.Invoke(Feature.Recent); break;
+            case Feature.Simulate:
+                // Either placement can request typing, never confirm it. Only the temporary
+                // hotkey bound to the active typing session can confirm a target.
+                if (!HomeEnabled(f) || TypingRow.Visibility == Visibility.Visible) return;
+                RunFeature(Feature.StartTyping);
+                break;
             case Feature.ClearRecent: CommandRequested?.Invoke(Feature.ClearRecent); break;
             case Feature.Desk: Fold(); break;
             case Feature.Deliver: if (Write.IsEnabled && target != null) Deliver(); break;
@@ -259,18 +271,13 @@ public partial class Desk
             case Feature.MinerU: OpenMinerU(); break;
             case Feature.Mold: MoldClick(Mold, click); break;
             case Feature.Deliver: if (Editor.IsKeyboardFocused && Write.IsEnabled) Deliver(); break;
-            case Feature.Copy: CopyClick(CopyButton, click); break;
             case Feature.Pin: PinClick(Pin, click); break;
-            case Feature.Follow: FollowClick(Follow, click); break;
-            case Feature.Drag:
-                DragText.Focus();
-                ExplainDrag(DragText, click);
-                break;
             case Feature.Search: SearchClick(WebSearch, click); break;
             case Feature.Undo: UndoClick(UndoDraft, click); break;
             case Feature.Clear: if (Editor.IsKeyboardFocused) ClearClick(ClearDraft, click); break;
             case Feature.StartTyping: SimulateClick(Simulate, click); break;
             case Feature.VoiceSettings: OpenVoiceSettings(); break;
+            case Feature.Avatar: AvatarRequested?.Invoke(); break;
             case Feature.ImageTools: ScanClick(More, click); break;
             case Feature.Scan: BeginScan(); break;
             case Feature.Scroll: BeginScan(CaptureMode.Scroll); break;
@@ -290,6 +297,12 @@ public partial class Desk
         if (Voice.Active)
         {
             Inform(appearance.English ? "Finish or cancel dictation first." : "请先完成或取消听写。", true);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(Editor.Text))
+        {
+            ClearStatus();
+            Editor.Focus();
             return;
         }
         if (quick.SaveNote(Editor.Text) is { } error) Inform(error, true);

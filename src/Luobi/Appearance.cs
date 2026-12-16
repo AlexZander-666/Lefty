@@ -37,22 +37,32 @@ internal static class Palette
     internal static void Apply(Window window, Appearance style)
     {
         Ui.Apply(window, style.English);
+        // Replacing even an identical brush invalidates WPF dynamic resources
+        // throughout the window on first show and language changes.
+        void SetBrush(string key, Color color)
+        {
+            if (window.Resources[key] is SolidColorBrush { IsFrozen: true, Opacity: 1 } current &&
+                current.Color == color) return;
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            window.Resources[key] = brush;
+        }
         void Tone(string key, byte light, byte dark, byte r, byte g, byte b)
         {
             byte value = style.Dark ? dark : light;
-            window.Resources[key] = new SolidColorBrush(style.Ivory
+            SetBrush(key, style.Ivory
                 ? Color.FromRgb(r,g,b) : Color.FromRgb(value,value,value));
         }
         Tone("Paper", 255, 35, 247, 243, 232);
         Tone("Layer", 241, 54, 236, 230, 215);
         Tone("Ink", 32, 244, 48, 45, 38);
         Tone("Secondary", 99, 189, 102, 95, 82);
-        Tone("Edge", 224, 70, 213, 205, 187);
+        Tone("Edge", 183, 104, 186, 174, 148);
         Tone("Stage", 238, 18, 231, 225, 209);
-        window.Resources["Hover"] = new SolidColorBrush(style.Dark ? Color.FromArgb(26,255,255,255) : Color.FromArgb(16,0,0,0));
+        SetBrush("Hover", style.Dark ? Color.FromArgb(26,255,255,255) : Color.FromArgb(16,0,0,0));
         Color color = Accent(style);
-        window.Resources["Accent"] = new SolidColorBrush(color);
-        window.Resources["OnAccent"] = new SolidColorBrush(OnAccent(color));
+        SetBrush("Accent", color);
+        SetBrush("OnAccent", OnAccent(color));
     }
 
     public static Color Accent(Appearance style) =>
@@ -104,6 +114,7 @@ internal readonly record struct ShapeLayout(double Width, double Height, Rect Co
 internal sealed record AppearanceProfile(Appearance Current, KeyMap? Shortcuts = null)
 {
     public bool AutoTranslate { get; init; } = true;
+    public AvatarOptions Avatar { get; init; } = new();
     public static AppearanceProfile Default { get; } = new(Appearance.Default);
 
     public void Validate()
@@ -117,7 +128,7 @@ internal sealed record AppearanceProfile(Appearance Current, KeyMap? Shortcuts =
 internal static class AppearanceStore
 {
     // Only the reader understands v1.1's parked design. Saves use AppearanceProfile.
-    private sealed record StoredProfile(Appearance Current, KeyMap? Shortcuts, bool? ProPreview, Appearance? SavedPro, bool? AutoTranslate);
+    private sealed record StoredProfile(Appearance Current, KeyMap? Shortcuts, bool? ProPreview, Appearance? SavedPro, bool? AutoTranslate, AvatarOptions? Avatar);
 
     internal static string FilePath => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Luobi", "appearance.json");
@@ -134,7 +145,7 @@ internal static class AppearanceStore
             if (stored.ProPreview == false && stored.SavedPro is { } saved)
                 current = current with { Accent = saved.Accent, Outline = saved.Outline, Aspect = saved.Aspect };
             var style = new AppearanceProfile(current, stored.Shortcuts?.UpgradeDefaults())
-                { AutoTranslate = stored.AutoTranslate ?? true };
+                { AutoTranslate = stored.AutoTranslate ?? true, Avatar = stored.Avatar?.Normalized() ?? new() };
             style.Validate();
             return style;
         }

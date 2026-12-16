@@ -13,6 +13,7 @@ internal static class ScrollCaptureChecks
 {
     internal static async Task Run()
     {
+        ScrollCaptureJoinChecks.Run();
         static void Require(bool ok, string name)
         {
             if (!ok) throw new InvalidOperationException("Scroll capture: " + name);
@@ -114,6 +115,8 @@ internal static class ScrollCaptureChecks
         Reject(() => ScrollCapture.JoinOverlap(first, Strip(17, 81, 105)), "missing overlap");
         Reject(() => ScrollCapture.JoinOverlap(first, Strip(17, 81, 74)), "weak overlap");
         Reject(() => ScrollCapture.JoinOverlap(Strip(17, 81, 0, 6), Strip(17, 81, 2, 6)), "ambiguous pattern");
+        Reject(() => ScrollCapture.JoinOverlap(Strip(17, 120, 0, 100), Strip(17, 120, 125, 100)),
+            "a shorter reverse overlap exposes a skipped period");
         Reject(() => ScrollCapture.Join(Strip(5000, 1, 0), Strip(1, 5000, 0), true), "pixel budget");
         Reject(() => ScrollCapture.Join(Strip(1, 20000, 0), Strip(1, 20000, 0), true), "edge budget");
 
@@ -225,51 +228,29 @@ internal static class ScrollCaptureChecks
 
         var region = new Rectangle(40, 40, 17, 81);
         int reads = 0;
-        double opacityDuringRead = -1;
-        var beforeWindows = Application.Current.Windows.Cast<Window>().ToArray();
-        Window Controller() => Application.Current.Windows.Cast<Window>().Except(beforeWindows).Single();
-        static Button[] Buttons(Window window)
-        {
-            var content = (StackPanel)((Border)window.Content).Child;
-            return ((Panel)content.Children[^1]).Children.Cast<Button>().ToArray();
-        }
         BitmapSource Read(Rectangle selected)
         {
             ++reads;
             if (selected != region) throw new InvalidOperationException();
-            opacityDuringRead = Controller().Opacity;
             return reads switch { 1 => first, 2 => throw new InvalidOperationException(), _ => next };
         }
-        var result = ScrollCapture.RunAsync(region, Appearance.Default with { English = true }, read: Read);
+        var result = ScrollCapture.RunAsync(region, Appearance.Default with { English = true }, Read);
         try
         {
-            var window = Controller();
-            await window.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            var buttons = Buttons(window);
-            var add = buttons[0];
-            var finish = buttons[1];
+            var window = Application.Current.Windows.OfType<ScrollCapture.Session>().Single();
             bool hidden = false;
             window.IsVisibleChanged += (_, _) => hidden |= !window.IsVisible;
-            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            for (int i = 1; i <= 3; i++)
-            {
-                if (i == 2) Native.SetWindowPos(window.Handle(), 0, region.Left, region.Top, 0, 0, 0x15);
-                Click(add);
-                for (int n = 0; !add.IsEnabled && n < 150; n++) await Task.Delay(20);
-                Require(reads == i && finish.IsEnabled && add.IsEnabled && !hidden && window.Opacity == 1,
-                    "capture and retry without hiding or reopening the window");
-                if (i <= 2) Require(opacityDuringRead == (i == 1 ? 1 : 0), "only hide pixels over the selection");
-            }
-            Click(finish);
+            for (int n = 0; n < 150 && window.Views < 2; n++) await Task.Delay(20);
+            Require(window.Views == 2 && reads >= 3 && !hidden && window.Opacity == 1,
+                "automatic retry keeps the same preview window after a failed read");
+            window.Finish();
             Require((await result.WaitAsync(TimeSpan.FromSeconds(3)))?.PixelHeight == 127,
                 "finish after a failed read retains earlier views");
-
-            var cancelled = ScrollCapture.RunAsync(region, Appearance.Default, read: Read);
-            var other = Controller();
-            Click(Buttons(other)[0]);
+            int beforeCancel = reads;
+            var cancelled = ScrollCapture.RunAsync(region, Appearance.Default, Read);
             ScrollCapture.StopAll();
             await Task.Delay(180);
-            Require(await cancelled == null && reads == 3 && !other.IsVisible, "cancel pending read without resurrection");
+            Require(await cancelled == null && reads == beforeCancel, "cancel pending read without resurrection");
         }
         finally { ScrollCapture.StopAll(); }
     }

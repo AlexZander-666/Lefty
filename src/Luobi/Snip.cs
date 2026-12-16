@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -16,16 +17,34 @@ using Forms = System.Windows.Forms;
 namespace Luobi;
 
 internal enum CaptureMode { Region, Scroll, Record }
-internal readonly record struct CaptureArea(D.Rectangle Area, CaptureMode Mode, Feature Action);
+internal readonly record struct CaptureArea(D.Rectangle Area, CaptureMode Mode, Feature Action, BitmapSource? Frozen = null);
 
-internal sealed class Snip : Window
+internal sealed partial class Snip : Window
 {
-    private readonly System.Windows.Shapes.Path shade = new()
-        { Fill = new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), IsHitTestVisible = false };
-    private readonly System.Windows.Shapes.Rectangle frame = new()
-        { Stroke = Brushes.White, StrokeThickness = 2, IsHitTestVisible = false };
-    private readonly System.Windows.Shapes.Path handles = new()
-        { Fill = Brushes.White, Stroke = Brushes.DodgerBlue, StrokeThickness = 1.5, IsHitTestVisible = false };
+    // Geometry changes go directly to the retained drawing. A drag should
+    // never have to remeasure the toolbar or the full-screen grid.
+    private sealed class SelectionLayer : FrameworkElement
+    {
+        internal readonly RectangleGeometry Outside = new(), Hole = new(), Frame = new();
+        internal readonly GeometryGroup Markers = new() { FillRule = FillRule.Nonzero };
+        private readonly GeometryGroup shade;
+
+        internal SelectionLayer()
+        {
+            IsHitTestVisible = false;
+            shade = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = { Outside, Hole } };
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), null, shade);
+            dc.DrawGeometry(null, new Pen(Cyan, 2), Frame);
+            dc.DrawGeometry(Cyan, new Pen(Brushes.White, 1.5), Markers);
+        }
+    }
+
+    private readonly SelectionLayer layer = new();
+    private Point? pendingSelection;
     [Flags]
     private enum Grip { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8, Move = 16 }
     private Grip drag;
@@ -37,20 +56,40 @@ internal sealed class Snip : Window
     private readonly D.Rectangle bounds;
     private readonly Window? original;
     private bool hideOriginal;
+    private FrozenDesktop? desktop;
+    private bool refreshing;
+    private string? failure;
+    private readonly List<D.Rectangle> windows = new();
+    private bool windowsReady;
+    private D.Rectangle? hover;
+    private (bool Selected, bool Hidden, CaptureMode Mode, Feature? Action)? toolsState;
 
     [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] private static extern int GetWindowLongW(nint window, int index);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out Native.WinRect value, int size);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmFlush();
 
-    // Hover detection inspects bounds only. Never read a window title or content.
+    // Take the bounds in one pass per frozen view. Never resume a walk from an
+    // HWND that might have closed or moved to another place in the Z order.
     internal D.Rectangle? WindowAt(D.Point cursor)
     {
+        if (!windowsReady) SnapshotWindows();
+        foreach (var cached in windows)
+            if (cached.Contains(cursor)) return cached;
+        return null;
+    }
+
+    private void SnapshotWindows()
+    {
+        windows.Clear();
         var window = this.Handle();
-        for (int i = 0; i < 512 && (window = GetWindow(window,2)) != 0; i++)
+        for (int i = 0; i < 512 && window != 0; ++i)
         {
+            window = GetWindow(window, 2);
+            if (window == 0) break;
             // Walk below the selector itself. The visible workspace, quick
             // note and pins are legitimate targets even in this process.
             if (!IsWindowVisible(window) || IsIconic(window)) continue;
@@ -60,9 +99,11 @@ internal sealed class Snip : Window
             if (DwmGetWindowAttribute(window,14,out var cloaked,4) == 0 && cloaked.Left != 0) continue;
             if (DwmGetWindowAttribute(window,9,out var r,16) != 0 && !Native.GetWindowRect(window,out r)) continue;
             var rect = D.Rectangle.Intersect(D.Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom),bounds);
-            if (rect.Contains(cursor) && rect.Width >= 6 && rect.Height >= 6) return rect;
+            if (rect.Width < 6 || rect.Height < 6) continue;
+            windows.Add(rect);
+            if (rect == bounds) break;
         }
-        return null;
+        windowsReady = true;
     }
 
     private readonly KeyMap shortcuts;
@@ -70,9 +111,9 @@ internal sealed class Snip : Window
     private readonly WrapPanel options = new();
     private readonly Border toolbar = new()
     {
-        Padding = new Thickness(5), Background = new SolidColorBrush(Color.FromRgb(30, 32, 36)),
+        Padding = new Thickness(5), Background = new SolidColorBrush(Color.FromArgb(245, 38, 40, 48)),
         BorderBrush = new SolidColorBrush(Color.FromRgb(82, 84, 88)),
-        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Cursor = Cursors.Arrow
+        BorderThickness = new Thickness(2), Cursor = Cursors.Arrow
     };
     private static readonly (Key Key, CaptureMode Mode)[] Modes =
     [
@@ -90,81 +131,16 @@ internal sealed class Snip : Window
 
     private void ShowTools()
     {
-        options.Children.Clear();
-        void Add(Feature f, Key key, bool active, Action run)
+        var state = (HasSelection, hideOriginal, mode, PendingAction);
+        if (toolsState == state)
         {
-            string title = f switch
-            {
-                Feature.Scan when key == Key.O => L("取词", "OCR"),
-                Feature.Scan => L("截图", "Capture"),
-                Feature.CopyCapture => L("复制", "Copy"),
-                Feature.CopyFull => L("复制识别全文", "Copy recognized text"),
-                Feature.PinCapture => L("贴图", "Pin"),
-                Feature.Record => L("录屏", "Record"),
-                _ => L("长截图", "Scroll")
-            };
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new System.Windows.Shapes.Path
-            {
-                Width = 24, Height = 24, Data = FeatureIcons.For(f), Stroke = active ? Brushes.Black : Brushes.White,
-                StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round, LayoutTransform = new ScaleTransform(.82,.82)
-            });
-            row.Children.Add(new TextBlock { Text = title, FontSize = 12, Margin = new Thickness(5,0,0,0),
-                VerticalAlignment = VerticalAlignment.Center, Foreground = active ? Brushes.Black : Brushes.White });
-            row.Children.Add(new TextBlock { Text = key.ToString(), FontSize = 11, Margin = new Thickness(6,0,0,0),
-                VerticalAlignment = VerticalAlignment.Center, Opacity = .8, Foreground = active ? Brushes.Black : Brushes.White });
-            var button = new Button
-            {
-                Content = row, Tag = f, ToolTip = title + "  " + key, Cursor = Cursors.Hand,
-                Template = CaptureButtonTemplate, Margin = new Thickness(2), Padding = new Thickness(8,6,8,6),
-                Background = active ? Brushes.White : new SolidColorBrush(Color.FromRgb(60,63,68))
-            };
-            System.Windows.Automation.AutomationProperties.SetName(button, title);
-            System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, key.ToString());
-            ToolTipService.SetInitialShowDelay(button, 180);
-            button.Click += (_, _) => run();
-            options.Children.Add(button);
-        }
-        if (!HasSelection)
-        {
-            foreach (var (key, next) in Modes)
-            {
-                var f = Features.Capture(next);
-                if (shortcuts.Enabled(f)) Add(f, key, mode == next, () => ChooseMode(next));
-            }
-            if (original != null && !LiveMode)
-            {
-                var toggle = new Button
-                {
-                    Content = (hideOriginal ? L("显示左助", "Show Lefty") : L("隐藏左助", "Hide Lefty")) + "  B",
-                    Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(60,63,68)),
-                    Template = CaptureButtonTemplate, Margin = new Thickness(2), Padding = new Thickness(9,6,9,6),
-                    Cursor = Cursors.Hand
-                };
-                System.Windows.Automation.AutomationProperties.SetAcceleratorKey(toggle, "B");
-                toggle.Click += (_, _) => ToggleOriginal();
-                options.Children.Add(toggle);
-            }
-        }
-        else
-        {
-            if (Allowed(Feature.Scroll)) Add(Feature.Scroll, Key.S, false, () => ChooseMode(CaptureMode.Scroll));
-            if (Allowed(Feature.Record)) Add(Feature.Record, Key.R, false, () => ChooseMode(CaptureMode.Record));
-        }
-        if (mode is not (CaptureMode.Scroll or CaptureMode.Record))
-        {
-            foreach (var (key, tool) in Outputs)
-            {
-                if (!Allowed(tool)) continue;
-                Add(tool, key, PendingAction == tool, () => Output(tool));
-            }
-        }
-        if (options.Children.Count == 0 && result is { } rect)
-        {
-            Finish(rect, Feature.Scan);
+            toolbar.Visibility = Visibility.Visible;
+            PositionTools();
             return;
         }
+        options.Children.Clear();
+        BuildIcons();
+        toolsState = state;
         toolbar.Visibility = Visibility.Visible;
         // The action list can wrap differently after drawing. Measure the new
         // children now, before the next layout pass positions the toolbar.
@@ -176,7 +152,6 @@ internal sealed class Snip : Window
     private static ControlTemplate ButtonFace()
     {
         var edge = new FrameworkElementFactory(typeof(Border));
-        edge.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
         edge.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
         edge.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
         edge.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
@@ -184,9 +159,12 @@ internal sealed class Snip : Window
         foreach (var property in new[] { IsKeyboardFocusedProperty, IsMouseOverProperty })
         {
             var trigger = new Trigger { Property = property, Value = true };
-            trigger.Setters.Add(new Setter(OpacityProperty, .76));
+            trigger.Setters.Add(new Setter(BackgroundProperty, new SolidColorBrush(Color.FromRgb(65, 78, 93))));
             face.Triggers.Add(trigger);
         }
+        var inactive = new Trigger { Property = IsEnabledProperty, Value = false };
+        inactive.Setters.Add(new Setter(OpacityProperty, .32));
+        face.Triggers.Add(inactive);
         return face;
     }
 
@@ -254,10 +232,14 @@ internal sealed class Snip : Window
     private void ChooseMode(CaptureMode next)
     {
         if (!shortcuts.Enabled(Features.Capture(next))) return;
+        if (markup?.HasEdits == true && next != CaptureMode.Region) return;
+        ClearMarkup();
         mode = next;
+        bool showOriginal = !LiveMode && !hideOriginal;
+        bool visibilityChanged = original != null && original.IsVisible != showOriginal;
         if (original != null)
         {
-            if (LiveMode || hideOriginal) original.Hide();
+            if (!showOriginal) original.Hide();
             else if (!original.IsVisible)
             {
                 bool activate = original.ShowActivated;
@@ -275,32 +257,97 @@ internal sealed class Snip : Window
             return;
         }
         result = null;
-        handles.Data = null;
+        layer.Markers.Children.Clear();
         Cursor = Cursors.Cross;
-        frame.Width = frame.Height = 0;
-        shade.Data = new RectangleGeometry(new Rect(RenderSize));
+        ClearHighlight();
+        if (visibilityChanged)
+        {
+            windowsReady = false;
+            // During the pending render pass, B/A/S/R may change the desired view again.
+            // The single refresh reads the final visibility state before any selection starts.
+            if (!refreshing && desktop != null) RefreshDesktop();
+        }
         ShowTools();
-        if (!LiveMode && Native.GetCursorPos(out var cursor) && WindowAt(cursor) is { } target)
-            Highlight(Local(target));
+        if (!LiveMode && !refreshing) UpdateHover();
+    }
+
+    private static string FreezeError(bool english) => english
+        ? "Could not freeze the desktop. Check your displays and available memory, then try again."
+        : "无法定格桌面，请检查显示器连接和可用内存后重试。";
+
+    private async void RefreshDesktop()
+    {
+        // Let WPF present the original, then cloak just this modal HWND. Do not
+        // rely on an arbitrary sleep or capture if DWM cannot exclude the overlay.
+        refreshing = true;
+        try
+        {
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            if (!IsVisible) return;
+            if (Program.Testing || Forms.SystemInformation.VirtualScreen != bounds)
+                throw new InvalidOperationException();
+            const int cloak = 13; // DWMWA_CLOAK
+            int value = 1;
+            var hwnd = this.Handle();
+            Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(hwnd, cloak, ref value, sizeof(int)));
+            try
+            {
+                Marshal.ThrowExceptionForHR(DwmFlush());
+                desktop = FrozenDesktop.Capture(bounds, ReadPixels);
+            }
+            finally
+            {
+                value = 0;
+                Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(hwnd, cloak, ref value, sizeof(int)));
+            }
+            ((Grid)Content).Background = desktop.Preview;
+            windowsReady = false;
+            ClearHighlight();
+            if (!LiveMode) UpdateHover();
+        }
+        catch (Exception)
+        {
+            failure = FreezeError(english);
+            if (IsVisible) Close();
+        }
+        finally { refreshing = false; }
+    }
+
+    private void ClearHighlight()
+    {
+        dimensions.Visibility = Visibility.Hidden;
+        hover = null;
+        layer.Frame.Rect = layer.Hole.Rect = Rect.Empty;
+    }
+
+    private void UpdateHover()
+    {
+        var target = Native.GetCursorPos(out var cursor) ? WindowAt(cursor) : null;
+        if (target == hover) return;
+        hover = target;
+        if (target is { } rect) Highlight(Local(rect));
+        else ClearHighlight();
     }
 
     private void Highlight(Rect r)
     {
-        Canvas.SetLeft(frame, r.Left);
-        Canvas.SetTop(frame, r.Top);
-        frame.Width = r.Width;
-        frame.Height = r.Height;
-        shade.Data = new CombinedGeometry(GeometryCombineMode.Exclude,
-            new RectangleGeometry(new Rect(RenderSize)), new RectangleGeometry(r));
+        layer.Frame.Rect = new Rect(r.X + 1, r.Y + 1, Math.Max(0, r.Width - 2), Math.Max(0, r.Height - 2));
+        layer.Hole.Rect = Rect.Intersect(layer.Outside.Rect, r);
+        if (!HasSelection && start == null) return;
+        SetDimensions(r);
         if (!HasSelection) return;
-        var markers = new GeometryGroup { FillRule = FillRule.Nonzero };
+        var markers = layer.Markers;
+        int index = 0;
         for (int x = 0; x <= 2; x++)
         for (int y = 0; y <= 2; y++)
         {
             if (x == 1 && (y == 1 || r.Width < 24) || y == 1 && r.Height < 24) continue;
-            markers.Children.Add(new EllipseGeometry(new Point(r.X + x*r.Width/2, r.Y + y*r.Height/2), 4, 4));
+            var center = new Point(r.X + x*r.Width/2, r.Y + y*r.Height/2);
+            if (index == markers.Children.Count) markers.Children.Add(new EllipseGeometry(center, 4, 4));
+            else ((EllipseGeometry)markers.Children[index]).Center = center;
+            index++;
         }
-        handles.Data = markers;
+        while (markers.Children.Count > index) markers.Children.RemoveAt(markers.Children.Count - 1);
     }
 
     private Grip HitGrip(Point p)
@@ -347,12 +394,14 @@ internal sealed class Snip : Window
 
     internal void BeginSelection(Point point)
     {
+        if (markup?.HasEdits == true) return;
+        ClearMarkup();
         drag = HitGrip(point);
         Cursor = Pointer(drag);
         if (drag == Grip.None)
         {
             result = null;
-            handles.Data = null;
+            layer.Markers.Children.Clear();
         }
         toolbar.Visibility = Visibility.Hidden;
         start = PointToScreen(point);
@@ -364,9 +413,26 @@ internal sealed class Snip : Window
         Highlight(result is { } area ? Local(Adjusted(point, area)) : new Rect(PointFromScreen(origin), point));
     }
 
+    // Mouse reports can greatly outnumber display frames. Draw only the newest
+    // position, while mouse-up always commits its own exact physical coordinates.
+    private void PreviewFrame(object? sender, EventArgs e)
+    {
+        if (pendingSelection is not { } point) return;
+        ClearPendingFrame();
+        PreviewSelection(point);
+    }
+
+    private void ClearPendingFrame()
+    {
+        if (pendingSelection == null) return;
+        CompositionTarget.Rendering -= PreviewFrame;
+        pendingSelection = null;
+    }
+
     internal void EndSelection(Point? end)
     {
         if (start is not { } origin) return;
+        ClearPendingFrame();
         var next = result;
         if (end is { } p)
             next = result is { } area ? Adjusted(p, area) : ResolveSelection(origin, PointToScreen(p));
@@ -382,7 +448,16 @@ internal sealed class Snip : Window
 
     private void Finish(D.Rectangle area, Feature action)
     {
-        Choice = new(area, mode, action);
+        if (refreshing) return;
+        try { Choice = new(area, mode, action, LiveMode ? null : markup?.Render() ?? desktop?.Crop(area)); }
+        catch (System.IO.InvalidDataException)
+        {
+            failure = L("选区过大，请一次选择较少的内容。", "The selection is too large. Select a smaller area.");
+        }
+        catch (Exception)
+        {
+            failure = L("无法裁切定格画面，请重新框选。", "Could not crop the frozen desktop. Select the area again.");
+        }
         Close();
     }
 
@@ -408,46 +483,58 @@ internal sealed class Snip : Window
 
     private void SessionKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { e.Handled = true; Close(); return; }
-        if (start != null || e.IsRepeat) { e.Handled = true; return; }
-        var modifiers = Keyboard.Modifiers;
+        if (markup?.HandleKey(e.Key, Keyboard.Modifiers) == true) return;
+        e.Handled = HandleKey(e.Key, Keyboard.Modifiers, e.IsRepeat);
+    }
+
+    internal bool HandleKey(Key pressed, ModifierKeys modifiers = ModifierKeys.None, bool repeat = false)
+    {
+        if (pressed == Key.Escape) { Close(); return true; }
+        if (start != null || repeat) return true;
         if (modifiers == ModifierKeys.Control)
         {
-            Feature? shortcut = e.Key switch
+            if (HasSelection)
+            {
+                if (pressed == Key.S) { SaveSelection(); return true; }
+                if (pressed == Key.Z) { markup?.Undo(); return true; }
+                if (pressed == Key.Y) { markup?.Redo(); return true; }
+            }
+            Feature? shortcut = pressed switch
             {
                 Key.C => Feature.CopyCapture, Key.T => Feature.PinCapture, _ => null
             };
-            if (shortcut.HasValue) { e.Handled = true; Output(shortcut.Value); }
-            return;
+            if (shortcut.HasValue) Output(shortcut.Value);
+            return shortcut.HasValue;
         }
-        if (modifiers != ModifierKeys.None) return;
-        e.Handled = true;
-        switch (e.Key)
+        if (modifiers != ModifierKeys.None) return false;
+        switch (pressed)
         {
             case Key.H: case Key.F1:
                 toolbar.Visibility = toolbar.IsVisible ? Visibility.Hidden : Visibility.Visible;
                 if (toolbar.IsVisible) PositionTools();
-                return;
-            case Key.Back: PendingAction = null; ChooseMode(mode); return;
-            case Key.B: ToggleOriginal(); return;
-            case Key.S when HasSelection: ChooseMode(CaptureMode.Scroll); return;
-            case Key.R when HasSelection: ChooseMode(CaptureMode.Record); return;
+                return true;
+            case Key.Back: PendingAction = null; ChooseMode(mode); return true;
+            case Key.B: ToggleOriginal(); return true;
+            case Key.T when HasSelection: SelectMark(MarkKind.Text); return true;
+            case Key.M when HasSelection: SelectMark(MarkKind.Mosaic); return true;
+            case Key.S when HasSelection: ChooseMode(CaptureMode.Scroll); return true;
+            case Key.R when HasSelection: ChooseMode(CaptureMode.Record); return true;
             case Key.Enter when HasSelection:
                 Output(Allowed(Feature.CopyCapture) ? Feature.CopyCapture : Feature.Scan);
-                return;
+                return true;
         }
         if (!HasSelection)
         {
             foreach (var (key, next) in Modes)
-                if (key == e.Key) { ChooseMode(next); return; }
+                if (key == pressed) { ChooseMode(next); return true; }
         }
         foreach (var (key, tool) in Outputs)
-            if (key == e.Key) { Output(tool); return; }
-        e.Handled = false;
+            if (key == pressed) { Output(tool); return true; }
+        return false;
     }
 
     internal Snip(D.Rectangle bounds, bool english = false, CaptureMode initial = CaptureMode.Region, KeyMap? map = null,
-        Window? original = null)
+        Window? original = null, bool frozenPreview = false)
     {
         this.original = original;
         this.bounds = bounds;
@@ -455,25 +542,40 @@ internal sealed class Snip : Window
         shortcuts = map ?? KeyMap.Default;
         Title = Ui.Translate("左助 · 框选区域", english);
         WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
+        // A frozen preview fills the entire window. Avoid uploading a full-screen
+        // layered bitmap on every mouse move when the underlying pixels are opaque.
+        AllowsTransparency = !frozenPreview;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Topmost = true;
         InputMethod.SetIsInputMethodEnabled(this, false);
         // A zero-alpha hole in a layered window passes pointer events through
         // to the application being selected. Keep the preview clickable.
-        Background = new SolidColorBrush(Color.FromArgb(1,0,0,0));
+        Background = frozenPreview ? Brushes.Black : new SolidColorBrush(Color.FromArgb(1,0,0,0));
         Cursor = Cursors.Cross;
         toolbar.Child = options;
-        Content = new Grid { Children = { shade, new Canvas { Children = { frame, handles, toolbar } } } };
+        Content = new Grid { Children = { new Grid { Children = { drawing } }, layer,
+            new Canvas { Children = { dimensions, toolbar } } } };
+        Closed += (_, _) =>
+        {
+            ClearPendingFrame();
+            ((Grid)Content).Background = null;
+            ClearMarkup();
+            this.desktop = null;
+        };
         SourceInitialized += (_, _) => Native.SetWindowPos(this.Handle(), -1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0040);
         Loaded += (_,_) => ChooseMode(initial);
-        SizeChanged += (_, _) => { if (!HasSelection) shade.Data = new RectangleGeometry(new Rect(RenderSize)); };
+        SizeChanged += (_, _) =>
+        {
+            layer.Outside.Rect = new Rect(RenderSize);
+            if (start != null) return;
+            if ((result ?? hover) is { } area) Highlight(Local(area));
+        };
         PreviewKeyDown += SessionKey;
         MouseRightButtonDown += (_, _) => Close();
         MouseLeftButtonDown += (_, e) =>
         {
-            if (toolbar.IsMouseOver) return;
+            if (refreshing || toolbar.IsMouseOver || markup?.IsMouseOver == true) return;
             var point = e.GetPosition(this);
             if (e.ClickCount == 2 && HitGrip(point) == Grip.Move && Allowed(Feature.CopyCapture))
             {
@@ -481,7 +583,7 @@ internal sealed class Snip : Window
                 return;
             }
             BeginSelection(point);
-            if (!CaptureMouse()) EndSelection(null);
+            if (start != null && !CaptureMouse()) EndSelection(null);
         };
         LostMouseCapture += (_, _) =>
         {
@@ -489,17 +591,13 @@ internal sealed class Snip : Window
         };
         MouseMove += (_, e) =>
         {
-            if (start != null) PreviewSelection(e.GetPosition(this));
-            else if (HasSelection) Cursor = Pointer(HitGrip(e.GetPosition(this)));
-            else if (!LiveMode && !toolbar.IsMouseOver)
+            if (start != null)
             {
-                if (Native.GetCursorPos(out var cursor) && WindowAt(cursor) is { } rect) Highlight(Local(rect));
-                else
-                {
-                    frame.Width = frame.Height = 0;
-                    shade.Data = new RectangleGeometry(new Rect(RenderSize));
-                }
+                if (pendingSelection == null) CompositionTarget.Rendering += PreviewFrame;
+                pendingSelection = e.GetPosition(this);
             }
+            else if (HasSelection) Cursor = markup?.HasEdits == true ? Cursors.Arrow : Pointer(HitGrip(e.GetPosition(this)));
+            else if (!refreshing && !LiveMode && !toolbar.IsMouseOver) UpdateHover();
         };
         MouseLeftButtonUp += (_, e) => EndSelection(e.GetPosition(this));
     }
@@ -520,11 +618,46 @@ internal sealed class Snip : Window
         return r.Width < 6 || r.Height < 6 ? null : r;
     }
 
-    internal static CaptureArea? Choose(bool english, CaptureMode initial, KeyMap map, Window? original)
+    internal static async Task<CaptureArea?> ChooseAsync(bool english, CaptureMode initial, KeyMap map, Window? original)
     {
-        var snip = new Snip(Forms.SystemInformation.VirtualScreen, english, initial, map, original);
+        var bounds = Forms.SystemInformation.VirtualScreen;
+        bool freeze = !Program.Testing;
+        bool hide = freeze && initial is (CaptureMode.Scroll or CaptureMode.Record) && original?.IsVisible == true;
+        if (hide) original!.Hide();
+        // Overlap the one-off desktop read with building the toolbar. The selector
+        // has no HWND yet and cannot appear in the capture or flash a black frame.
+        var frame = freeze ? Task.Run(() =>
+        {
+            if (hide) Marshal.ThrowExceptionForHR(DwmFlush());
+            return FrozenDesktop.Capture(bounds, ReadPixels);
+        }) : null;
+        var snip = new Snip(bounds, english, initial, map, original, freeze);
+        if (frame != null)
+        {
+            try
+            {
+                await snip.PreparePreview(initial, frame);
+                if (Forms.SystemInformation.VirtualScreen != bounds) throw new InvalidOperationException();
+            }
+            catch (Exception ex)
+            {
+                snip.Close();
+                throw new InvalidOperationException(FreezeError(english), ex);
+            }
+            frame = null;
+        }
         snip.ShowDialog();
+        if (snip.failure != null) throw new InvalidOperationException(snip.failure);
         return snip.Choice;
+    }
+
+    internal async Task PreparePreview(CaptureMode initial, Task<FrozenDesktop> frame)
+    {
+        mode = initial;
+        ShowTools();
+        toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        desktop = await frame;
+        ((Grid)Content).Background = desktop.Preview;
     }
 
     internal static BitmapSource Read(D.Rectangle area)
@@ -534,6 +667,13 @@ internal sealed class Snip : Window
         // Wait for the compositor to remove our overlay, not an arbitrary
         // delay during which the window underneath can change.
         DwmFlush();
+        return ReadPixels(area);
+    }
+
+    private static BitmapSource ReadPixels(D.Rectangle area)
+    {
+        try { return DesktopPixels.Read(area); }
+        catch (System.ComponentModel.Win32Exception) { /* Fall back to GDI+ on incompatible drivers. */ }
         using var image = new D.Bitmap(area.Width, area.Height, D.Imaging.PixelFormat.Format24bppRgb);
         using (var graphics = D.Graphics.FromImage(image))
             graphics.CopyFromScreen(area.Location, D.Point.Empty, area.Size);
@@ -578,12 +718,15 @@ internal sealed class Snip : Window
         const int edge = 4000;
         int width = gray.PixelWidth, height = gray.PixelHeight;
         var text = new StringBuilder();
+        byte[] pixels = Array.Empty<byte>();
         for (int top = 0; top < height; top += edge)
         for (int left = 0; left < width; left += edge)
         {
             cancel.ThrowIfCancellationRequested();
             int w = Math.Min(width-left,edge), h = Math.Min(height-top,edge);
-            var pixels = new byte[w*h];
+            // The recognizer consumes exactly w*h bytes and finishes before
+            // the next tile. Reuse only our own cleared, equal-length buffer.
+            if (pixels.Length != w*h) pixels = new byte[w*h];
             try
             {
                 gray.CopyPixels(new Int32Rect(left,top,w,h),pixels,w,0);

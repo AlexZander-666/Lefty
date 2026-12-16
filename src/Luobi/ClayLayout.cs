@@ -125,7 +125,7 @@ internal static class ClayLayout
 
     internal static Feature[] Actions(KeyMap map)
     {
-        var actions = map.Pins.Where(f => Features.OnBar(f) && f != Feature.Drag).ToList();
+        var actions = map.Pins.Where(Features.OnBar).ToList();
         if (map.Enabled(Feature.Pick) && !actions.Contains(Feature.Pick)) actions.Add(Feature.Pick);
         return actions.ToArray();
     }

@@ -67,6 +67,11 @@ internal static partial class Checks
             Expect(limited.Length == 50 && Path.GetFileName(limited[0]) == "sample1.txt" &&
                 Path.GetFileName(limited[^1]) == "sample50.txt", "file list shows the best 50 natural matches");
             Console.WriteLine($"Synthetic file lookup (100 matches): {watch.Elapsed.TotalMilliseconds:F1} ms");
+            var later = New(a, "sample.txt");
+            var tied = New(a, "sample049.txt");
+            var displaced = await FileSearch.FindInAsync("sample", [b, a], (_, _) => [], default);
+            Expect(displaced.Length == 50 && displaced[0] == later && displaced[^1] == tied,
+                "later stem hits and path ties can displace a full batch of natural-order matches");
             try
             {
                 await FileSearch.FindInAsync("report", [a], Index, new CancellationToken(true));
@@ -87,8 +92,9 @@ internal static partial class Checks
             panel.Show();
             panel.UpdateLayout();
             var find = panel.Header.Children.OfType<Button>().First();
-            Expect(find.IsVisible && find.ToolTip is "查找文件" && find.ContentTemplate != null,
-                "Find files is the first icon after the logo");
+            Expect(find.IsVisible && find.ToolTip is "找个东西  Ctrl+G" && find.ContentTemplate != null &&
+                panel.HandleKey(System.Windows.Input.Key.G, System.Windows.Input.ModifierKeys.Control, repeat: true),
+                "Find files is the first icon after the logo and accepts Ctrl+G");
             void CheckDialog(Action open, string source)
             {
                 bool shown = false;
@@ -104,6 +110,9 @@ internal static partial class Checks
                     source + " opens an empty Find files dialog and preserves the draft");
             }
             CheckDialog(() => find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)), "The header");
+            panel.Shortcuts = KeyMap.Default with { InMore = [Feature.FileSearch] };
+            panel.UpdateShortcutHints();
+            Expect(!find.IsVisible, "file search leaves the header when moved to More");
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var command = panel.More.ContextMenu!.Items.OfType<MenuItem>().Single(i => i.Tag is Feature.FileSearch);
             CheckDialog(() => command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)), "More");
@@ -113,6 +122,14 @@ internal static partial class Checks
                     [new(System.Windows.Input.Key.J, System.Windows.Input.ModifierKeys.Control),
                      new(System.Windows.Input.Key.F7, System.Windows.Input.ModifierKeys.Alt)]);
                 panel.UpdateShortcutHints();
+                Expect(find.ToolTip is string hint && hint.Contains("Ctrl+J") == !cleared &&
+                    !hint.Contains("Alt+F7") && !hint.Contains("Ctrl+G") &&
+                    !panel.HandleKey(System.Windows.Input.Key.G, System.Windows.Input.ModifierKeys.Control, repeat: true) &&
+                    panel.HandleKey(System.Windows.Input.Key.J, System.Windows.Input.ModifierKeys.Control, repeat: true) == !cleared &&
+                    !panel.HandleKey(System.Windows.Input.Key.F7, System.Windows.Input.ModifierKeys.Alt, repeat: true),
+                    "the header accepts and displays only the first file search shortcut until cleared");
+                panel.Shortcuts = panel.Shortcuts with { InMore = [Feature.FileSearch] };
+                panel.UpdateShortcutHints();
                 panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var menu = panel.More.ContextMenu!;
                 var item = menu.Items.OfType<MenuItem>().Single(i => i.Tag is Feature.FileSearch);
@@ -120,15 +137,24 @@ internal static partial class Checks
                 item.ApplyTemplate();
                 var keyText = item.Template.FindName("Shortcut", item) as TextBlock;
                 Expect(keyText?.Text == (cleared ? "" : "Ctrl+J") &&
-                    (cleared ? item.ToolTip == null : item.ToolTip is "Ctrl+J / Alt+F7") &&
-                    (find.ToolTip as string)?.Contains("Ctrl+J") == !cleared,
-                    "More and the header reflect edited and cleared file shortcuts immediately");
+                    item.ToolTip == null && item.Header is "找个东西" &&
+                    !find.IsVisible, "moving to More preserves bindings without a duplicate in the header");
                 menu.IsOpen = false;
             }
             panel.Shortcuts = KeyMap.Default.WithPins([Feature.Search]).WithRemoval(true);
             panel.UpdateShortcutHints();
-            Expect(!find.IsVisible && !panel.More.IsVisible && panel.WebSearch.IsVisible,
-                "local file lookup can be removed independently of web search");
+            panel.UpdateLayout();
+            Expect(!find.IsVisible && panel.More.IsVisible && panel.WebSearch.IsVisible,
+                "removing local file lookup keeps web search and the More drop target");
+            panel.PressHomeIcon(panel.Favorites, panel.WebSearch.TranslatePoint(
+                new Point(panel.WebSearch.ActualWidth / 2, panel.WebSearch.ActualHeight / 2), panel));
+            var target = panel.More.TranslatePoint(new Point(panel.More.ActualWidth / 2, panel.More.ActualHeight / 2), panel);
+            Expect(panel.MoveHomeIcon(target) && panel.ReleaseHomeIcon(target), "drop web search into empty More");
+            panel.UpdateLayout();
+            panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Expect(panel.More.ContextMenu is { IsOpen: true } collected && collected.Items.OfType<MenuItem>()
+                .Single().Tag is Feature.Search, "the empty menu accepts its first tool");
+            panel.More.ContextMenu!.IsOpen = false;
         }
         finally
         {

@@ -1,8 +1,9 @@
 <Window x:Class="Luobi.Studio" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:local="clr-namespace:Luobi"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="{DynamicResource Text.Studio}" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
- Width="584" Height="390" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Width="584" Height="328" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
  FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}"
  TextOptions.TextFormattingMode="Display" UseLayoutRounding="True"
  PreviewKeyDown="StudioKey">
@@ -15,7 +16,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="8"
+      <Border x:Name="box" Background="{TemplateBinding Background}"
               Padding="{TemplateBinding Padding}" BorderThickness="1">
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
@@ -36,44 +37,65 @@
   <Style x:Key="Glyph" TargetType="Path">
    <Setter Property="Stroke" Value="{DynamicResource Ink}"/>
    <Setter Property="StrokeThickness" Value="1.6"/>
-   <Setter Property="StrokeStartLineCap" Value="Round"/>
-   <Setter Property="StrokeEndLineCap" Value="Round"/>
-   <Setter Property="StrokeLineJoin" Value="Round"/>
+   <Setter Property="StrokeStartLineCap" Value="Square"/>
+   <Setter Property="StrokeEndLineCap" Value="Square"/>
+   <Setter Property="StrokeLineJoin" Value="Miter"/>
    <Setter Property="Width" Value="20"/>
    <Setter Property="Height" Value="20"/>
   </Style>
  </Window.Resources>
 
- <Border Margin="12" CornerRadius="20" BorderThickness="1" BorderBrush="{DynamicResource Edge}"
-         Background="{DynamicResource Paper}" Padding="24,18,24,20">
-  <Border.Effect><DropShadowEffect ShadowDepth="3" BlurRadius="14" Opacity=".2"/></Border.Effect>
+ <local:PixelFrame Margin="12" BorderThickness="1" BorderBrush="{DynamicResource Ink}"
+         Background="{DynamicResource Paper}" Padding="20,14,20,18">
   <DockPanel>
-   <Border DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,10">
+   <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,10">
+    <Button x:Name="Reset" DockPanel.Dock="Right" Content="{DynamicResource Text.Defaults}" Padding="9,5"
+            Click="ResetClick" Foreground="{DynamicResource Subtle}"/>
     <TextBlock Text="{DynamicResource Text.Appearance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
-   </Border>
-   <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,8,0,0">
-    <Button x:Name="Reset" Content="{DynamicResource Text.Defaults}" Padding="3,6" Click="ResetClick" Foreground="{DynamicResource Subtle}"/>
-    <Button x:Name="Apply" DockPanel.Dock="Right" Content="{DynamicResource Text.Apply}" Background="{DynamicResource Ink}"
-            Foreground="{DynamicResource Paper}" Padding="22,8" Click="ApplyClick"/>
-    <Button DockPanel.Dock="Right" Content="{DynamicResource Text.Cancel}" Padding="16,8" Margin="0,0,6,0" IsCancel="True"/>
    </DockPanel>
-   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-    <StackPanel>
-     <Border x:Name="Preview" CornerRadius="14" Background="{DynamicResource Stage}" Padding="12" IsHitTestVisible="False">
+   <Grid x:Name="Controls" DockPanel.Dock="Bottom" Margin="0,14,0,0">
+    <Grid.ColumnDefinitions>
+     <ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border x:Name="Themes" Height="36" Background="{DynamicResource Wash}" Padding="3"
+            AutomationProperties.Name="{DynamicResource Text.Theme}">
+     <UniformGrid Rows="1">
+      <Button x:Name="LightMode" Content="{DynamicResource Text.Light}" Padding="2" Click="ModeClick"/>
+      <Button x:Name="DarkMode" Content="{DynamicResource Text.Dark}" Padding="2" Click="ModeClick"/>
+      <Button x:Name="IvoryMode" Content="{DynamicResource Text.Ivory}" Padding="2" Click="ModeClick"/>
+     </UniformGrid>
+    </Border>
+    <Border x:Name="Languages" Grid.Column="2" Height="36" Background="{DynamicResource Wash}" Padding="3"
+            AutomationProperties.Name="{DynamicResource Text.Language}">
+     <UniformGrid Rows="1">
+      <Button x:Name="Chinese" Content="{DynamicResource Text.Chinese}" Padding="2" Click="LanguageClick"/>
+      <Button x:Name="English" Content="English" Padding="2" Click="LanguageClick"/>
+     </UniformGrid>
+    </Border>
+    <StackPanel x:Name="Actions" Grid.Column="3" Height="36" Orientation="Horizontal" HorizontalAlignment="Right" Margin="12,0,0,0">
+     <Button x:Name="Cancel" Content="{DynamicResource Text.Cancel}" MinWidth="62" Margin="0,0,6,0" IsCancel="True"/>
+     <Button x:Name="Apply" Content="{DynamicResource Text.Apply}" Background="{DynamicResource Ink}" MinWidth="70"
+             Foreground="{DynamicResource Paper}" IsDefault="True" Click="ApplyClick"/>
+    </StackPanel>
+   </Grid>
+     <Border x:Name="Preview" Background="{DynamicResource Stage}" Padding="12" IsHitTestVisible="False">
       <Viewbox MaxHeight="150" Stretch="Uniform">
-       <Border CornerRadius="21" BorderBrush="{DynamicResource Edge}" BorderThickness="1" Background="{DynamicResource Paper}">
+       <local:PixelFrame BorderBrush="{DynamicResource Ink}" BorderThickness="1" Background="{DynamicResource Paper}">
          <Grid Width="460" Height="214" Margin="18,8">
           <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Orientation="Horizontal">
-           <Rectangle Width="20" Height="20" Fill="{DynamicResource Ink}" Margin="0,0,18,0">
-            <Rectangle.OpacityMask><ImageBrush ImageSource="Mark.png"/></Rectangle.OpacityMask>
-           </Rectangle>
+           <Image Width="20" Height="20" Margin="0,0,18,0" Source="{x:Static local:Wordmark.Bolt}"
+                  RenderOptions.BitmapScalingMode="NearestNeighbor"/>
            <Path x:Name="AppearancePreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
            <Path x:Name="PinPreview" Style="{StaticResource Glyph}" Stretch="Uniform" Margin="18,0"/>
            <Path x:Name="TranslationPreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
           </StackPanel>
           <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal">
-           <Border Background="{DynamicResource Wash}" CornerRadius="8" Padding="10,4" Margin="0,0,14,0">
+           <Border Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
             <Path x:Name="TypingPreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
+           </Border>
+           <Border Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
+            <TextBlock Text="{DynamicResource Text.Tip}" FontWeight="SemiBold"/>
            </Border>
            <Path Style="{StaticResource Glyph}" Data="M4,10 h0.1 M10,10 h0.1 M16,10 h0.1" StrokeThickness="3"/>
            <Path Style="{StaticResource Glyph}" Data="M4,10 L16,10" Margin="18,0,6,0"/>
@@ -84,28 +106,9 @@
            <Path x:Name="CapturePreview" Style="{StaticResource Glyph}" Stretch="Uniform" Margin="18,0"/>
           </StackPanel>
          </Grid>
-       </Border>
+       </local:PixelFrame>
       </Viewbox>
      </Border>
-     <Border Margin="0,10,0,10" Height="1" Background="{DynamicResource Edge}"/>
-     <WrapPanel Orientation="Horizontal">
-      <Border Background="{DynamicResource Wash}" CornerRadius="10" Padding="3" Margin="0,0,18,6"
-              AutomationProperties.Name="{DynamicResource Text.Theme}">
-       <StackPanel Orientation="Horizontal">
-        <Button x:Name="LightMode" Content="{DynamicResource Text.Light}" Padding="14,4" Click="ModeClick"/>
-        <Button x:Name="DarkMode" Content="{DynamicResource Text.Dark}" Padding="14,4" Click="ModeClick"/>
-        <Button x:Name="IvoryMode" Content="{DynamicResource Text.Ivory}" Padding="14,4" Click="ModeClick"/>
-       </StackPanel>
-      </Border>
-      <Border Background="{DynamicResource Wash}" CornerRadius="10" Padding="3" AutomationProperties.Name="{DynamicResource Text.Language}">
-       <StackPanel Orientation="Horizontal">
-        <Button x:Name="Chinese" Content="{DynamicResource Text.Chinese}" Padding="14,4" Click="LanguageClick"/>
-        <Button x:Name="English" Content="English" Padding="14,4" Click="LanguageClick"/>
-       </StackPanel>
-      </Border>
-     </WrapPanel>
-    </StackPanel>
-   </ScrollViewer>
   </DockPanel>
- </Border>
+ </local:PixelFrame>
 </Window>

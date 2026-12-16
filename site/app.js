@@ -148,15 +148,41 @@
   };
   const tutorial = $('#tutorial');
   const video = $('#tutorial video');
-  $('#watch').onclick = () => {
-    tutorial.showModal();
-    $('#tutorial a').hidden = true;
+  const direct = $('#video-file');
+  function play() {
+    direct.hidden = true;
     video.play().catch(error => {
-      if (error.name !== 'AbortError') $('#tutorial a').hidden = false;
+      if (error.name !== 'AbortError') direct.hidden = false;
     });
+  }
+  $('#watch').onclick = $('#demo-watch').onclick = () => {
+    tutorial.showModal();
+    if (location.protocol !== 'file:') {
+      for (const track of video.textTracks) track.mode = track.language === t('zh', 'en') ? 'showing' : 'disabled';
+    }
+    play();
   };
-  video.onerror = () => { $('#tutorial a').hidden = false; };
+  const chapters = [...all('.chapters button')];
+  for (const chapter of chapters) chapter.onclick = () => {
+    video.currentTime = Number(chapter.dataset.time);
+    play();
+  };
+  video.ontimeupdate = () => {
+    const current = chapters.filter(chapter => Number(chapter.dataset.time) <= video.currentTime).pop();
+    for (const chapter of chapters) {
+      if (chapter === current) chapter.setAttribute('aria-current', 'time');
+      else chapter.removeAttribute('aria-current');
+    }
+  };
+  video.onerror = () => { direct.hidden = false; };
   tutorial.onclose = () => video.pause();
+  $('.film-note a').onclick = event => {
+    tutorial.close();
+    if (location.hash === '#preview') {
+      event.preventDefault();
+      showPage(true);
+    }
+  };
   for (const popup of [reader, download, support, tutorial]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;
@@ -173,6 +199,7 @@
   }
 
   function showPage(navigate = false) {
+    if (tutorial.open) tutorial.close();
     const current = page();
     const home = current === 'home';
     const preview = location.hash === '#preview';
@@ -201,8 +228,14 @@
   window.addEventListener('hashchange', () => showPage(true));
 
   for (const node of all('[data-en]')) node.dataset.zh = node.textContent;
+  for (const node of all('[data-label]')) node.dataset.zhLabel = node.getAttribute('aria-label');
   function translate() {
     for (const node of all('[data-en]')) node.textContent = t(node.dataset.zh, node.dataset.en);
+    for (const node of all('[data-label]')) {
+      const label = t(node.dataset.zhLabel, node.dataset.label);
+      node.setAttribute('aria-label', label);
+      if (node.matches('button')) node.title = label;
+    }
     description.content = t(chineseDescription, 'Lefty is a bilingual writing assistant for Windows and macOS. Jot down ideas, capture text from your screen and edit drafts on your device.');
     $('#home h1 a').setAttribute('aria-label', t('左助 · Lefty', 'Lefty'));
     language.lang = t('en', 'zh-CN');
@@ -217,6 +250,7 @@
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
     selectPlatform(platform);
     showPage();
+    document.dispatchEvent(new Event('lefty-language'));
   }
   language.onclick = () => {
     document.documentElement.lang = t('en', 'zh-CN');

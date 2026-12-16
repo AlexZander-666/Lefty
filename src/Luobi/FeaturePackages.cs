@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using Microsoft.Win32.SafeHandles;
 
 namespace Luobi;
@@ -45,14 +46,53 @@ internal static class FeaturePackages
     {
         Feature.Qr => new Bundle(AppContext.BaseDirectory, Qr),
         Feature.Record => new Bundle(AppContext.BaseDirectory, Recording),
+        Feature.Voice => new Bundle(AppContext.BaseDirectory, [Recording[0]]),
         _ => null
     };
 
-    internal static bool Supported(Feature feature) => For(feature) != null;
+    internal static bool Supported(Feature feature) => feature is Feature.Qr or Feature.Record;
     internal static bool Installed(Feature feature) => For(feature)?.Installed() == true;
-    internal static bool Remove(Feature feature) => !Program.Testing && For(feature)?.Remove() == true;
-    internal static Task<bool> InstallAsync(Feature feature, CancellationToken token) =>
-        !Program.Testing && For(feature) is { } bundle ? bundle.InstallAsync(token) : Task.FromResult(false);
+    // NAudio.Core is also used to process dictation. Removing recording must
+    // never break the microphone in an otherwise working installation.
+    internal static bool Remove(Feature feature) => !Program.Testing && Supported(feature) &&
+        (feature == Feature.Record ? new Bundle(AppContext.BaseDirectory, [Recording[1]]) : For(feature)!).Remove();
+
+    internal static Task<bool> EnsureAsync(Window owner, Appearance style, Feature feature, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || For(feature) is not { } bundle) return Task.FromResult(false);
+        if (bundle.Installed()) return Task.FromResult(true);
+        if (Program.Testing || !owner.IsVisible) return Task.FromResult(false);
+        if (bundle.BlockedFile() is { } blocked)
+        {
+            Confirmation.Notify(owner, style, style.English
+                ? $"Lefty couldn't verify {blocked}. The existing file was kept. Close Lefty and extract a fresh copy of the app into a new folder."
+                : $"无法校验 {blocked}，原文件已保留。请先退出左助，将完整程序包重新解压到新目录。");
+            return Task.FromResult(false);
+        }
+        var name = feature == Feature.Qr ? "ZXing" : feature == Feature.Voice ? "NAudio.Core" : "NAudio";
+        var description = style.English
+            ? $"“{Features.Name(feature, true)}” needs {name}. Download it from NuGet now?"
+            : $"「{Features.Name(feature, false)}」缺少 {name} 组件。现在从 NuGet 下载吗？";
+        var dialog = new ComponentPrompt(owner, style, description, (_, stop) => bundle.InstallAsync(stop));
+        return Task.FromResult(dialog.Run(token));
+    }
+
+    internal static string? LocalFfmpeg() => FfmpegPackage.Local();
+
+    internal static Task<string?> EnsureFfmpegAsync(Window owner, Appearance style, CancellationToken token)
+    {
+        if (Program.Testing || !owner.IsVisible || token.IsCancellationRequested) return Task.FromResult<string?>(null);
+        string? encoder = null;
+        var description = style.English
+            ? "Audio and animated recordings need FFmpeg. Download the verified Windows build now? Silent MP4 works without it."
+            : "录制声音或动图需要 FFmpeg。现在下载并校验 Windows 版吗？无声 MP4 可直接录制。";
+        var dialog = new ComponentPrompt(owner, style, description, async (progress, stop) =>
+        {
+            encoder = await FfmpegPackage.InstallAsync(progress, stop).ConfigureAwait(false);
+            return encoder != null;
+        });
+        return Task.FromResult(dialog.Run(token) ? encoder : null);
+    }
 
     internal sealed class Bundle(string directory, Package[] packages, HttpClient? client = null)
     {
@@ -86,6 +126,22 @@ internal static class FeaturePackages
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        }
+
+        internal string? BlockedFile()
+        {
+            foreach (var package in packages)
+            {
+                try
+                {
+                    string path = Target(package);
+                    if (!Exists(path)) continue;
+                    using var file = File.OpenRead(path);
+                    if (!Matches(file, package)) return package.FileName;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return package.FileName; }
+            }
+            return null;
         }
 
         // Hash and mark the same exclusive handle for deletion. No path-based

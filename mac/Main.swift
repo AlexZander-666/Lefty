@@ -104,7 +104,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     private func updateLanguage() {
         tutorial?.close()
         let name = style.l("左助", "Lefty")
-        item?.button?.image = LuobiMark.template(18, label: name)
+        item?.button?.image = LuobiMark.image(18, label: name)
         item?.button?.setAccessibilityLabel(name)
         item?.button?.toolTip = registry.active.count < shortcuts.global.count ? conflict : name
         // Keep standard text editing commands available in an accessory app.
@@ -127,22 +127,22 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
                 menu.addItem(withTitle: conflict, action: nil, keyEquivalent: "")
                 menu.addItem(.separator())
             }
-            func add(_ command: LeftyCommand, to parent: NSMenu, title: String? = nil) {
+            func add(_ command: LeftyCommand, to parent: NSMenu) {
                 guard shortcuts.enabled(command) else { return }
                 let active = Set(registry.active.keys)
-                let name = title ?? command.name(style)
+                let name = command.name(style)
                 let item = parent.addItem(withTitle: name + shortcuts.hint(command, registered: active),
                                           action: #selector(menuCommand(_:)), keyEquivalent: "")
-                item.toolTip = name + shortcuts.hint(command, all: true, registered: active)
+                item.toolTip = command.name(style) + shortcuts.hint(command, all: true, registered: active)
                 item.representedObject = command.rawValue
                 item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: command.name(style))
                 item.target = self
             }
             add(.write, to: menu)
             add(.recent, to: menu)
-            add(.workspace, to: menu, title: style.l("打开工作台", "Open Workspace"))
+            add(.workspace, to: menu)
             add(.scan, to: menu)
-            let images = NSMenu(title: style.l("截图与录屏", "Capture & Record"))
+            let images = NSMenu(title: style.l("拍点啥", "Screen Grabs"))
             for action in LeftyCommand.captureTools {
                 add(action, to: images)
             }

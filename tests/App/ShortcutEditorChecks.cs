@@ -38,10 +38,24 @@ internal static partial class Checks
             view.Arrange(new Rect(0, 0, width, height));
             if (capture is { } feature) Click(KeyButton(editor, feature));
             view.UpdateLayout();
-            Expect(editor.Rows.Children.Count == (name.StartsWith("favorites") ? Features.All.Count(Features.CanPin) : Features.All.Length) &&
+            Expect(editor.Rows.Children.OfType<DockPanel>().Count() == (name.StartsWith("favorites") ? Features.All.Count(Features.CanPin) : Features.All.Length) &&
                 editor.Rows.ActualWidth > 240 &&
+                editor.Filter.ActualWidth >= width - 105 &&
                 editor.Apply.ActualWidth > 50 && editor.Apply.TranslatePoint(new Point(), view).Y < height - 30,
                 "shortcut layout " + name);
+            var header = editor.MoveArea;
+            var top = header.TranslatePoint(new Point(), view);
+            var aboveTabs = VisualTreeHelper.HitTest(view, new Point(width / 2, top.Y + 5))?.VisualHit;
+            var besideTabs = VisualTreeHelper.HitTest(view, new Point(view.ActualWidth - 8, top.Y + 26))?.VisualHit;
+            var listTop = editor.ListScroll.TranslatePoint(new Point(), view).Y;
+            var filterBottom = editor.Filter.TranslatePoint(new Point(0, editor.Filter.ActualHeight), view).Y;
+            Expect((editor.Message.Text.Length != 0 || editor.Message.Visibility == Visibility.Collapsed) &&
+                listTop - filterBottom is >= 0 and < 14, "no reserved instructions under either tab " + name);
+            Expect(editor.FindName("SelectionHint") == null && top.Y <= 14 && top.X <= 14 &&
+                header.ActualWidth >= width - 30 &&
+                aboveTabs == header && besideTabs == header &&
+                editor.Filter.TranslatePoint(new Point(), view).Y >= top.Y + header.ActualHeight - 1,
+                $"full-width draggable header {name} {top} {header.RenderSize}");
             if (snapshots == null) return;
             var image = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
             image.Render(view);
@@ -52,13 +66,21 @@ internal static partial class Checks
         }
 
         int calls = 0;
+        double offset = 0;
+        for (int i = 0; i < 8; i++) offset = WheelScroll.Destination(offset, -15, 3, 300, 500);
+        Expect(offset == WheelScroll.Destination(0, -120, 3, 300, 500) && offset == 48 &&
+            WheelScroll.Destination(offset, 240, 3, 300, 500) == 0 &&
+            WheelScroll.Destination(offset, -240, -1, 300, 500) == 500,
+            "precision wheels, multi-detent input and page settings preserve bounded pixel distances");
         var defaults = KeyMap.Default;
         Expect(defaults.Valid && defaults.Entry.ToString() == "Ctrl+1" && defaults.Recent.ToString() == "Ctrl+2" &&
             defaults.Desk.ToString() == "Ctrl+3" && defaults.Scan.ToString() == "Ctrl+4" &&
             defaults.Save.ToString() == "Ctrl+S" &&
-            defaults.Simulate.ToString() == "Ctrl+F" && Features.All.SelectMany(defaults.KeysFor).All(c =>
-                c.Modifiers == ModifierKeys.Control && "WRSF1234".Contains(c.ToString().Last())),
-            "all defaults use Control and one left-hand key");
+            defaults.Simulate.ToString() == "Ctrl+F" && Features.All.All(f => defaults.KeysFor(f) is [var c] &&
+                (c.Modifiers == ModifierKeys.Control || c.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)) &&
+                "QWERTASDFGZXCVB12345".Contains(c.ToString().Last())) &&
+            Features.All.SelectMany(defaults.KeysFor).Distinct().Count() == Features.All.Length,
+            "every available command has a distinct, single left-hand shortcut");
         var parked = defaults.WithPins([Feature.Pick, Feature.Deliver, Feature.Help, Feature.Undo, Feature.Clear, Feature.Scan]);
         Expect(parked.Valid && parked.Pins.SequenceEqual(new[] { Feature.Scan }) &&
             !parked.Registrations().Any(r => r.Action == Feature.Pick) &&
@@ -99,14 +121,14 @@ internal static partial class Checks
                 "reserved edit shortcut explains why it cannot be assigned");
             Expect(editor.Record(Key.Escape, ModifierKeys.None) && editor.Apply.IsEnabled && editor.Value == initial,
                 "escape cancels one recording");
-            foreach (var key in new[] { Key.D, Key.Q })
+            foreach (var key in new[] { Key.H, Key.J })
             {
                 Start(Feature.Entry);
                 editor.Record(key, ModifierKeys.Control);
                 Expect(editor.Apply.IsEnabled && editor.Value.Entry == new Chord(key, ModifierKeys.Control),
                     "inactive target bindings leave the global shortcut available " + key);
             }
-            foreach (var key in new[] { Key.F, Key.R, Key.W })
+            foreach (var key in new[] { Key.F, Key.R, Key.W, Key.D, Key.Q })
             {
                 Start(Feature.Entry);
                 editor.Record(key, ModifierKeys.Control);
@@ -125,22 +147,38 @@ internal static partial class Checks
             Expect(editor.Value.Entry == defaults.Entry && initial.Entry.Key == Key.K && calls == 0,
                 "restoring defaults is staged until apply");
             const Feature entry = Feature.Entry;
-            Click(KeyButton(editor, entry, "add"));
+            static bool SingleBindingRow(DockPanel row)
+            {
+                var controls = row.Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<Button>()).ToArray();
+                return controls.Count(b => b.Tag is "bind0") == 1 &&
+                    controls.All(b => b.Tag is "bind0" or "remove0") &&
+                    !row.Children.OfType<Button>().Any(b => b.Tag is "add");
+            }
+            Expect(editor.Rows.Children.OfType<DockPanel>().All(SingleBindingRow),
+                "each action exposes exactly one binding and no add button");
+            Start(entry);
             editor.Record(Key.F1, ModifierKeys.Control);
-            Click(KeyButton(editor, entry, "add"));
+            Expect(editor.Value.KeysFor(entry).Single() == new Chord(Key.F1, ModifierKeys.Control) &&
+                !editor.Value.Registrations().Any(r => r.Hotkey == defaults.Entry),
+                "reassigning an action replaces its previous global shortcut");
+            Start(entry);
             editor.Record(Key.NumPad9, ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift);
-            Expect(editor.Value.KeysFor(entry).Length == 3 && editor.Apply.IsEnabled, "add function and numpad aliases");
-            Render(editor, "shortcuts-aliases", 390, 450);
+            Expect(editor.Value.KeysFor(entry).Single().Key == Key.NumPad9 && editor.Apply.IsEnabled,
+                "a multi-modifier chord is one replacement, not an additional binding");
+            Render(editor, "shortcuts-replaced", 390, 450);
             editor.Filter.Text = "numpad9";
             Expect(editor.Rows.Children.Cast<FrameworkElement>().Count(row => row.Visibility == Visibility.Visible) == 1,
-                "find actions by alternative shortcuts");
-            editor.Filter.Clear();
-            Click(KeyButton(editor, entry, "remove1"));
+                "find an action by its replacement shortcut");
             Click(KeyButton(editor, entry, "remove0"));
-            Expect(editor.Value.KeysFor(entry).Single().Key == Key.NumPad9, "delete one alias without losing others");
-            Start(Feature.Entry);
+            Expect(editor.Value.KeysFor(entry).Length == 0 && editor.NoResults.Visibility == Visibility.Visible,
+                "clearing the only binding refreshes a hotkey filter");
+            editor.Filter.Clear();
+            Expect(KeyButton(editor, entry).Content is "设置快捷键", "a cleared action offers one assignment button");
+            Start(entry);
+            editor.Record(Key.F1, ModifierKeys.Control);
+            Start(entry);
             editor.Record(Key.Delete, ModifierKeys.None);
-            Expect(editor.Value.KeysFor(entry).Length == 0 && editor.Apply.IsEnabled, "can unbind the last shortcut");
+            Expect(editor.Value.KeysFor(entry).Length == 0 && editor.Apply.IsEnabled, "Delete clears the assigned shortcut");
             Start(Features.All[^1]);
             editor.Record(Key.F24, ModifierKeys.Alt);
             Expect(editor.Value.KeysFor(Features.All[^1]).First().Key == Key.F24 && editor.Apply.IsEnabled,
@@ -192,39 +230,41 @@ internal static partial class Checks
             var style = Appearance.Default with { English = true, Dark = dark, Ivory = !dark };
             var other = new ShortcutEditor(style, initial, _ => { calls++; return null; });
             Render(other, dark ? "shortcuts-dark" : "shortcuts-ivory", dark ? 390 : other.Width, dark ? 390 : other.Height, Feature.Simulate);
-            Expect(other.Title == "Keyboard shortcuts" && ((string)other.KeysPage.ToolTip).StartsWith("Select an action") &&
+            Expect(other.Title == "Hotkeys" && other.KeysPage.ToolTip == null &&
+                AutomationProperties.GetHelpText(other.KeysPage).StartsWith("Select an action") &&
                 (string)other.Apply.Content == "Apply" && (string)other.Cancel.Content == "Cancel" &&
-                (string)other.Reset.Content == "Reset to defaults" && other.Message.Text.StartsWith("Press Esc") &&
+                (string)other.Reset.Content == "Reset to defaults" && other.Message.Text.Length == 0 &&
                 AutomationProperties.GetName(KeyButton(other, Feature.Simulate)).Contains("Press keys"),
                 "English shortcut actions, recording prompt and accessibility label");
+            if (dark)
+            {
+                other.ToggleRow(Feature.Desk);
+                other.ToggleRow(Feature.Scan);
+                Render(other, "shortcuts-multi-dark", 390, 420);
+                Expect(other.DoneSelecting.Visibility == Visibility.Visible && other.Apply.IsEnabled,
+                    "multi-selection ends shortcut recording without changing bindings");
+                Click(other.DoneSelecting);
+            }
             Click(other.Cancel);
             Expect(calls == 2, "cancel discards shortcuts without registration");
         }
 
         var pins = new[] { Feature.Entry, Feature.Recent };
-        Window? owner = null;
-        var favorites = new ShortcutEditor(Appearance.Default, initial.WithPins(pins), value => { submitted = value; return null; },
-            true, window => owner = window);
+        var favorites = new ShortcutEditor(Appearance.Default, initial.WithPins(pins), value => { submitted = value; return null; }, true);
         try
         {
             Render(favorites, "favorites", favorites.Width, favorites.Height);
-            Click(favorites.Downloads);
-            Expect(owner == favorites && favorites.Downloads.IsEnabled && favorites.Downloads.Content is "功能下载" &&
-                ((string)favorites.PinsPage.ToolTip).Contains("独立组件"), "downloads open from Favorites with the editor as owner");
             Click(ShortcutControl<Button>(favorites, pins[1], "up"));
             Expect(favorites.Value.Pins.SequenceEqual(pins.Reverse()), "change favorite order");
             Click(favorites.ClearPins);
             Expect(!favorites.Value.Pins.Any() && favorites.Value.Entry == initial.Entry, "empty favorites preserve shortcuts");
-            var check = ShortcutControl<CheckBox>(favorites, pins[0], "pin");
-            check.IsChecked = true;
-            check.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Click(ShortcutControl<Button>(favorites, pins[0], "pin"));
             Expect(favorites.Value.Pins.SequenceEqual(new[] { pins[0] }), "re-add a removed favorite");
             void ToggleTyping(bool enabled)
             {
-                var startTyping = ShortcutControl<CheckBox>(favorites, Feature.StartTyping, "pin");
-                startTyping.IsChecked = enabled;
-                startTyping.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
-                Expect(ShortcutControl<CheckBox>(favorites, Feature.Simulate, "pin").IsChecked == enabled,
+                Click(ShortcutControl<Button>(favorites, Feature.StartTyping, "pin"));
+                Expect(favorites.Value.Pins.Contains(Feature.Simulate) == enabled &&
+                    ShortcutControl<Button>(favorites, Feature.Simulate, "pin").Content is string mark && mark == (enabled ? "★" : "☆"),
                     "typing and its confirmation shortcut are selected as a pair");
             }
             ToggleTyping(true);
@@ -247,7 +287,7 @@ internal static partial class Checks
                 }, DispatcherPriority.ApplicationIdle);
                 bool applied = settings.TryApply(remove);
                 answer.Abort();
-                Expect(warning == "这样会移除所有‘常用功能’以外的所有功能哦", "explicit removal warning");
+                Expect(warning == "未标星的功能和快捷键会停用，并卸载对应独立组件。是否继续？", "explicit removal warning");
                 return applied;
             }
             submitted = null;
@@ -265,17 +305,25 @@ internal static partial class Checks
             }
             finally { removed.Close(); }
             var restored = new ShortcutEditor(Appearance.Default with { English = true, Dark = true }, favorites.Value,
-                value => { submitted = value; return null; }, true, window => owner = window);
+                value => { submitted = value; return null; }, true);
             try
             {
                 Render(restored, "favorites-removed-dark", 390, 420);
-                Expect(restored.Title == "Favorites" && restored.RemoveUnused.Content is "Restore all features" &&
-                    restored.Downloads.Content is "Downloads",
+                Expect(restored.Title == "My Faves" && restored.RemoveUnused.Content is "Restore all features" &&
+                    restored.RemoveUnused.IsEnabled,
                     "English recovery route is available after removal");
-                var restoreEntry = ShortcutControl<CheckBox>(restored, Feature.Entry, "pin");
+                restored.ToggleRow(Feature.Voice);
+                restored.ToggleRow(Feature.Scan);
+                Render(restored, "favorites-multi-dark", 390, 420);
+                var voice = restored.Rows.Children.OfType<DockPanel>().Single(row => row.Tag is Feature.Voice);
+                var shortcut = voice.Children.OfType<DockPanel>().Single().Children.OfType<WrapPanel>().Single()
+                    .Children.OfType<TextBlock>().Single(t => t.Text == "Ctrl+W");
+                Expect(shortcut.TextWrapping == TextWrapping.NoWrap && shortcut.ActualWidth >= 40 &&
+                    shortcut.ActualHeight < 25, "a narrow multi-select row keeps Ctrl+W together");
+                Click(restored.DoneSelecting);
+                var restoreEntry = ShortcutControl<Button>(restored, Feature.Entry, "pin");
                 Expect(AutomationProperties.GetHelpText(restoreEntry).Contains("Removed"), "removed item explains restoration");
-                restoreEntry.IsChecked = true;
-                restoreEntry.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Click(restoreEntry);
                 Expect(restored.TryApply() && submitted is { Removed: true } && submitted.Enabled(Feature.Entry) &&
                     !submitted.Enabled(Feature.Recent), "restore just one feature without prompting or enabling others");
             }

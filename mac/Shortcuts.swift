@@ -48,7 +48,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
     case write, recent, workspace, scan, editClipboard, pinClipboard, pinText, arrangePins, whiteboard
     case recordGIF, recordAPNG, recordScreen, settings, tutorial, voicePacks, updates
     case save, showWorkspace, copyRecent, clearRecent, voice, appearance
-    case revise, simulate, pin, undo, clear, copy, hide, guide, restore
+    case revise, simulate, pin, undo, clear, hide, guide, restore
     case comma, wrap, trim, pinCapture, copyImage, copyText, annotate, readTable, restoreText
     case stitch, splitRows, splitColumns, saveCapture, readQR
 
@@ -76,13 +76,66 @@ enum LeftyCommand: String, CaseIterable, Codable {
             return .global
         case .showWorkspace: return .quick
         case .copyRecent, .clearRecent: return .recent
-        case .voice, .appearance, .save, .revise, .simulate, .pin, .undo, .clear, .copy, .hide, .guide, .restore:
+        case .voice, .appearance, .save, .revise, .simulate, .pin, .undo, .clear, .hide, .guide, .restore:
             return .editors
         case .comma, .wrap, .trim: return .correction
         case .pinCapture, .copyImage, .copyText, .annotate, .readTable, .restoreText,
              .stitch, .splitRows, .splitColumns, .saveCapture, .readQR: return .capture
         }
     }
+    // No Command chords. Control-Option is reserved here for local actions
+    // so Carbon never registers the VoiceOver modifier across applications.
+    var defaultKey: KeyChord {
+        let shift = UInt32(controlKey | shiftKey)
+        let option = UInt32(controlKey | optionKey)
+        switch self {
+        case .write: return KeyChord("1")
+        case .recent: return KeyChord("2")
+        case .workspace: return KeyChord("3")
+        case .scan: return KeyChord("4")
+        case .editClipboard: return KeyChord("E", shift)
+        case .pinClipboard: return KeyChord("V", shift)
+        case .pinText: return KeyChord("D", shift)
+        case .arrangePins: return KeyChord("G", shift)
+        case .whiteboard: return KeyChord("2", shift)
+        case .recordGIF: return KeyChord("Z", shift)
+        case .recordAPNG: return KeyChord("X", shift)
+        case .recordScreen: return KeyChord("3", shift)
+        case .settings: return KeyChord("Q", shift)
+        case .tutorial: return KeyChord("1", shift)
+        case .voicePacks: return KeyChord("W", shift)
+        case .updates: return KeyChord("5", shift)
+        case .save: return KeyChord("S")
+        case .showWorkspace: return KeyChord("Q")
+        case .copyRecent: return KeyChord("D")
+        case .clearRecent: return KeyChord("2", option)
+        case .voice: return KeyChord("W")
+        case .appearance: return KeyChord("R")
+        case .revise: return KeyChord("E")
+        case .simulate: return KeyChord("F")
+        case .pin: return KeyChord("G")
+        case .undo: return KeyChord("Z")
+        case .clear: return KeyChord("X", option)
+        case .hide: return KeyChord("X")
+        case .guide: return KeyChord("5")
+        case .restore: return KeyChord("R", shift)
+        case .comma: return KeyChord("C", option)
+        case .wrap: return KeyChord("W", option)
+        case .trim: return KeyChord("T", option)
+        case .pinCapture: return KeyChord("T", shift)
+        case .copyImage: return KeyChord("C", shift)
+        case .copyText: return KeyChord("S", shift)
+        case .annotate: return KeyChord("A", option)
+        case .readTable: return KeyChord("F", option)
+        case .restoreText: return KeyChord("R", option)
+        case .stitch: return KeyChord("4", shift)
+        case .splitRows: return KeyChord("3", option)
+        case .splitColumns: return KeyChord("4", option)
+        case .saveCapture: return KeyChord("S", option)
+        case .readQR: return KeyChord("Q", option)
+        }
+    }
+
     var parent: LeftyCommand? {
         switch scope {
         case .quick: return .write
@@ -93,6 +146,90 @@ enum LeftyCommand: String, CaseIterable, Codable {
         }
     }
     func name(_ style: Appearance) -> String {
+        let l = style.l
+        switch self {
+        case .write: return l("说写就写", "Jot It Down")
+        case .recent: return l("最近", "Memory Lane")
+        case .workspace: return l("闪现", "Peekaboo")
+        case .scan: return l("截个der", "Snap It")
+        case .editClipboard: return l("改改这张", "Touch It Up")
+        case .pinClipboard: return l("贴张图", "Stick a Pic")
+        case .pinText: return l("贴句话", "Stick a Note")
+        case .arrangePins: return l("排排坐", "Line ’Em Up")
+        case .whiteboard: return l("随便画", "Doodle Away")
+        case .recordGIF: return l("GIF 来五秒", "GIF Me 5s")
+        case .recordAPNG: return l("APNG 来五秒", "APNG in 5s")
+        case .recordScreen: return l("开录", "Roll Camera")
+        case .settings: return l("好喜欢 · 一键搞定", "My Faves & Hotkeys")
+        case .tutorial: return l("动画教程", "Animated Tour")
+        case .voicePacks: return l("语音设置", "Voice Settings")
+        case .updates: return l("有新活吗", "What’s New?")
+        case .save: return l("保存", "Save")
+        case .showWorkspace: return l("回去开工", "Back to Work")
+        case .copyRecent: return l("复制所选", "Copy Selected")
+        case .clearRecent: return l("清空最近", "Clear Recent")
+        case .voice: return l("听我说", "Talk to Type")
+        case .appearance: return l("皮肤", "Make It Mine")
+        case .revise: return l("改个字", "Fix a Typo")
+        case .simulate: return l("不让粘贴？", "Type for Me")
+        case .pin: return l("钉住", "Pin It")
+        case .undo: return l("当我没说", "Take It Back")
+        case .clear: return l("清空这稿", "Clear This Draft")
+        case .hide: return l("躲一下", "Hide Away")
+        case .guide: return l("咋用啊", "How Do I…?")
+        case .restore: return l("打回原形", "Back to Basics")
+        case .comma: return l("逗一下", "Add a Pause")
+        case .wrap: return l("括起来", "Wrap It Up")
+        case .trim: return l("去掉尾巴", "Trim the Tail")
+        case .pinCapture: return l("贴这儿", "Stick It Here")
+        case .copyImage: return l("抄张图", "Copy Pic")
+        case .copyText: return l("全抄走", "Grab All Text")
+        case .annotate: return l("圈圈画画", "Mark It Up")
+        case .readTable: return l("表格搬家", "Grab the Table")
+        case .restoreText: return l("字回来", "Back to Text")
+        case .stitch: return l("一截到底", "The Long Shot")
+        case .splitRows: return l("上下分家", "Top & Bottom")
+        case .splitColumns: return l("左右分家", "Side by Side")
+        case .saveCapture: return l("存张图", "Save a Pic")
+        case .readQR: return l("扫个码", "Crack the QR")
+        }
+    }
+
+    // macOS has a single typing guide. Its menu label never dispatches the confirmation itself.
+    func menuName(_ style: Appearance) -> String {
+        self == .simulate ? style.l("真敲了啊", "Go for It") : name(style)
+    }
+
+    // Keep the literal descriptions searchable in both languages, independent of the UI locale.
+    func matches(_ query: String) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if term.isEmpty { return true }
+        var en = Appearance.standard
+        en.english = true
+        var labels = [name(.standard), name(en), description(.standard), description(en)]
+        switch self {
+        case .settings: labels += ["常用功能", "Favorites", "Keyboard shortcuts"]
+        case .write: labels.append("随手一记")
+        case .recent: labels.append("刚写了啥")
+        case .save: labels.append("存好顺便抄")
+        case .scan: labels.append("咔嚓")
+        case .appearance: labels += ["换身行头", "Language and theme"]
+        case .simulate: labels += ["替我敲", "模拟手动输入", menuName(.standard), menuName(en)]
+        case .pin: labels += ["钉住它", "置顶", "Pin Window"]
+        case .voicePacks: labels += ["调调嗓子", "语音输入设置", "Mic Check"]
+        case .tutorial: labels += ["带我飞", "Show Me Around"]
+        case .copyRecent: labels += ["抄这条", "复制所选记录", "Copy This One"]
+        case .clearRecent: labels += ["忘个精光", "Wipe the Slate"]
+        case .voice: labels += ["离线听写", "语音转文字", "Offline dictation"]
+        case .workspace: labels += ["打开工作台", "Open Workspace", "开工收工", "Clock In / Out"]
+        case .recordScreen: labels += ["录屏", "Record screen"]
+        case .stitch: labels += ["长图", "滚动长截图", "Scrolling capture"]
+        default: break
+        }
+        return labels.contains { $0.localizedCaseInsensitiveContains(term) }
+    }
+
+    func description(_ style: Appearance) -> String {
         let l = style.l
         switch self {
         case .write: return l("快写", "Quick Note")
@@ -107,7 +244,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .recordGIF: return l("框选录制 5 秒 GIF", "Record 5s GIF")
         case .recordAPNG: return l("框选录制 5 秒 APNG", "Record 5s APNG")
         case .recordScreen: return l("打开系统录屏工具", "macOS Recording")
-        case .settings: return l("常用功能与快捷键", "Favorites & Shortcuts")
+        case .settings: return l("功能与快捷键", "Features & Shortcuts")
         case .tutorial: return l("新手教程", "Getting Started")
         case .voicePacks: return l("离线听写设置", "Dictation Settings")
         case .updates: return l("检查更新", "Check for Updates")
@@ -122,7 +259,6 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .pin: return l("切换窗口置顶", "Toggle Always on Top")
         case .undo: return l("撤销", "Undo")
         case .clear: return l("清空草稿", "Clear Draft")
-        case .copy: return l("复制草稿", "Copy Draft")
         case .hide: return l("收起工作台", "Hide Workspace")
         case .guide: return l("使用指南", "Quick Guide")
         case .restore: return l("恢复默认外观", "Reset Appearance")
@@ -168,7 +304,6 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .pin: return "pin.circle"
         case .undo: return "arrow.uturn.backward"
         case .clear: return "trash"
-        case .copy: return "doc.on.doc"
         case .hide: return "minus"
         case .guide: return "questionmark.circle"
         case .restore: return "arrow.counterclockwise"
@@ -196,12 +331,36 @@ enum LeftyCommand: String, CaseIterable, Codable {
 
 struct Shortcuts: Codable, Equatable {
     private static let storage = "Luobi.keys.v2"
-    private var bindings: [String: [KeyChord]] = [
-        "write": [KeyChord("1")], "recent": [KeyChord("2")], "workspace": [KeyChord("3")],
-        "scan": [KeyChord("4")], "save": [KeyChord("S")], "voice": [KeyChord("W")],
-        "appearance": [KeyChord("R")], "revise": [KeyChord("E")], "showWorkspace": [KeyChord("Q")],
-        "copy": [KeyChord("D")], "simulate": [KeyChord("F")]
-    ]
+    // Keep v2's array format on disk, but discard aliases before validation,
+    // handoff to Carbon and the next save. Persist clears as empty arrays.
+    private struct Bindings: Codable, Equatable {
+        private static let originalDefaults: Set<LeftyCommand> = [
+            .write, .recent, .workspace, .scan, .save, .voice, .appearance, .revise, .showWorkspace, .simulate
+        ]
+        var byName: [String: KeyChord]
+        init() {
+            byName = Dictionary(uniqueKeysWithValues: LeftyCommand.allCases.map { ($0.rawValue, $0.defaultKey) })
+        }
+        init(from decoder: Decoder) throws {
+            let saved = try [String: [KeyChord]](from: decoder)
+            byName = saved.compactMapValues { $0.first }
+            var occupied = Set(byName.values)
+            // Older builds omitted cleared keys. Absence of a formerly
+            // assigned shortcut is therefore a deliberate clear.
+            for action in LeftyCommand.allCases where !Self.originalDefaults.contains(action) &&
+                saved[action.rawValue] == nil && occupied.insert(action.defaultKey).inserted {
+                byName[action.rawValue] = action.defaultKey
+            }
+        }
+        func encode(to encoder: Encoder) throws {
+            var saved = byName.mapValues { [$0] }
+            for action in LeftyCommand.allCases where saved[action.rawValue] == nil {
+                saved[action.rawValue] = []
+            }
+            try saved.encode(to: encoder)
+        }
+    }
+    private var bindings = Bindings()
     var favorites: [LeftyCommand] = [.voice, .scan, .revise]
     private var headerOrder: [LeftyCommand]?
     private var groupedCaptureIndex: Int?
@@ -248,16 +407,18 @@ struct Shortcuts: Codable, Equatable {
         !favoritesOnly || command == .settings || favorites.contains(command)
     }
     subscript(_ command: LeftyCommand) -> [KeyChord] {
-        get { bindings[command.rawValue] ?? [] }
-        set { bindings[command.rawValue] = newValue.isEmpty ? nil : newValue }
+        get { bindings.byName[command.rawValue].map { [$0] } ?? [] }
+        set { bindings.byName[command.rawValue] = newValue.first }
     }
     var localVoice: KeyChord? { enabled(.voice) ? self[.voice].first : nil }
-    var global: [KeyChord] { LeftyCommand.allCases.filter { $0.scope == .global && enabled($0) }.flatMap { self[$0] } }
+    var global: [KeyChord] {
+        LeftyCommand.allCases.filter { $0.scope == .global && enabled($0) }.compactMap { bindings.byName[$0.rawValue] }
+    }
     func globalCommand(_ id: UInt32) -> LeftyCommand? {
-        LeftyCommand.allCases.first { enabled($0) && $0.scope == .global && self[$0].contains { $0.id == id } }
+        LeftyCommand.allCases.first { enabled($0) && $0.scope == .global && bindings.byName[$0.rawValue]?.id == id }
     }
     func matches(_ command: LeftyCommand, _ key: UInt16, _ flags: NSEvent.ModifierFlags) -> Bool {
-        enabled(command) && self[command].contains { $0.matches(key, flags) }
+        enabled(command) && bindings.byName[command.rawValue]?.matches(key, flags) == true
     }
     // Display bindings only. Carbon and the focused window remain the sole dispatchers.
     func hint(_ command: LeftyCommand, all: Bool = false, extra: [String] = [],
@@ -277,7 +438,7 @@ struct Shortcuts: Codable, Equatable {
     }
 
     func problem(_ style: Appearance) -> String? {
-        guard bindings.keys.allSatisfy({ LeftyCommand(rawValue: $0) != nil }),
+        guard bindings.byName.keys.allSatisfy({ LeftyCommand(rawValue: $0) != nil }),
               anchors.allSatisfy({ entry in
                   LeftyCommand(rawValue: entry.key) != nil &&
                       (0...1).contains(entry.value.x) && (0...1).contains(entry.value.y)
@@ -316,7 +477,20 @@ struct Shortcuts: Codable, Equatable {
         let defaults = Shortcuts()
         guard let data, data.count <= 128 * 1024 else { return defaults }
         let decoder = JSONDecoder()
-        if let value = try? decoder.decode(Self.self, from: data) {
+        // A retired enum case in favorites would otherwise invalidate the entire saved layout.
+        var current = data
+        if data.range(of: Data(#""copy""#.utf8)) != nil,
+           var saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in ["bindings", "anchors"] {
+                if var entries = saved[key] as? [String: Any] {
+                    entries.removeValue(forKey: "copy")
+                    saved[key] = entries
+                }
+            }
+            if let names = saved["favorites"] as? [String] { saved["favorites"] = names.filter { $0 != "copy" } }
+            current = (try? JSONSerialization.data(withJSONObject: saved)) ?? data
+        }
+        if let value = try? decoder.decode(Self.self, from: current) {
             return value.problem(.standard) == nil ? value : defaults
         }
         guard let old = try? decoder.decode(Legacy.self, from: data) else { return defaults }
@@ -326,9 +500,13 @@ struct Shortcuts: Codable, Equatable {
         value[.workspace] = [old.workspace]
         value[.scan] = [old.scan]
         value[.save] = [old.save]
-        var occupied = Set(value.global + value[.save])
-        if let voice = old.voiceOverride { value[.voice] = [voice] }
-        for action in [LeftyCommand.voice, .appearance, .revise, .showWorkspace, .copy, .simulate] {
+        var original: Set<LeftyCommand> = [.write, .recent, .workspace, .scan, .save]
+        if let voice = old.voiceOverride {
+            value[.voice] = [voice]
+            original.insert(.voice)
+        }
+        var occupied = Set(original.flatMap { value[$0] })
+        for action in LeftyCommand.allCases where !original.contains(action) {
             if let key = value[action].first, !occupied.insert(key).inserted { value[action] = [] }
         }
         return value.problem(.standard) == nil ? value : defaults
@@ -370,6 +548,16 @@ private final class ShortcutPaper: NSView {
         (window?.backgroundColor ?? .windowBackgroundColor).setFill()
         dirtyRect.fill()
     }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if point.y >= bounds.maxY - 48 { window?.performDrag(with: event) }
+        else { super.mouseDown(with: event) }
+    }
+}
+
+private final class ShortcutHeading: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 @MainActor
@@ -419,17 +607,19 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     private var draft: Shortcuts
     private var selected = LeftyCommand.write
     private let commands = CommandList()
-    private let rows = CommandList()
-    private let heading = NSTextField(labelWithString: "")
-    private let scope = NSTextField(labelWithString: "")
+    private let rowHeight: CGFloat = 30
+    private let search = NSSearchField(frame: NSRect(x: 112, y: 379, width: 146, height: 24))
+    private let heading = ShortcutHeading(labelWithString: "")
+    private let modifiers = ModifierGroup(labels: ["Ctrl", "Option", "Cmd", "Shift"], trackingMode: .selectAny,
+                                          target: nil, action: nil)
+    private let keyPicker = KeyMenu(frame: NSRect(x: 554, y: 276, width: 90, height: 29), pullsDown: false)
+    private let clear = NSButton()
     private let note = NSTextField(wrappingLabelWithString: "")
     private let mode = NSButton()
     private let restoreOne = NSButton()
     private let earlier = NSButton()
     private let later = NSButton()
     private let followShape = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-    private var groups: [NSSegmentedControl] = []
-    private var menus: [NSPopUpButton] = []
     var closed: (() -> Void)?
     var manageVoice: (() -> Void)?
 
@@ -438,10 +628,11 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         original = current
         draft = current
         self.apply = apply
-        let frame = NSRect(x: 0, y: 0, width: 700, height: 460)
+        let frame = NSRect(x: 0, y: 0, width: 700, height: 420)
         let panel = NSPanel(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.title = LeftyCommand.settings.name(style)
+        panel.isMovable = true
         panel.delegate = self
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -476,20 +667,36 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             view.addSubview(control)
         }
         let l = style.l
-        text(NSTextField(labelWithString: l("常用功能", "Favorites")), NSRect(x: 20, y: 417, width: 220, height: 28), 19)
-        list(commands, NSRect(x: 18, y: 67, width: 246, height: 344))
-        text(heading, NSRect(x: 278, y: 417, width: 255, height: 28), 19)
-        button(l("重新添加", "Reinstall Tool"), 542, 415, 143, #selector(restoreSelected), restoreOne)
-        text(scope, NSRect(x: 278, y: 390, width: 404, height: 24), 12, secondary: true)
-        button(l("添加快捷键", "Add Shortcut"), 273, 349, 135, #selector(addKey))
-        button(l("前移", "Move Up"), 470, 349, 100, #selector(moveFavorite(_:)), earlier)
-        button(l("后移", "Move Down"), 568, 349, 115, #selector(moveFavorite(_:)), later)
-        list(rows, NSRect(x: 276, y: 146, width: 412, height: 192))
+        text(ShortcutHeading(labelWithString: l("好喜欢", "My Faves")), NSRect(x: 20, y: 377, width: 90, height: 28), 18)
+        search.placeholderString = l("搜新名或旧名", "New or old name")
+        search.setAccessibilityLabel(l("搜索功能", "Find a tool"))
+        search.sendsSearchStringImmediately = true
+        search.target = self
+        search.action = #selector(filterCommands)
+        view.addSubview(search)
+        list(commands, NSRect(x: 18, y: 67, width: 246, height: rowHeight * 10 + 4))
+        text(heading, NSRect(x: 278, y: 377, width: 255, height: 28), 19)
+        button(l("重新添加", "Reinstall Tool"), 542, 375, 143, #selector(restoreSelected), restoreOne)
+        text(NSTextField(labelWithString: l("一键搞定", "Hotkeys")), NSRect(x: 278, y: 325, width: 110, height: 24), 15)
+        button(l("前移", "Move Up"), 464, 323, 100, #selector(moveFavorite(_:)), earlier)
+        button(l("后移", "Move Down"), 568, 323, 115, #selector(moveFavorite(_:)), later)
+        modifiers.style = style
+        modifiers.frame = NSRect(x: 278, y: 276, width: 265, height: 29)
+        modifiers.segmentDistribution = .fillEqually
+        modifiers.target = self
+        modifiers.action = #selector(bindingChanged)
+        view.addSubview(modifiers)
+        keyPicker.style = style
+        keyPicker.addItems(withTitles: ["—"] + KeyChord.names)
+        keyPicker.target = self
+        keyPicker.action = #selector(bindingChanged)
+        view.addSubview(keyPicker)
+        button(l("清除快捷键", "Clear shortcut"), 278, 228, 140, #selector(clearKey), clear)
         followShape.title = l("按钮贴合手绘轮廓", "Fit buttons to custom shapes")
-        followShape.frame = NSRect(x: 278, y: 115, width: 244, height: 24)
+        followShape.frame = NSRect(x: 278, y: 164, width: 244, height: 24)
         view.addSubview(followShape)
-        button(l("重排按钮", "Reset Positions"), 534, 111, 148, #selector(resetPositions))
-        text(note, NSRect(x: 278, y: 54, width: 398, height: 55), 13, secondary: true)
+        button(l("重排按钮", "Reset Positions"), 534, 160, 148, #selector(resetPositions))
+        text(note, NSRect(x: 278, y: 88, width: 398, height: 55), 13, secondary: true)
         button("", 12, 16, 157, #selector(toggleFavoritesOnly), mode)
         button(l("恢复默认", "Restore Defaults"), 172, 16, 150, #selector(resetKeys))
         button(l("管理语音包…", "Speech Files…"), 325, 16, 151, #selector(voiceFiles))
@@ -505,24 +712,55 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         draft = value
         followShape.state = value.followShape ? .on : .off
         refreshCommands()
-        refreshRows()
+        refreshBinding()
+    }
+
+    @objc private func filterCommands() {
+        draft = read()
+        let matches = LeftyCommand.allCases.filter { $0.matches(search.stringValue) }
+        if !matches.contains(selected), let first = matches.first { selected = first }
+        refreshCommands()
+        refreshBinding()
+        commands.scroll(.zero)
+    }
+
+    private func commandHelp(_ command: LeftyCommand) -> String {
+        let l = style.l
+        let whereActive: String
+        switch command.scope {
+        case .global: whereActive = l("全局", "Global")
+        case .editors: whereActive = l("快写和工作台内", "Quick Note and Workspace")
+        case .quick: whereActive = l("快写内", "Quick Note only")
+        case .recent: whereActive = l("最近记录内", "Recent Notes only")
+        case .correction: whereActive = l("回改面板内", "Revise panel only")
+        case .capture: whereActive = l("截图结果内", "Capture results only")
+        }
+        return command.description(style) + " · " + whereActive +
+            (draft.enabled(command) ? draft.hint(command) : l(" · 已移除", " · Removed"))
     }
 
     private func refreshCommands() {
         commands.subviews.forEach { $0.removeFromSuperview() }
-        let all = LeftyCommand.allCases
-        commands.frame.size = NSSize(width: 225, height: CGFloat(all.count * 34))
-        for (i, action) in all.enumerated() {
-            let y = CGFloat(i * 34)
+        let all = LeftyCommand.allCases.enumerated().filter { $0.element.matches(search.stringValue) }
+        commands.frame.size = NSSize(width: 225, height: CGFloat(max(1, all.count)) * rowHeight)
+        if all.isEmpty {
+            let empty = NSTextField(labelWithString: style.l("没有匹配项", "No matches"))
+            empty.frame = NSRect(x: 4, y: 3, width: 218, height: 24)
+            empty.textColor = style.secondary
+            commands.addSubview(empty)
+        }
+        for (row, entry) in all.enumerated() {
+            let (i, action) = entry
+            let y = CGFloat(row) * rowHeight
             let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(togglePin(_:)))
-            check.setAccessibilityLabel(style.l("常用功能", "Favorite") + " " + action.name(style))
-            check.frame = NSRect(x: 2, y: y + 5, width: 22, height: 24)
+            check.setAccessibilityLabel(style.l("功能", "Feature") + " " + action.name(style))
+            check.frame = NSRect(x: 2, y: y + 3, width: 22, height: 24)
             check.tag = i
             check.state = draft.favorites.contains(action) ? .on : .off
             commands.addSubview(check)
             let name = action.name(style)
             let button = NSButton(title: name, target: self, action: #selector(selectCommand(_:)))
-            button.frame = NSRect(x: 26, y: y + 2, width: 198, height: 30)
+            button.frame = NSRect(x: 26, y: y + 1, width: 198, height: rowHeight - 2)
             button.tag = i
             button.isBordered = false
             button.alignment = .left
@@ -536,11 +774,16 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
                 .font: NSFont.systemFont(ofSize: 13, weight: active ? .semibold : .regular),
                 .foregroundColor: draft.enabled(action) ? style.ink : style.secondary
             ])
-            button.toolTip = name + draft.hint(action, all: true)
-            if action.menuOnly { button.toolTip? += style.l(" · 工作台「更多」菜单", " · Workspace More menu") }
+            button.toolTip = name + draft.hint(action)
+            var help = commandHelp(action)
+            if action.menuOnly { help += style.l(" · 工作台「还有呢」菜单", " · Workspace More Goodies menu") }
             if action.isCaptureEntry && action != .scan {
-                button.toolTip? += style.l(" · 截图右下角", " · Capture controls")
+                help += style.l(" · 截图右下角", " · Capture controls")
             }
+            button.setAccessibilityLabel(name)
+            button.setAccessibilityHelp(help)
+            check.toolTip = button.toolTip
+            check.setAccessibilityHelp(help)
             commands.addSubview(button)
         }
         let i = draft.favorites.firstIndex(of: selected)
@@ -549,69 +792,36 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         mode.title = draft.favoritesOnly ? style.l("恢复全部功能", "Restore All Tools") : style.l("移除不常用", "Remove Unused")
         heading.stringValue = selected.name(style)
         restoreOne.isHidden = draft.enabled(selected)
-        let l = style.l
-        let whereActive: String
-        switch selected.scope {
-        case .global: whereActive = l("全局", "Global")
-        case .editors: whereActive = l("快写和工作台内", "Quick Note and Workspace")
-        case .quick: whereActive = l("快写内", "Quick Note only")
-        case .recent: whereActive = l("最近记录内", "Recent Notes only")
-        case .correction: whereActive = l("回改面板内", "Revise panel only")
-        case .capture: whereActive = l("截图结果内", "Capture results only")
-        }
-        scope.stringValue = whereActive + (draft.enabled(selected) ? "" : l(" · 已移除", " · Removed"))
+        heading.toolTip = selected.name(style) + draft.hint(selected)
+        heading.setAccessibilityHelp(commandHelp(selected))
+        clear.isEnabled = !draft[selected].isEmpty
         note.stringValue = ""
     }
 
-    private func refreshRows() {
-        groups.removeAll()
-        menus.removeAll()
-        rows.subviews.forEach { $0.removeFromSuperview() }
-        let keys = draft[selected]
-        rows.frame.size = NSSize(width: 388, height: max(192, CGFloat(keys.count * 41)))
-        if keys.isEmpty {
-            let label = NSTextField(labelWithString: style.l("尚未设置快捷键", "No shortcuts assigned"))
-            label.textColor = style.secondary
-            label.frame = NSRect(x: 2, y: 8, width: 330, height: 24)
-            rows.addSubview(label)
+    private func refreshBinding() {
+        let key = draft[selected].first
+        let mask = key?.mask ?? UInt32(controlKey)
+        for (i, bit) in KeyChord.modifiers.enumerated() {
+            modifiers.setSelected(mask & bit != 0, forSegment: i)
         }
-        for (index, key) in keys.enumerated() {
-            let y = CGFloat(index * 41 + 4)
-            let group = ModifierGroup(labels: ["Ctrl", "Option", "Cmd", "Shift"], trackingMode: .selectAny,
-                                      target: self, action: #selector(bindingChanged))
-            group.style = style
-            group.frame = NSRect(x: 0, y: y, width: 265, height: 29)
-            group.segmentDistribution = .fillEqually
-            group.setAccessibilityLabel(selected.name(style))
-            for (j, mask) in KeyChord.modifiers.enumerated() { group.setSelected(key.mask & mask != 0, forSegment: j) }
-            rows.addSubview(group)
-            groups.append(group)
-            let menu = KeyMenu(frame: NSRect(x: 273, y: y, width: 70, height: 29), pullsDown: false)
-            menu.style = style
-            menu.addItems(withTitles: KeyChord.names)
-            menu.selectItem(withTitle: key.name)
-            menu.target = self
-            menu.action = #selector(bindingChanged)
-            menu.setAccessibilityLabel(selected.name(style))
-            rows.addSubview(menu)
-            menus.append(menu)
-            let remove = NSButton(title: "−", target: self, action: #selector(removeKey(_:)))
-            remove.tag = index
-            remove.frame = NSRect(x: 348, y: y, width: 38, height: 29)
-            remove.setAccessibilityLabel(style.l("移除快捷键", "Remove shortcut") + " " + key.label)
-            rows.addSubview(remove)
-        }
-        rows.scroll(.zero)
+        keyPicker.selectItem(withTitle: key?.name ?? "—")
+        modifiers.setAccessibilityLabel(selected.name(style))
+        keyPicker.setAccessibilityLabel(selected.name(style))
+        let help = style.l("选新组合会替换原快捷键，选「—」可清除。", "Pick a new combination to replace the shortcut or choose — to clear it.")
+        modifiers.setAccessibilityHelp(help)
+        keyPicker.setAccessibilityHelp(help)
     }
 
     func read() -> Shortcuts {
         var value = draft
         value.followShape = followShape.state == .on
-        value[selected] = groups.enumerated().map { i, group in
-            var mask: UInt32 = 0
-            for (j, bit) in KeyChord.modifiers.enumerated() where group.isSelected(forSegment: j) { mask |= bit }
-            return KeyChord(menus[i].titleOfSelectedItem ?? "", mask)
+        guard let name = keyPicker.titleOfSelectedItem, name != "—" else {
+            value[selected] = []
+            return value
         }
+        var mask: UInt32 = 0
+        for (i, bit) in KeyChord.modifiers.enumerated() where modifiers.isSelected(forSegment: i) { mask |= bit }
+        value[selected] = [KeyChord(name, mask)]
         return value
     }
     @objc private func bindingChanged() {
@@ -635,21 +845,10 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         draft.favorites.swapAt(i, j)
         refreshCommands()
     }
-    @objc func addKey() {
+    @objc func clearKey() {
         draft = read()
-        draft[selected].append(KeyChord("A", 0))
-        refreshRows()
-        if let group = groups.last {
-            group.scrollToVisible(group.bounds)
-            window?.makeFirstResponder(group)
-        }
-    }
-    @objc func removeKey(_ sender: NSButton) {
-        draft = read()
-        guard draft[selected].indices.contains(sender.tag) else { return }
-        draft[selected].remove(at: sender.tag)
-        refreshCommands()
-        refreshRows()
+        draft[selected] = []
+        display(draft)
     }
     @objc func resetKeys() { display(Shortcuts()) }
     @objc private func resetPositions() {
@@ -666,8 +865,8 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     private func confirmRemoval() -> Bool {
         let alert = NSAlert()
         alert.window.appearance = window?.appearance
-        alert.messageText = style.l("这样会移除所有‘常用功能’以外的所有功能哦",
-                                    "This will remove every tool outside Favorites.")
+        alert.messageText = style.l("将移除所有未勾选的功能。",
+                                    "All unchecked features will be removed.")
         alert.informativeText = style.l("未勾选的功能和快捷键会停用。草稿和自定义设置保留，可随时恢复全部功能。",
                                         "Unchecked tools and shortcuts will be disabled. Drafts and settings are kept. You can restore all tools later.")
         alert.addButton(withTitle: style.l("取消", "Cancel"))

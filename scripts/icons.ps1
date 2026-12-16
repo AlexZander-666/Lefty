@@ -1,40 +1,151 @@
-# Render the folded planes from their shared SVG geometry.
+# Render the same monochrome pixel character for the website and desktop.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore,WindowsBase
 $root = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $root 'assets'
-$svg = [xml](Get-Content -LiteralPath (Join-Path $assets 'Mark.svg') -Raw -Encoding UTF8)
-$planes = foreach ($path in $svg.svg.path) {
-    $id = $path.fill.Substring(5, $path.fill.Length - 6)
-    $gradient = $svg.svg.defs.linearGradient | Where-Object { $_.id -eq $id }
-    $fold = [Windows.Media.LinearGradientBrush]::new()
-    $fold.StartPoint = [Windows.Point]::new([double]$gradient.x1, [double]$gradient.y1)
-    $fold.EndPoint = [Windows.Point]::new([double]$gradient.x2, [double]$gradient.y2)
-    foreach ($stop in $gradient.stop) {
-        $color = [Windows.Media.ColorConverter]::ConvertFromString($stop.'stop-color')
-        $fold.GradientStops.Add([Windows.Media.GradientStop]::new($color, [double]$stop.offset))
-    }
-    [pscustomobject]@{ Brush = $fold; Geometry = [Windows.Media.Geometry]::Parse($path.d) }
+$source = Join-Path $assets 'Mark.svg'
+$svg = [xml](Get-Content -LiteralPath $source -Raw -Encoding UTF8)
+$viewBox = [double[]]($svg.svg.viewBox -split '\s+')
+$colors = @{}
+$shapes = foreach ($path in $svg.svg.path) {
+    $brush = [Windows.Media.SolidColorBrush]::new([Windows.Media.ColorConverter]::ConvertFromString($path.fill))
+    $brush.Freeze()
+    $colors[$path.id] = $brush
+    $geometry = [Windows.Media.Geometry]::Parse($path.d).GetFlattenedPathGeometry()
+    $geometry.Freeze()
+    [pscustomobject]@{ Brush = $brush; Geometry = $geometry; Paired = $path.id -in 'eyes','feet' }
 }
-function ConvertTo-LeftyPng([int]$Size, [bool]$Tile) {
+
+# Optical sizes for small tray and taskbar icons. At these sizes the
+# outline would disappear in places if the two SVG contours were rounded
+# independently. Keep both pupils and both feet at least one pixel wide.
+$tiny = @{
+    16 = @(
+        '.......######...'
+        '......#WWWWWW#..'
+        '.....#WWWWWWW#..'
+        '.....#WWWWWW#...'
+        '....#WWWWWW#....'
+        '...#WWWWWW#####.'
+        '..#WWWWWWWWWWWW#'
+        '.#WWWXWWWXWWWWW#'
+        '.#WWWXWWWXWWWW#.'
+        '#WWWWWWWWWWWW#..'
+        '#sssWWWWWWWW#...'
+        '.###WWWWWWW#....'
+        '...#ssssss#.....'
+        '...########.....'
+        '....#W#.#W#.....'
+        '....###.###.....'
+    )
+    20 = @(
+        '....................'
+        '.........#######....'
+        '........#WWWWWWW#...'
+        '.......#WWWWWWWW#...'
+        '......#WWWWWWWW#....'
+        '.....#WWWWWWWW#.....'
+        '.....#WWWWWWW#......'
+        '....#WWWWWWW######..'
+        '...#WWWWWWWWWWWWWW#.'
+        '..#WWWWXWWWWXWWWWW#.'
+        '..#WWWWXWWWWXWWWW#..'
+        '.#WWWWWXWWWWXWWW#...'
+        '#WWWWWWWWWWWWWW#....'
+        '#ssssWWWWWWWWW#.....'
+        '.####WWWWWWWW#......'
+        '....#WWWWWWW#.......'
+        '...#ssssssss#.......'
+        '....########........'
+        '.....#W#.#W#........'
+        '.....###.###........'
+    )
+    24 = @(
+        '........................'
+        '..........#########.....'
+        '.........#WWWWWWWWW#....'
+        '.........#WWWWWWWWW#....'
+        '........#WWWWWWWWW#.....'
+        '.......#WWWWWWWWW#......'
+        '.......#WWWWWWWW#.......'
+        '......#WWWWWWWW#........'
+        '.....#WWWWWWWW#.........'
+        '.....#WWWWWWWW########..'
+        '....#WWWWWWWWWWWWWWWWW#.'
+        '...#WWWWXWWWWWXWWWWWWW#.'
+        '...#WWWWXWWWWWXWWWWWW#..'
+        '..#WWWWWXWWWWWXWWWWW#...'
+        '..#WWWWWWWWWWWWWWWW#....'
+        '.#WWWWWWWWWWWWWWWW#.....'
+        '.#sssssWWWWWWWWWW#......'
+        '..####WWWWWWWWWW#.......'
+        '.....#WWWWWWWWW#........'
+        '....#sssssssss#.........'
+        '.....##########.........'
+        '......#W#..#W#..........'
+        '......###..###..........'
+        '........................'
+    )
+}
+$palette = @{
+    '#' = $colors.outline
+    'W' = $colors.body
+    's' = $colors.shadow
+    'X' = $colors.eyes
+}
+
+function Write-LeftyVector([Windows.Media.DrawingContext]$Context, [int]$Size) {
+    $scale = $Size / $viewBox[2]
+    function Get-LeftyGridPoint([Windows.Point]$Point) {
+        return [Windows.Point]::new(
+            [Math]::Round(($Point.X-$viewBox[0])*$scale),
+            [Math]::Round(($Point.Y-$viewBox[1])*$scale))
+    }
+    foreach ($shape in $shapes) {
+        $geometry = $shape.Geometry.Clone()
+        foreach ($figure in $geometry.Figures) {
+            if ($shape.Paired) {
+                # Snap the centers and sizes of paired rectangles separately.
+                $a = $figure.StartPoint
+                $b = $figure.Segments[0].Points[1]
+                $w = [Math]::Round(($b.X-$a.X)*$scale)
+                $h = [Math]::Round(($b.Y-$a.Y)*$scale)
+                $left = [Math]::Round((($a.X+$b.X)/2-$viewBox[0])*$scale - $w/2)
+                $top = [Math]::Round((($a.Y+$b.Y)/2-$viewBox[1])*$scale - $h/2)
+                $Context.DrawRectangle($shape.Brush,$null,[Windows.Rect]::new($left,$top,$w,$h))
+                continue
+            }
+            $figure.StartPoint = Get-LeftyGridPoint $figure.StartPoint
+            foreach ($segment in $figure.Segments) {
+                for ($i = 0; $i -lt $segment.Points.Count; $i++) {
+                    $segment.Points[$i] = Get-LeftyGridPoint $segment.Points[$i]
+                }
+            }
+        }
+        if (!$shape.Paired) { $Context.DrawGeometry($shape.Brush,$null,$geometry) }
+    }
+}
+
+function ConvertTo-LeftyPng([int]$Size) {
     $visual = [Windows.Media.DrawingVisual]::new()
+    [Windows.Media.RenderOptions]::SetEdgeMode($visual,[Windows.Media.EdgeMode]::Aliased)
     $context = $visual.RenderOpen()
-    $ink = [Windows.Media.Brushes]::Black
-    $margin = 0
-    if ($Tile) {
-        $brush = [Windows.Media.LinearGradientBrush]::new([Windows.Media.Color]::FromRgb(48,49,51), [Windows.Media.Color]::FromRgb(11,11,12), 90)
-        $context.DrawRoundedRectangle($brush, $null, [Windows.Rect]::new(0,0,$Size,$Size), $Size*.225, $Size*.225)
-        $ink = [Windows.Media.Brushes]::White
-        $margin = $Size * .085
+    try {
+        if ($tiny.ContainsKey($Size)) {
+            for ($y = 0; $y -lt $Size; $y++) {
+                $row = $tiny[$Size][$y]
+                if ($row.Length -ne $Size) { throw "Invalid icon row $y at $Size px." }
+                for ($x = 0; $x -lt $Size; $x++) {
+                    $key = [string]$row[$x]
+                    if ($key -eq '.') { continue }
+                    if (!$palette.ContainsKey($key)) { throw "Unknown pixel '$key' at $Size px." }
+                    $context.DrawRectangle($palette[$key],$null,[Windows.Rect]::new($x,$y,1,1))
+                }
+            }
+        }
+        else { Write-LeftyVector $context $Size }
     }
-    $scale = ($Size - 2*$margin) / 1280
-    $context.PushTransform([Windows.Media.MatrixTransform]::new($scale,0,0,$scale,$margin,$margin))
-    foreach ($plane in $planes) {
-        $fill = if ($Tile -and $Size -ge 32) { $plane.Brush } else { $ink }
-        $context.DrawGeometry($fill, $null, $plane.Geometry)
-    }
-    $context.Pop()
-    $context.Close()
+    finally { $context.Close() }
     $target = [Windows.Media.Imaging.RenderTargetBitmap]::new($Size,$Size,96,96,[Windows.Media.PixelFormats]::Pbgra32)
     $target.Render($visual)
     $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
@@ -42,10 +153,12 @@ function ConvertTo-LeftyPng([int]$Size, [bool]$Tile) {
     $buffer = [IO.MemoryStream]::new()
     try { $encoder.Save($buffer); return ,$buffer.ToArray() } finally { $buffer.Dispose() }
 }
-[IO.File]::WriteAllBytes((Join-Path $assets 'Mark.png'), (ConvertTo-LeftyPng 256 $false))
-[IO.File]::WriteAllBytes((Join-Path $assets 'Lefty.png'), (ConvertTo-LeftyPng 1024 $true))
-$sizes = 16,24,32,48,64,128,256
-$frames = foreach ($size in $sizes) { ,(ConvertTo-LeftyPng $size $true) }
+
+$sizes = 16,20,24,28,32,40,48,64,96,128,256
+$frames = foreach ($size in $sizes) { ,(ConvertTo-LeftyPng $size) }
+[IO.File]::WriteAllBytes((Join-Path $assets 'Mark.png'), $frames[-1])
+[IO.File]::WriteAllBytes((Join-Path $assets 'Lefty.png'), (ConvertTo-LeftyPng 1024))
+[IO.File]::Copy($source,(Join-Path $root 'site/mark.svg'),$true)
 $stream = [IO.MemoryStream]::new()
 $writer = [IO.BinaryWriter]::new($stream)
 try {

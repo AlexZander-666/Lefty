@@ -1,5 +1,5 @@
 using System;
-using System.Linq;
+using System.Collections.ObjectModel;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,18 +18,19 @@ internal partial class FileSearchWindow : Window
     }
 
     private readonly bool english;
-    private readonly Func<string, CancellationToken, Task<string[]>>? search;
+    private readonly Func<string, CancellationToken, IProgress<string[]>, Task<string[]>> search;
     private readonly Action<string> reveal;
+    private readonly ObservableCollection<FileRow> rows = new();
     private CancellationTokenSource? pending;
-    private bool closed, refreshing;
+    private bool closed, refreshing, composing;
     private string? chosen;
     private string L(string zh, string en) => english ? en : zh;
 
-    internal FileSearchWindow(Appearance style, Func<string, CancellationToken, Task<string[]>>? search = null,
+    internal FileSearchWindow(Appearance style, Func<string, CancellationToken, IProgress<string[]>, Task<string[]>>? search = null,
         Action<string>? reveal = null)
     {
         english = style.English;
-        this.search = search;
+        this.search = search ?? FileSearch.FindAsync;
         this.reveal = reveal ?? FileSearch.Reveal;
         InitializeComponent();
         Palette.Apply(this, style);
@@ -38,8 +39,20 @@ internal partial class FileSearchWindow : Window
         Dismiss.Content = L("关闭", "Close");
         Locate.Content = L("定位文件", "Show in folder");
         AutomationProperties.SetName(Filter, Prompt.Text);
+        AutomationProperties.SetAcceleratorKey(Filter, "Ctrl+F");
+        AutomationProperties.SetHelpText(Filter, L("↑ ↓ 选择，回车定位", "↑ ↓ Select · Enter to locate"));
+        Message.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(Matches, L("匹配的文件", "Matching files"));
+        Matches.ItemsSource = rows;
         InputMethod.SetPreferredImeState(Filter, english ? InputMethodState.Off : InputMethodState.DoNotCare);
+        TextCompositionManager.AddPreviewTextInputStartHandler(Filter, (_, e) =>
+        {
+            if (e.TextComposition.AutoComplete == TextCompositionAutoComplete.Off) SetComposing(true);
+        });
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(Filter, (_, e) =>
+            SetComposing(e.TextComposition.CompositionText.Length != 0));
+        TextCompositionManager.AddPreviewTextInputHandler(Filter, (_, _) => SetComposing(false));
+        Filter.LostKeyboardFocus += (_, _) => SetComposing(false);
         SourceInitialized += (_, _) =>
         {
             var area = ShapeLayout.WorkArea(Owner ?? this);
@@ -55,6 +68,7 @@ internal partial class FileSearchWindow : Window
             Filter.IsUndoEnabled = false;
             Filter.Clear();
             Matches.ItemsSource = null;
+            rows.Clear();
         };
     }
 
@@ -65,14 +79,30 @@ internal partial class FileSearchWindow : Window
         old?.Cancel();
     }
 
-    private async void FilterChanged(object sender, TextChangedEventArgs e)
+    private void SetComposing(bool value)
+    {
+        if (composing == value) return;
+        composing = value;
+        QueryChanged();
+    }
+
+    private void FilterChanged(object sender, TextChangedEventArgs e) => QueryChanged();
+
+    private void ShowMessage(string text)
+    {
+        Message.Text = text;
+        Message.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void QueryChanged()
     {
         if (closed) return;
         CancelSearch();
         chosen = null;
-        Matches.ItemsSource = null;
-        Message.Text = "";
+        if (rows.Count != 0) rows.Clear();
+        ShowMessage("");
         Prompt.Visibility = Filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (composing) return;
         string query = Filter.Text.Trim();
         if (query.Length == 0) return;
 
@@ -82,21 +112,19 @@ internal partial class FileSearchWindow : Window
         {
             await Task.Delay(140, request.Token);
             if (!Current()) return;
-            Message.Text = L("正在查找…", "Searching…");
-            var paths = search != null ? await search(query, request.Token) :
-                await FileSearch.FindAsync(query, request.Token, new Progress<string[]>(snapshot =>
-                {
-                    if (Current()) Display(snapshot);
-                }));
+            ShowMessage(L("正在查找…", "Searching…"));
+            var paths = await search(query, request.Token, new Progress<string[]>(snapshot =>
+            {
+                if (Current()) Display(snapshot);
+            }));
             if (!Current()) return;
             Display(paths);
-            Message.Text = paths.Length == 0 ? L("已查位置没有找到匹配的文件。", "No matching files in the locations searched.") :
-                L("↑ ↓ 选择，回车定位", "↑ ↓ Select · Enter to locate");
+            ShowMessage(paths.Length == 0 ? L("已查位置没有找到匹配的文件。", "No matching files in the locations searched.") : "");
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (Current()) Message.Text = L("查找中断，请重试。", "Search interrupted. Try again.");
+            if (Current()) ShowMessage(L("查找中断，请重试。", "Search interrupted. Try again."));
         }
         finally
         {
@@ -111,9 +139,18 @@ internal partial class FileSearchWindow : Window
         refreshing = true;
         try
         {
-            Matches.ItemsSource = paths.Select(path => new FileRow(path)).ToArray();
+            // The provider streams at most 50 unique paths. Keep the same rows and
+            // scroll position while new batches arrive, including the final batch.
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (i < rows.Count && rows[i].Path == paths[i]) continue;
+                var row = new FileRow(paths[i]);
+                int old = rows.IndexOf(row);
+                if (old < 0) rows.Insert(i, row);
+                else rows.Move(old, i);
+            }
+            while (rows.Count > paths.Length) rows.RemoveAt(rows.Count - 1);
             Matches.SelectedIndex = FileSearch.Selection(paths, chosen);
-            if (Matches.SelectedItem != null) Matches.ScrollIntoView(Matches.SelectedItem);
         }
         finally { refreshing = false; }
     }
@@ -135,7 +172,7 @@ internal partial class FileSearchWindow : Window
         try { reveal(row.Path); }
         catch (Exception)
         {
-            Message.Text = L("无法定位该文件，请重新查找。", "Could not locate this file. Search again.");
+            ShowMessage(L("无法定位该文件，请重新查找。", "Could not locate this file. Search again."));
             return;
         }
         Close();
@@ -150,6 +187,14 @@ internal partial class FileSearchWindow : Window
 
     private void WindowKey(object sender, KeyEventArgs e)
     {
+        if (composing) return;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        {
+            e.Handled = true;
+            Filter.Focus();
+            Filter.SelectAll();
+            return;
+        }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         if (e.Key == Key.Escape) { e.Handled = true; Close(); return; }
         if (e.OriginalSource is Button || Matches.Items.Count == 0) return;

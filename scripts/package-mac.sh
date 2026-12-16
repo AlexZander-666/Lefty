@@ -15,13 +15,25 @@ plutil -lint "$res/"*.lproj/InfoPlist.strings
 plutil -lint "$app/Contents/Info.plist"
 cp mac/README.md "$res/"
 cp assets/Mark.png "$res/"
+cp src/Luobi/Tips/Alipay.jpg src/Luobi/Tips/WeChat.png "$res/"
 cp assets/voice.json "$res/"
 cp docs/licenses/Voice.md "$res/"
 icons="$stage/Lefty.iconset"
 mkdir -p "$icons"
+# scripts/icons.ps1 exports the same transparent sprite at 256 and 1024 px.
+# Use the bundled mark for small icons, and never enlarge it for Retina.
+render_lefty_icon() {
+    local size="$1" target="$2" source="$res/Mark.png"
+    if ((size > 256)); then source=assets/Lefty.png; fi
+    if ((size == 256 || size == 1024)); then
+        cp "$source" "$target"
+    else
+        sips -z "$size" "$size" "$source" --out "$target" >/dev/null
+    fi
+}
 for n in 16 32 128 256 512; do
-    sips -z "$n" "$n" assets/Lefty.png --out "$icons/icon_${n}x${n}.png" >/dev/null
-    sips -z "$((2*n))" "$((2*n))" assets/Lefty.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
+    render_lefty_icon "$n" "$icons/icon_${n}x${n}.png"
+    render_lefty_icon "$((2*n))" "$icons/icon_${n}x${n}@2x.png"
 done
 iconutil -c icns "$icons" -o "$res/Lefty.icns"
 for arch in arm64 x86_64; do
@@ -32,6 +44,7 @@ lipo -create "$stage/arm64" "$stage/x86_64" -output "$bin"
 lipo "$bin" -verify_arch arm64 x86_64
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose "$app"
+"$bin" --self-test
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name.zip"
 ditto -x -k "$stage/$name.zip" "$stage/check"
 codesign --verify --strict "$stage/check/Lefty.app"

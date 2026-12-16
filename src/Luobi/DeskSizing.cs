@@ -19,18 +19,32 @@ public partial class Desk
     private bool sizingQueued, clayDirty;
     private sealed record ResizeDrag(string Edges, Point Start, Rect Window, Size? Previous, DpiScale Dpi);
     private ResizeDrag? resizeDrag;
+    private Vector? pendingResize;
     private double? headerHintWidth;
+    private readonly Border cornerSpace = new();
     private readonly List<(Button Button, double Width)> headerHints = new();
+    private readonly List<(Button Button, double Width)> bottomHints = new();
+    private double bottomIconsWidth;
 
     private void FitHeaderHints(double available)
     {
+        DockPanel.SetDock(cornerSpace, Dock.Right);
         if (headerHintWidth == null)
         {
-            // RefreshFavorites starts each new map with all shortcut labels visible.
-            // Measure unconstrained once so a previous narrow layout cannot hide them forever.
+            // Measure the full labels again, including those hidden at the previous width.
+            foreach (UIElement child in Header.Children)
+                if (child is Button button && button.Resources.Contains(FeatureIcons.ShortcutVisibility))
+                    button.Resources[FeatureIcons.ShortcutVisibility] = Visibility.Visible;
+            if (More.Resources.Contains(FeatureIcons.ShortcutVisibility))
+                More.Resources[FeatureIcons.ShortcutVisibility] = Visibility.Visible;
+            MeasureCorner();
             Header.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             headerHints.Clear();
             double width = Header.DesiredSize.Width;
+            bool moreHint = More.Resources.Contains(FeatureIcons.ShortcutVisibility);
+            double moreWidth = moreHint ? Math.Max(0, More.DesiredSize.Width - 36) : 0;
+            width -= moreWidth;
+            if (moreHint && moreWidth <= 52) headerHints.Add((More, moreWidth));
             foreach (UIElement child in Header.Children)
             {
                 if (child is not Button button || button.Visibility != Visibility.Visible ||
@@ -40,28 +54,65 @@ public partial class Desk
                 headerHints.Add((button, extra));
                 width -= extra;
             }
+            if (moreHint && moreWidth > 52) headerHints.Add((More, moreWidth));
             headerHintWidth = width;
+            bottomHints.Clear();
+            bottomIconsWidth = 0;
+            foreach (UIElement item in Favorites.Children)
+            {
+                var button = item as Button;
+                bool hinted = button?.Resources.Contains(FeatureIcons.ShortcutVisibility) == true;
+                if (hinted) button!.Resources[FeatureIcons.ShortcutVisibility] = Visibility.Visible;
+                item.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double extra = hinted ? Math.Max(0, item.DesiredSize.Width - 36 - button!.Margin.Left - button.Margin.Right) : 0;
+                if (hinted) bottomHints.Add((button!, extra));
+                bottomIconsWidth += item.DesiredSize.Width - extra;
+            }
         }
-        double remaining = available - headerHintWidth.Value - 5;
+        double remaining = available - headerHintWidth.Value - 12;
         foreach (var (button, width) in headerHints)
         {
-            var state = width <= remaining ? Visibility.Visible : Visibility.Collapsed;
+            // A long fixed-corner label must not push the keyboard icon onto
+            // a row of its own while a narrow layout is being measured.
+            bool compactCorner = button == More && KeyLabel(Feature.More).Length > 8 && available < 620;
+            var state = !compactCorner && width <= remaining ? Visibility.Visible : Visibility.Collapsed;
             if (state == Visibility.Visible) remaining -= width;
             if (!Equals(button.Resources[FeatureIcons.ShortcutVisibility], state))
                 button.Resources[FeatureIcons.ShortcutVisibility] = state;
         }
+        // Keep the common single-modifier hints inline. Longer ones can use
+        // the tooltip when needed; adding more tools still wraps normally.
+        double spare = available - bottomIconsWidth - 10;
+        foreach (var (button, width) in bottomHints)
+            if (width <= 52) spare -= width;
+        foreach (var (button, width) in bottomHints)
+        {
+            bool show = width <= 52 || width <= spare;
+            if (show && width > 52) spare -= width;
+            var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!Equals(button.Resources[FeatureIcons.ShortcutVisibility], visibility))
+                button.Resources[FeatureIcons.ShortcutVisibility] = visibility;
+        }
+        MeasureCorner();
+    }
+
+    private void MeasureCorner()
+    {
+        CornerButtons.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        cornerSpace.Width = Math.Max(0, CornerButtons.DesiredSize.Width - CornerButtons.Margin.Right);
+        cornerSpace.Height = Math.Max(0, CornerButtons.DesiredSize.Height - CornerButtons.Margin.Top);
     }
 
     // Coalesce text changes, toolbar rebuilds and drawer measurements. Don't
     // reapply the palette, reset the IME or rebuild clay geometry per keystroke.
     private void FitEditor()
     {
-        if (sizingQueued || quitting || hwnd == 0) return;
+        if (sizingQueued || quitting || hwnd == 0 || resizeDrag != null) return;
         sizingQueued = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
             sizingQueued = false;
-            if (!quitting && IsVisible) SizeWorkspace(ShapeLayout.WorkArea(this));
+            if (!quitting && IsVisible && resizeDrag == null) SizeWorkspace(ShapeLayout.WorkArea(this));
         }));
     }
 
@@ -99,18 +150,26 @@ public partial class Desk
         double maxWidth = Math.Floor(Math.Min(area.Width, MaxWidth)) - Shadow;
         double maxHeight = Math.Floor(Math.Min(area.Height, MaxHeight)) - Shadow;
         if (!double.IsFinite(maxWidth) || !double.IsFinite(maxHeight) || maxWidth < 1 || maxHeight < 1) return;
-        ResultScroll.MaxHeight = Math.Clamp(maxHeight * .26, 58, 176);
+        void SetResultHeight(double height)
+        {
+            if (Math.Abs(ResultScroll.MaxHeight - height) < .01) return;
+            ResultScroll.MaxHeight = height;
+            // ChromeHeight measures the drawer synchronously, before WPF's
+            // deferred propagation of a changed child constraint.
+            ((Panel)ResultScroll.Parent).InvalidateMeasure();
+            Drawer.InvalidateMeasure();
+        }
+        SetResultHeight(SelectionActions.IsVisible
+            ? Math.Clamp(maxHeight * .34, 74, 296)
+            : Math.Clamp(maxHeight * .26, 58, 176));
         // Let several rows wrap before scrolling only the toolbar on very
         // small monitors. Normally it has no scroll bar at all.
         FavoriteScroll.MaxHeight = Math.Max(36, Math.Floor(maxHeight * .36 / 36) * 36);
         // Keep the stock shortcuts on one row. Long custom chords wrap without
         // making the workspace arbitrarily wide or overriding a manual size.
-        double preferred = 48;
-        foreach (UIElement icon in Favorites.Children)
-        {
-            icon.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            preferred += icon.DesiredSize.Width;
-        }
+        if (headerHintWidth == null) FitHeaderHints(Math.Min(maxWidth, 580) - Body.Margin.Left - Body.Margin.Right);
+        double preferred = 48 + bottomIconsWidth;
+        foreach (var (_, width) in bottomHints) preferred += width;
         preferred = Math.Min(580, Math.Ceiling(preferred));
         double w, h, overhead;
         ShapeLayout? shape = null;
@@ -154,6 +213,19 @@ public partial class Desk
             if (manualSize is { } chosen)
             {
                 overhead = ChromeHeight(w);
+                // Start from the automatic OCR limit on every pass, so a drag
+                // back down can shrink the result as well as grow it. Only use
+                // spare space after the draft, controls and toolbar rows fit.
+                if (SelectionActions.IsVisible && ResultScroll.DesiredSize.Height >= ResultScroll.MaxHeight)
+                {
+                    double draft = Math.Clamp(TextHeight(w, maxHeight), MinDraftHeight, Math.Max(MinDraftHeight, maxHeight * .8 - overhead));
+                    double spare = Math.Min(maxHeight, chosen.Height - Shadow) - overhead - draft;
+                    if (spare >= 1)
+                    {
+                        SetResultHeight(ResultScroll.MaxHeight + Math.Floor(spare));
+                        overhead = ChromeHeight(w);
+                    }
+                }
                 h = Math.Max(overhead + MinDraftHeight, chosen.Height - Shadow);
             }
             else
@@ -207,8 +279,24 @@ public partial class Desk
     {
         if (resizeDrag is not { } drag || !Native.GetCursorPos(out var p)) return;
         var delta = new Vector((p.X - drag.Start.X) / drag.Dpi.DpiScaleX, (p.Y - drag.Start.Y) / drag.Dpi.DpiScaleY);
-        ResizeFrom(drag.Window, drag.Edges, delta);
+        QueueResize(delta);
         e.Handled = true;
+    }
+
+    internal void QueueResize(Vector delta)
+    {
+        if (resizeDrag == null) return;
+        if (pendingResize == null) CompositionTarget.Rendering += FlushResize;
+        pendingResize = delta;
+    }
+
+    private void FlushResize(object? sender, EventArgs e)
+    {
+        if (pendingResize is not { } delta) return;
+        CompositionTarget.Rendering -= FlushResize;
+        pendingResize = null;
+        if (resizeDrag is { } drag && !quitting && IsVisible)
+            ResizeFrom(drag.Window, drag.Edges, delta);
     }
 
     internal void ResizeFrom(Rect origin, string edges, Vector delta)
@@ -235,6 +323,8 @@ public partial class Desk
     private void ResizeFinished(object sender, DragCompletedEventArgs e)
     {
         if (resizeDrag is not { } drag) return;
+        if (e.Canceled) resizeDrag = null;
+        FlushResize(null, EventArgs.Empty);
         resizeDrag = null;
         if (e.Canceled)
         {
@@ -243,6 +333,7 @@ public partial class Desk
             Top = drag.Window.Top;
             SizeWorkspace(ShapeLayout.WorkArea(this));
         }
+        else FitEditor();
         KeepOnScreen();
         e.Handled = true;
     }

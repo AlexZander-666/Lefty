@@ -59,12 +59,12 @@ internal static class VoiceSignal
         var signal = Analyze(pcm);
         if (!signal.Usable)
             return english ? $"No usable input from {input}. Check mute and Voice settings." :
-                $"「{input}」没有有效信号。请检查静音和语音输入设置。";
+                $"「{input}」没有有效信号。请检查静音和语音设置。";
         if (signal.Peak < 33)
             return english ? $"{input} is very quiet. Check the input volume." :
                 $"「{input}」音量过低。请检查输入音量。";
         return english ? $"Signal from {input}, but no text. Check the microphone and language in Voice settings." :
-            $"「{input}」有信号，但没有转写出文字。请在语音输入设置中核对麦克风和语言。";
+            $"「{input}」有信号，但没有转写出文字。请在语音设置中核对麦克风和语言。";
     }
 
     internal static byte[] Prepare(byte[] wav)

@@ -15,9 +15,9 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="Focus" Padding="2" BorderThickness="1" CornerRadius="13">
-       <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="10">
-        <Border x:Name="Shade" Padding="{TemplateBinding Padding}" CornerRadius="10">
+      <Border x:Name="Focus" Padding="2" BorderThickness="1">
+       <Border x:Name="Body" Background="{TemplateBinding Background}">
+        <Border x:Name="Shade" Padding="{TemplateBinding Padding}">
          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
        </Border>
@@ -34,9 +34,8 @@
   </Style>
  </Window.Resources>
  <Viewbox StretchDirection="DownOnly">
-  <Border Width="516" Height="480" CornerRadius="22" Background="{DynamicResource Paper}"
-          BorderBrush="{DynamicResource Edge}" BorderThickness="1" Padding="24,12,24,18" Margin="12">
-   <Border.Effect><DropShadowEffect ShadowDepth="3" BlurRadius="14" Opacity=".22"/></Border.Effect>
+  <local:PixelFrame Width="516" Height="480" Background="{DynamicResource Paper}"
+          BorderBrush="{DynamicResource Ink}" BorderThickness="1" Padding="24,12,24,18" Margin="12">
    <Grid>
     <Grid.RowDefinitions>
      <RowDefinition Height="52"/><RowDefinition Height="178"/><RowDefinition Height="Auto"/>
@@ -46,18 +45,17 @@
      <Button x:Name="Skip" DockPanel.Dock="Right" Click="Dismiss" Foreground="{DynamicResource Secondary}"/>
      <Button x:Name="Switch" DockPanel.Dock="Right" Click="ChangeLanguage" FontSize="13"/>
      <StackPanel Orientation="Horizontal" Background="Transparent" MouseLeftButtonDown="DragHeader">
-      <Rectangle Width="20" Height="20" Fill="{DynamicResource Ink}" RenderOptions.BitmapScalingMode="HighQuality">
-       <Rectangle.OpacityMask><ImageBrush ImageSource="Mark.png" Stretch="Uniform"/></Rectangle.OpacityMask>
-      </Rectangle>
+      <Rectangle x:Name="TourWordmark" Width="56" Height="24" Fill="{DynamicResource Ink}"
+                 OpacityMask="{x:Static local:Wordmark.Mask}" AutomationProperties.Name="Léfty"/>
       <TextBlock x:Name="Brand" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
      </StackPanel>
     </DockPanel>
-    <Border Grid.Row="1" Background="{DynamicResource Layer}" CornerRadius="16">
+    <Border x:Name="Stage" Grid.Row="1" Background="{DynamicResource Layer}">
      <local:TourScene x:Name="Scene" IsHitTestVisible="False"/>
     </Border>
-    <StackPanel Grid.Row="2" Margin="2,17,2,8">
+    <StackPanel x:Name="Lesson" Grid.Row="2" Margin="2,17,2,8">
      <StackPanel Orientation="Horizontal">
-      <UniformGrid x:Name="Meter" Rows="1" Height="4" Width="134"/>
+      <UniformGrid x:Name="Meter" Rows="1" Height="4" Width="182"/>
       <TextBlock x:Name="Position" FontSize="12" Margin="7,0,0,0" Foreground="{DynamicResource Secondary}"/>
      </StackPanel>
      <TextBlock x:Name="Heading" FontSize="23" FontWeight="SemiBold" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
@@ -66,13 +64,15 @@
      <TextBlock x:Name="Description" VerticalAlignment="Top" Foreground="{DynamicResource Secondary}"
                 TextWrapping="Wrap" LineHeight="22" LineStackingStrategy="BlockLineHeight"/>
     </Grid>
+    <UniformGrid x:Name="Topics" Grid.Row="1" Grid.RowSpan="3" Columns="2" Visibility="Collapsed"/>
     <DockPanel Grid.Row="4" LastChildFill="False" Margin="-12,0,-3,0">
+     <Button x:Name="Contents" Click="ToggleContents"/>
      <Button x:Name="Replay" Click="ReplayClick" Foreground="{DynamicResource Secondary}"/>
      <Button x:Name="Next" DockPanel.Dock="Right" MinWidth="105" Click="NextClick" IsDefault="True"
              Foreground="{DynamicResource OnAccent}" Background="{DynamicResource Accent}" FontWeight="SemiBold"/>
      <Button x:Name="Back" DockPanel.Dock="Right" Click="Previous" Margin="0,0,6,0"/>
     </DockPanel>
    </Grid>
-  </Border>
+  </local:PixelFrame>
  </Viewbox>
 </Window>

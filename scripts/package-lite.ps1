@@ -1,3 +1,5 @@
-# Framework-dependent Windows x64 package. Uses the same tests and rollback as the full package.
+# Framework-dependent Windows x64 package without offline translation.
+param([switch]$SideBySide, [switch]$CaptureFixture, [string]$BundleFolder)
+
 $ErrorActionPreference = 'Stop'
-& "$PSScriptRoot\package.ps1" -Lite
+& "$PSScriptRoot\package.ps1" -Lite @PSBoundParameters

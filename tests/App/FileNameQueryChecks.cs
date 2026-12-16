@@ -26,6 +26,11 @@ internal static partial class Checks
             new FileNameQuery("nd").Rank("年度.txt") == -1,
             "file search treats query punctuation literally and does not expand pinyin");
         var order = SearchNameOrderComparer.Instance;
+        var folded = new FileNameQuery("report");
+        Expect(folded.RankEntry("file.txt", out var miss) == -1 && miss == null &&
+            folded.RankEntry("Report2.txt", out var direct) == 2 && direct == null &&
+            folded.RankEntry("Ｒｅｐｏｒｔ.txt", out var retained) == 1 && retained == "Ｒｅｐｏｒｔ.txt",
+            "ASCII entries can be ranked in place and normalized matches keep the original spelling");
         Expect(order.Compare("文件2.txt", "文件10.txt") < 0 && order.Compare("file2", "file02") == 0 &&
             order.Compare("x99999999999999999999", "x100000000000000000000") < 0 &&
             order.Compare("a2", "a2b") < 0 && order.Compare("a2b", "a2") > 0,

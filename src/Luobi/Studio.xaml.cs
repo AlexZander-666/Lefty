@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -14,9 +15,18 @@ internal partial class Studio : Window
     {
         Result = initial;
         InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < 550;
+            Grid.SetRow(Actions, compact ? 1 : 0);
+            Grid.SetColumn(Actions, compact ? 0 : 3);
+            Grid.SetColumnSpan(Actions, compact ? 4 : 1);
+            Actions.Margin = compact ? new Thickness(0, 10, 0, 0) : new Thickness(12, 0, 0, 0);
+        };
         AppearancePreview.Data = FeatureIcons.For(Feature.Appearance);
         PinPreview.Data = FeatureIcons.For(Feature.Pin);
-        TranslationPreview.Data = FeatureIcons.For(Feature.Translate);
+        if (Features.TranslationAvailable) TranslationPreview.Data = FeatureIcons.For(Feature.Translate);
+        else TranslationPreview.Visibility = Visibility.Collapsed;
         TypingPreview.Data = FeatureIcons.For(Feature.StartTyping);
         VoicePreview.Data = FeatureIcons.For(Feature.Voice);
         CapturePreview.Data = FeatureIcons.For(Feature.Scan);

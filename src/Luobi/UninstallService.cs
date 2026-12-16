@@ -10,13 +10,18 @@ using System.Threading.Tasks;
 
 namespace Luobi;
 
-internal enum UninstallResult { Removed, StillInstalled, Cancelled, Changed, Failed, RestartRequired }
+internal enum UninstallResult { Removed, StillInstalled, Cancelled, Changed, Failed, RestartRequired, Unverified, MissingAfterError, Blocked }
+internal enum UninstallCodeSource { Launcher, Worker, Windows }
+internal readonly record struct UninstallCode(int Value, UninstallCodeSource Source = UninstallCodeSource.Launcher);
 
 internal sealed class UninstallService
 {
     // One review per window. Only a verified removal can consume its path list.
     private InstalledProgram? reviewed, removedApp;
     private readonly Dictionary<string, UninstallFolders.Identity?> reviewedPaths = new(StringComparer.Ordinal);
+    internal string[] PendingPaths { get; private set; } = [];
+    internal UninstallCode? LastCode { get; private set; }
+    internal UninstallPlan Plan { get; private set; }
 
     internal static InstalledProgram[] List() => BcuCore.Inventory(false)
         .Where(app => app.Name.Length > 0 && !app.Name.Any(char.IsControl) && LocalFile(ExecutablePath(app)))
@@ -28,10 +33,21 @@ internal sealed class UninstallService
     internal async Task<UninstallResult> RunAsync(InstalledProgram app, CancellationToken token = default)
     {
         removedApp = null;
-        if (app != reviewed) return UninstallResult.Changed;
+        LastCode = null;
+        PendingPaths = [];
+        if (app != reviewed || !Plan.CanLaunch) return UninstallResult.Changed;
         reviewed = null;
+        var accepted = Plan;
+        bool started = false;
+        async Task<UninstallCode> StartAndWait(ProcessStartInfo start)
+        {
+            token.ThrowIfCancellationRequested();
+            using var process = Process.Start(start) ?? throw new IOException();
+            started = true;
+            return await BcuCore.WaitForWorkers(process, token).ConfigureAwait(false);
+        }
         var result = await Task.Run(() => Execute(app, () => BcuCore.ReadCurrent(app.Id),
-            start => StartAndWait(start, token)), token);
+            StartAndWait, token, inspect: Inspect, reviewed: accepted, report: code => LastCode = code, started: () => started), token);
         token.ThrowIfCancellationRequested();
         if (result == UninstallResult.Removed) removedApp = app;
         return result;
@@ -44,40 +60,86 @@ internal sealed class UninstallService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
-    private static async Task<int> StartAndWait(ProcessStartInfo start, CancellationToken token)
+    private static NsisRole Inspect(ProcessStartInfo start)
     {
-        if (!LocalFile(start.FileName)) return -1;
-        token.ThrowIfCancellationRequested();
-        using var process = Process.Start(start);
-        if (process == null) return -1;
-        // Closing the review stops observation only. Never terminate a vendor's uninstaller.
-        await process.WaitForExitAsync(token).ConfigureAwait(false);
-        return process.ExitCode;
+        if (!LocalFile(start.FileName)) return NsisRole.Invalid;
+        using var file = File.OpenRead(start.FileName);
+        return BcuCore.ReadNsisRole(file);
     }
 
     internal static async Task<UninstallResult> Execute(InstalledProgram app, Func<InstalledProgram?> current,
-        Func<ProcessStartInfo, Task<int>> launch)
+        Func<ProcessStartInfo, Task<UninstallCode>> launch, CancellationToken token = default,
+        Func<CancellationToken, Task>? pause = null, Func<ProcessStartInfo, NsisRole>? inspect = null,
+        Action<UninstallCode>? report = null, Func<bool>? started = null, UninstallPlan? reviewed = null)
     {
+        bool launching = false, inspected = false;
         try
         {
+            token.ThrowIfCancellationRequested();
             if (current() != app || BcuCore.StartInfo(app) is not { } start) return UninstallResult.Changed;
-            int code = await launch(start).ConfigureAwait(false);
-            if (code is 1223 or 1602) return UninstallResult.Cancelled;
-            if (code is 3010 or 1641) return UninstallResult.RestartRequired;
-            if (code != 0) return UninstallResult.Failed;
-            // A launcher may exit before the real uninstaller. Never treat that as proof of removal.
-            return current() == null ? UninstallResult.Removed : UninstallResult.StillInstalled;
+            var plan = BcuCore.Plan(start, inspect?.Invoke(start) ?? NsisRole.Other);
+            if (reviewed.HasValue && reviewed != plan) return UninstallResult.Changed;
+            if (!plan.CanLaunch) return UninstallResult.Blocked;
+            token.ThrowIfCancellationRequested();
+            inspected = launching = true;
+            var code = await launch(start).ConfigureAwait(false);
+            launching = false;
+            report?.Invoke(code);
+            var status = BcuCore.ExitResult(code.Value, plan.Role is NsisRole.Uninstaller or NsisRole.Installer);
+            if (status is UninstallResult.Cancelled or UninstallResult.RestartRequired) return status.Value;
+            // Auxiliary processes can fail after the vendor removed its registration.
+            // Recheck even on error, without treating disappearance alone as success.
+            // The registration can lag behind the final worker or briefly disappear during repair.
+            pause ??= t => Task.Delay(250, t);
+            int missing = 0;
+            for (int i = 0; i <= 8; i++)
+            {
+                if (i > 0) await pause(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var observed = current();
+                if (observed == null) { missing++; continue; }
+                if (observed != app) return UninstallResult.Changed;
+                if (missing > 0) return UninstallResult.StillInstalled;
+            }
+            // Never accept a temporary gap before the observation window ends.
+            return missing switch
+            {
+                0 when status == UninstallResult.Failed && code.Source == UninstallCodeSource.Launcher => UninstallResult.Failed,
+                0 => UninstallResult.StillInstalled,
+                1 => UninstallResult.Unverified,
+                _ when code.Value != 0 => UninstallResult.MissingAfterError,
+                _ => UninstallResult.Removed
+            };
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return UninstallResult.Cancelled; }
-        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException
-            or SecurityException or InvalidOperationException) { return UninstallResult.Failed; }
+        catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or SecurityException
+            or IOException or InvalidOperationException)
+        {
+            int? error = ex switch
+            {
+                Win32Exception win32 => win32.NativeErrorCode,
+                UnauthorizedAccessException or SecurityException => 5,
+                _ => null
+            };
+            if (error.HasValue) report?.Invoke(new UninstallCode(error.Value, UninstallCodeSource.Windows));
+            if (!inspected) return UninstallResult.Blocked;
+            // A lost worker or an unreadable registration is not an exit status.
+            if (!launching || started?.Invoke() == true) return UninstallResult.Unverified;
+            return error == 1223 ? UninstallResult.Cancelled : UninstallResult.Failed;
+        }
     }
 
     internal string[] FindLeftovers(InstalledProgram app)
     {
         removedApp = null;
-        reviewed = app;
+        LastCode = null;
+        PendingPaths = [];
+        reviewed = null;
+        Plan = default;
         reviewedPaths.Clear();
+        if (BcuCore.StartInfo(app) is not { } start) return [];
+        Plan = BcuCore.Plan(start, Inspect(start));
+        if (!Plan.CanLaunch) return [];
+        reviewed = app;
         var inventory = BcuCore.Inventory(true);
         if (!inventory.Contains(app)) return [];
         var others = inventory.Where(other => other != app).ToArray();
@@ -92,31 +154,36 @@ internal sealed class UninstallService
     {
         if (app != removedApp) return 0;
         removedApp = null;
-        int done = 0;
-        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        var selected = paths.Distinct(StringComparer.OrdinalIgnoreCase).Where(reviewedPaths.ContainsKey).ToArray();
+        var pending = new HashSet<string>(selected, StringComparer.Ordinal);
+        try
         {
-            if (!reviewedPaths.TryGetValue(path, out var identity)) continue;
-            var others = BcuCore.Inventory(true);
-            if (BcuCore.ReadCurrent(app.Id) != null) break;
-            // Both removers reconstruct the allowlist from the original product
-            // and current inventory. A submitted path alone never grants access.
-            if (path.StartsWith("HKEY_", StringComparison.Ordinal))
+            foreach (var path in selected)
             {
-                if (UninstallRegistry.Remove(app, others, path) || KeyIsGone(path)) done++;
-                continue;
+                var others = BcuCore.Inventory(true);
+                if (BcuCore.ReadCurrent(app.Id) != null) break;
+                // Both removers reconstruct the allowlist from the original product
+                // and current inventory. A submitted path alone never grants access.
+                if (path.StartsWith("HKEY_", StringComparison.Ordinal))
+                {
+                    if (UninstallRegistry.Remove(app, others, path) || KeyIsGone(path)) pending.Remove(path);
+                    continue;
+                }
+                try
+                {
+                    _ = File.GetAttributes(path);
+                    if (reviewedPaths[path] is { } identity && UninstallFolders.Remove(app, others, path, identity))
+                        pending.Remove(path);
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    pending.Remove(path); // Already removed by the vendor.
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }
             }
-            try
-            {
-                _ = File.GetAttributes(path);
-                if (identity.HasValue && UninstallFolders.Remove(app, others, path, identity.Value)) done++;
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                done++; // The vendor's uninstaller already removed this folder.
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { }
         }
-        return done;
+        finally { PendingPaths = selected.Where(pending.Contains).ToArray(); }
+        return selected.Length - pending.Count;
     }
 
     private static bool KeyIsGone(string path)

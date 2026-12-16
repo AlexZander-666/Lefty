@@ -20,6 +20,7 @@ internal sealed class RegionRecorderAudio : IDisposable
     private WasapiCapture? first, second;
     private BufferedWaveProvider? primary, secondary;
     private volatile bool failed;
+    private CancellationTokenRegistration stopCapture;
     internal string Name { get; } = "Lefty-" + Guid.NewGuid().ToString("N");
 
     internal RegionRecorderAudio()
@@ -28,28 +29,49 @@ internal sealed class RegionRecorderAudio : IDisposable
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
     }
 
-    internal void Start(bool system, bool mic)
+    internal void Start(bool system, bool mic, CancellationToken stop)
     {
         if (!system && !mic) throw new InvalidOperationException();
+        stop.ThrowIfCancellationRequested();
         first = system ? new WasapiLoopbackCapture() : new WasapiCapture();
-        primary = Listen(first);
+        primary = Listen(first, stop);
         if (system && mic)
         {
+            stop.ThrowIfCancellationRequested();
             second = new WasapiCapture();
-            secondary = Listen(second);
+            secondary = Listen(second, stop);
         }
+        // Stop the devices on the user's signal. The pipe has a separate
+        // lifetime so FFmpeg can drain queued sound and finalize the MP4.
+        stopCapture = stop.Register(() =>
+        {
+            Stop(first);
+            Stop(second);
+        });
     }
 
-    private BufferedWaveProvider Listen(WasapiCapture source)
+    private static void Stop(WasapiCapture? source)
+    {
+        try { source?.StopRecording(); }
+        catch (Exception) { /* The sample gate is already closed. Dispose still releases the endpoint. */ }
+    }
+
+    internal static void Enqueue(BufferedWaveProvider buffer, byte[] samples, int count, CancellationToken stop)
+    {
+        if (!stop.IsCancellationRequested) buffer.AddSamples(samples, 0, count);
+    }
+
+    private BufferedWaveProvider Listen(WasapiCapture source, CancellationToken stop)
     {
         source.WaveFormat = new WaveFormat(48000, 16, 2);
         var buffer = new BufferedWaveProvider(source.WaveFormat, TimeSpan.FromSeconds(2)) { ReadFully = true };
         source.DataAvailable += (_, e) =>
         {
-            try { buffer.AddSamples(e.Buffer, 0, e.BytesRecorded); }
+            try { Enqueue(buffer, e.Buffer, e.BytesRecorded, stop); }
             catch (InvalidOperationException) { failed = true; }
         };
-        source.RecordingStopped += (_, e) => failed |= e.Exception != null;
+        source.RecordingStopped += (_, e) => { if (!stop.IsCancellationRequested && e.Exception != null) failed = true; };
+        stop.ThrowIfCancellationRequested();
         source.StartRecording();
         return buffer;
     }
@@ -91,6 +113,7 @@ internal sealed class RegionRecorderAudio : IDisposable
 
     public void Dispose()
     {
+        stopCapture.Dispose();
         pipe.Dispose();
         try { first?.Dispose(); }
         finally { second?.Dispose(); }

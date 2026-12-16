@@ -34,7 +34,7 @@ internal sealed class LaunchSplash : Window
         SourceInitialized += (_, _) =>
         {
             var hwnd = this.Handle();
-            SetWindowLong(hwnd, ExStyle, GetWindowLong(hwnd, ExStyle) | ClickThrough | NoActivate);
+            MakePassive(hwnd);
             Center();
         };
         ContentRendered += OnRendered;
@@ -113,6 +113,12 @@ internal sealed class LaunchSplash : Window
         SetEntryOpacity(1);
         base.OnClosed(e);
     }
+
+    internal static void MakePassive(nint hwnd) =>
+        SetWindowLong(hwnd, ExStyle, GetWindowLong(hwnd, ExStyle) | ClickThrough | NoActivate);
+
+    internal static bool IsPassive(nint hwnd) =>
+        (GetWindowLong(hwnd, ExStyle) & (ClickThrough | NoActivate)) == (ClickThrough | NoActivate);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong(nint hwnd, int index);

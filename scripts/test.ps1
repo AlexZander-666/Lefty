@@ -1,3 +1,4 @@
+param([switch]$CaptureFixture, [switch]$Snapshots)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\dotnet.ps1"
 
@@ -16,7 +17,10 @@ try {
         'build', 'src/Luobi/Luobi.csproj', '--nologo', '-warnaserror', '-c', 'Release'
     )
     Write-Host '==> Lefty integration self-test'
-    & '.\src\Luobi\bin\Release\net8.0-windows10.0.19041.0\Lefty.exe' --self-test | Write-Output
+    $options = @('--self-test')
+    if ($CaptureFixture) { $options += '--capture-fixture' }
+    if ($Snapshots) { $options += '--snapshots' }
+    & '.\src\Luobi\bin\Release\net8.0-windows10.0.19041.0\Lefty.exe' @options | Write-Output
     if ($LASTEXITCODE -ne 0) { throw "Lefty integration self-test failed (exit $LASTEXITCODE)." }
     Write-Host 'All four Release checks passed.'
 }

@@ -20,11 +20,20 @@ internal static partial class Checks
             try
             {
                 string name = $"update-{(english ? "en" : "zh")}-{theme}";
-                await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(null));
+                bool? queriedLite = null;
+                await window.CheckAsync((lite, _) =>
+                {
+                    queriedLite = lite;
+                    return Task.FromResult<ReleaseAsset?>(null);
+                });
+                Expect(queriedLite == !Features.TranslationAvailable &&
+                    window.Installed.Text.Contains(" Lite") == !Features.TranslationAvailable,
+                    "updates match the compiled edition even when the launcher is moved");
                 Expect(window.Message.Text.Contains(english ? "No newer" : "暂无新版") &&
                     window.Primary.Content.Equals(english ? "Check again" : "重新检查"), "no downgrade " + name);
                 await window.CheckAsync((_, _) => throw new FileNotFoundException());
-                Expect(window.Message.Text.Contains("GitHub CLI") && window.Browser.IsEnabled, "manual fallback " + name);
+                Expect(window.Message.Text.Contains("GitHub CLI") && window.Primary.IsEnabled &&
+                    window.FindName("Browser") == null, "private release guidance stays in the app " + name);
                 await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(sample));
                 var view = (FrameworkElement)window.Content;
                 var size = new Size(theme == "dark" ? 390 : window.Width, 330);
@@ -52,17 +61,35 @@ internal static partial class Checks
                 {
                     await window.DownloadAsync(folder, (candidate, path, _, _) =>
                     {
-                        Expect(candidate == sample && path == Path.Combine(folder, sample.Name), "use selected folder " + name);
+                        Expect(candidate == sample && path == ReleaseClient.AvailablePath(folder, sample.Name), "use default folder " + name);
                         return Task.CompletedTask;
                     });
                     Expect(window.Primary.Content.Equals(english ? "Open folder" : "打开文件夹"), "offer verified download folder " + name);
                     window.Close();
                     continue;
                 }
-                var pending = window.DownloadAsync(folder, (_, _, _, token) => Task.Delay(-1, token));
+                var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var started = new TaskCompletionSource<IProgress<double>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var pending = window.DownloadAsync(folder, (_, _, meter, token) =>
+                {
+                    started.SetResult(meter);
+                    return theme == "dark" ? finish.Task : Task.Delay(-1, token);
+                });
                 Expect(!window.Primary.IsEnabled && window.Meter.Visibility == Visibility.Visible, "one transfer at a time " + name);
+                var progress = await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
                 window.Close();
+                if (theme == "dark")
+                {
+                    progress.Report(.9);
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Expect(!window.Dismiss.IsEnabled && !window.Primary.IsEnabled && window.Meter.Value == 0 &&
+                        window.Message.Text.Contains(english ? "Cancelling" : "正在取消"),
+                        "cancelling an update locks actions and rejects late progress " + name);
+                    finish.SetResult();
+                }
                 await pending.WaitAsync(TimeSpan.FromSeconds(2));
+                Expect(!window.Primary.IsEnabled && !window.Primary.Content.Equals(english ? "Open folder" : "打开文件夹"),
+                    "late completion cannot offer a cancelled update " + name);
             }
             finally { if (window.IsVisible) window.Close(); }
         }

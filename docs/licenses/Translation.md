@@ -1,6 +1,6 @@
 # Windows 本机翻译 · Offline translation
 
-Lefty 使用赫尔辛基大学语言技术研究组（Helsinki-NLP）的 OPUS-MT 在本机进行中英互译。分词和推理使用本地 CPU，原文和译文无需发送到翻译服务。固定版本的原始文件共 231,074,694 字节，共享权重与输出层后随包文件共 164,512,204 字节（约 156.89 MiB），不含运行库。机器翻译可能误译专名、数字和技术术语，请核对原文。
+Lefty 使用赫尔辛基大学语言技术研究组（Helsinki-NLP）的 OPUS-MT 在本机进行中英互译。分词和推理使用本地 CPU，原文和译文无需发送到翻译服务。固定版本的原始文件共 231,074,694 字节，共享权重与输出层后为 164,512,204 字节，按 ID 存储词表后为 162,530,166 字节。再无损压缩分词模型和词表，本次 PowerShell 7 构建的 `Translation` 目录为 160,838,739 字节（约 153.39 MiB），不含运行库。机器翻译可能误译专名、数字和技术术语，请核对原文。
 
 ## 模型来源与许可
 
@@ -16,6 +16,8 @@ OPUS-MT by the Language Technology Research Group at the University of Helsinki.
 在仓库根目录执行 `./scripts/prepare-translation.ps1`。脚本分别检查 `artifacts/translation-check/zh-en` 和 `artifacts/translation-check/en-zh` 内的五个文件。
 
 - Helsinki-NLP 提供 `config.json`、`source.spm` 和 `vocab.json`。
+- 支持 System.Text.Json 的 PowerShell 打包时将词表按原始 ID 排列为 UTF-8 的 `vocab.txt`（从第 0 行起，LF 分隔），校验两个方向各 65,001 个词条对应的固定摘要。模型、分词器及词条内容保持原样。
+- 生成 `vocab.txt` 后，打包脚本在新建的发布暂存目录内调用 `scripts/compress-vocabulary.ps1`。它复用 [.NET 的 BrotliStream](https://github.com/dotnet/runtime/tree/main/src/libraries/System.IO.Compression.Brotli) 将分词模型和词表分别压缩为 `source.spm.br` 和 `vocab.txt.br`，解压核对各自 SHA-256 后才移除暂存目录内的原件。此步骤无需额外依赖，缺少该接口的 PowerShell 保留原件。不要对已安装的版本或缓存单独运行此脚本。程序只在初始化当前方向时从流中读取，不在磁盘上生成解压副本，同时兼容旧版未压缩文件与原始 JSON 词表。
 - Xenova 的 `onnx/` 目录提供 `encoder_model_quantized.onnx` 和 `decoder_model_merged_quantized.onnx`。
 
 首次从旧缓存升级时，直接运行 `dotnet build` 前先运行一次准备脚本。脚本保留上游文件，另在 `shared/<方向>/` 生成两个解码器并校验 SHA-256。发行目录只放共享版解码器和同方向的原始编码器、分词及配置文件，两份 ONNX 文件必须放在一起。运行时无需还原文件。

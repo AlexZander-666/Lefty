@@ -30,8 +30,20 @@ internal static partial class Checks
             await studio.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             view.UpdateLayout();
             Expect(studio.Preview.ActualWidth > 40 && studio.Preview.ActualHeight > 40 &&
-                !studio.Preview.IsHitTestVisible && studio.Apply.ActualWidth > 40,
+                !studio.Preview.IsHitTestVisible && studio.Apply.ActualWidth > 40 &&
+                studio.TranslationPreview.IsVisible == Features.TranslationAvailable,
                 "studio layout " + file);
+            Rect Bounds(FrameworkElement part) => new(part.TranslatePoint(new Point(), view), part.RenderSize);
+            var themes = Bounds(studio.Themes);
+            var languages = Bounds(studio.Languages);
+            var apply = Bounds(studio.Apply);
+            var reset = Bounds(studio.Reset);
+            Expect(reset.Bottom <= Bounds(studio.Preview).Top && Math.Abs(reset.Right - apply.Right) <= 1 &&
+                Math.Abs(themes.Width - languages.Width) <= 1 && themes.Height == languages.Height &&
+                themes.Right <= languages.Left && apply.Bottom <= view.ActualHeight &&
+                (width < 550 ? apply.Top >= languages.Bottom :
+                    Math.Abs(apply.Top - themes.Top) <= 1 && languages.Right < Bounds(studio.Cancel).Left),
+                "reset above preview, equal selector groups and aligned actions " + file);
             if (snapshots == null) return;
             var image = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
             image.Render(view);
@@ -46,7 +58,7 @@ internal static partial class Checks
             await studio.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             await Render("editor", normalWidth, normalHeight);
             Expect(studio.Result == initial && studio.Apply.IsEnabled && !studio.AllowDrop &&
-                studio.Title == "左助 · 语言与主题" && studio.TypingPreview.IsVisible, "legacy shape opens with a static preview");
+                studio.Title == "左助 · 皮肤" && studio.TypingPreview.IsVisible, "legacy shape opens with a static preview");
             Expect(studio.FindName("Hex") == null && studio.FindName("ColorsRow") == null &&
                 studio.FindName("AccentSample") == null, "only themes and languages are editable");
             foreach (var name in new[] { "Board", "Guide", "Round", "Oval", "Bubble", "Undo", "Import", "ClaySwitch", "ClayLayer" })
@@ -57,7 +69,7 @@ internal static partial class Checks
             await Render("editor-en", normalWidth, normalHeight);
             EnglishSurface(studio, "editor-en");
             Expect(studio.Result == (initial with { English = true, Ivory = true }) && studio.Apply.Content is "Apply" &&
-                studio.Title == "Lefty · Language and theme" && studio.Apply.IsEnabled, "language and ivory leave old profiles intact");
+                studio.Title == "Lefty · Make It Mine" && studio.Apply.IsEnabled, "language and ivory leave old profiles intact");
             Click(studio.Chinese);
             Click(studio.LightMode);
             Click(studio.DarkMode);

@@ -21,7 +21,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="8" BorderThickness="1"
+      <Border x:Name="box" Background="{TemplateBinding Background}" BorderThickness="1"
               Padding="{TemplateBinding Padding}">
        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
       </Border>
@@ -40,33 +40,17 @@
   </Style>
  </Window.Resources>
  <Grid>
-  <Border x:Name="Glass" Background="{DynamicResource Paper}" CornerRadius="16"/>
-  <Border CornerRadius="16" BorderBrush="{DynamicResource Ink}" BorderThickness="1" Opacity=".10" IsHitTestVisible="False"/>
-  <Border x:Name="Sheen" CornerRadius="16" IsHitTestVisible="False" BorderThickness="1">
-   <Border.Background>
-    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-     <GradientStop Offset="0" Color="#13FFFFFF"/>
-     <GradientStop Offset=".72" Color="#00FFFFFF"/>
-    </LinearGradientBrush>
-   </Border.Background>
-   <Border.BorderBrush>
-    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-     <GradientStop Offset="0" Color="#30FFFFFF"/>
-     <GradientStop Offset="1" Color="#09FFFFFF"/>
-    </LinearGradientBrush>
-   </Border.BorderBrush>
-  </Border>
+  <local:PixelFrame x:Name="Glass" Raised="False" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Ink}"/>
+  <Border x:Name="Sheen" IsHitTestVisible="False" Background="#60FFFFFF" Height="2" Margin="11,2" VerticalAlignment="Top"/>
   <StackPanel>
    <Grid x:Name="Writing" Margin="21,15">
     <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Rectangle x:Name="Mark" Width="21" Height="21" Fill="{DynamicResource Ink}"
-               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,4,0,0"
-               RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False">
-     <Rectangle.OpacityMask><ImageBrush ImageSource="Mark.png" Stretch="Uniform"/></Rectangle.OpacityMask>
-    </Rectangle>
+    <Image x:Name="Mark" Width="21" Height="21" Source="{x:Static local:Wordmark.Bolt}"
+           HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,4,0,0"
+           RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
     <Button x:Name="Mic" Grid.Column="1" Click="MicClick" Padding="4" Height="30" Width="30"
             HorizontalAlignment="Left" VerticalAlignment="Top">
-     <Path Data="M7,5 A3,3 0 0 1 13,5 V9 A3,3 0 0 1 7,9 Z M4,9 A6,6 0 0 0 16,9 M10,15 V18 M7,18 H13"
+     <Path Data="M8 2H12V4H14V10H12V12H8V10H6V4H8ZM3 8V13H6V15H14V13H17V8M10 15V18M6 18H14"
            Width="20" Height="20" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
            StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="1.6"/>
     </Button>
@@ -82,13 +66,6 @@
    </Grid>
    <local:TranslationPreview x:Name="Translation" Margin="21,0,21,12"/>
    <local:DictationBar x:Name="Voice" Margin="21,0,21,12"/>
-   <WrapPanel Margin="21,0">
-    <Button x:Name="FollowButton" Click="EndFollow" ContentTemplate="{StaticResource ShortcutLabel}"
-            Margin="0,0,8,12" Background="{DynamicResource Layer}" Visibility="Collapsed"/>
-    <Button x:Name="DragButton" ContentTemplate="{StaticResource ShortcutLabel}" Cursor="SizeAll"
-            PreviewMouseLeftButtonDown="BeginDrag" PreviewMouseMove="DragMoveText" Click="ExplainDrag"
-            Margin="0,0,8,12" Background="{DynamicResource Layer}" Visibility="Collapsed"/>
-   </WrapPanel>
    <DockPanel x:Name="TypingRow" Visibility="Collapsed" Margin="21,0,21,12">
     <Button DockPanel.Dock="Right" Content="{DynamicResource Text.Stop}" Click="CancelTypingClick" Background="{DynamicResource Layer}"/>
     <TextBlock x:Name="TypingGuide" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>

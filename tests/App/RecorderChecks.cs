@@ -1,18 +1,23 @@
 using System;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using NAudio.Wave;
 
 namespace Luobi;
 
 internal static class RecorderChecks
 {
+    private static void Check(bool ok)
+    {
+        if (!ok) throw new InvalidOperationException("Recorder isolation or export failure");
+    }
+
     internal static void Run()
     {
-        static void Check(bool ok)
-        {
-            if (!ok) throw new InvalidOperationException("Recorder isolation or export failure");
-        }
+        CheckDependencies();
         var area = new Rectangle(-101, 2, 101, 103);
         foreach (var ext in new[] { "mp4", "gif", "apng", "webp" })
         {
@@ -40,16 +45,82 @@ internal static class RecorderChecks
         Check(!RegionRecorder.ValidOutput(@"C:\file.txt:clip.mp4", "mp4"));
         Check(!RegionRecorder.ValidOutput(@"C:\clip.webm", "mp4"));
         Check(!RegionRecorder.ValidOutput(@"file:clip.mp4", "mp4"));
+        var videos = System.IO.Directory.CreateTempSubdirectory("Lefty-videos-");
+        try
+        {
+            string leaf = new string('a', Math.Max(1, 140 - videos.FullName.Length));
+            string nested = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(videos.FullName, leaf)).FullName;
+            Check(RegionRecorder.LocalRecordingFolder(nested) ==
+                System.IO.Path.Combine(RegionRecorder.LocalRecordingFolder(videos.FullName), leaf));
+            var now = DateTime.Now;
+            string first = RegionRecorder.NewRecordingPath(videos.FullName, "mp4", now);
+            System.IO.File.WriteAllText(first, "fixture");
+            string second = RegionRecorder.NewRecordingPath(videos.FullName, "mp4", now);
+            Check(first != second && System.IO.Path.GetDirectoryName(first) == System.IO.Path.Combine(RegionRecorder.LocalRecordingFolder(videos.FullName), "Lefty") &&
+                second.EndsWith(".mp4") && System.IO.File.ReadAllText(first) == "fixture");
+        }
+        finally { videos.Delete(true); }
+        if (FeaturePackages.Installed(Feature.Record)) CheckMix();
+        Console.WriteLine("PASS recorder formats and output boundaries");
+    }
+
+    internal static void CheckDependencies()
+    {
+        // All lookups and prompts are local fakes. No executable, device or download is used.
+        void Verify(string ext, bool audio, string? local, string? path, string? download, bool allowAudio,
+            string expected, bool ready, string? encoder)
+        {
+            string calls = "";
+            var plan = RegionRecorder.PrepareEncodingAsync(ext, audio,
+                () => { calls += "L"; return local; },
+                _ => { calls += "P"; return Task.FromResult(path); },
+                _ => { calls += "D"; return Task.FromResult(download); },
+                _ => { calls += "A"; return Task.FromResult(allowAudio); },
+                CancellationToken.None).GetAwaiter().GetResult();
+            if (plan.Ready != ready || plan.Encoder != encoder || calls != expected)
+                throw new InvalidOperationException($"Unexpected recording dependencies for {ext} ({calls}).");
+        }
+
+        Verify("mp4", false, null, null, null, false, "", true, null);
+        Verify("gif", false, "local", null, null, false, "L", true, "local");
+        Verify("apng", false, null, "path", null, false, "LP", true, "path");
+        Verify("webp", false, null, null, "installed", false, "LPD", true, "installed");
+        Verify("mp4", true, null, null, null, true, "LPD", false, null);
+        Verify("mp4", true, "local", null, null, false, "LA", false, null);
+        Verify("mp4", true, null, null, "installed", true, "LPDA", true, "installed");
+        using var cancel = new CancellationTokenSource();
+        try
+        {
+            RegionRecorder.PrepareEncodingAsync("mp4", true, () => null, _ =>
+            {
+                cancel.Cancel();
+                return Task.FromResult<string?>(null);
+            }, _ => throw new InvalidOperationException("Cancelled encoder prompt"),
+                _ => throw new InvalidOperationException("Cancelled audio prompt"), cancel.Token).GetAwaiter().GetResult();
+            throw new InvalidOperationException("Recorder ignored cancellation.");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        Console.WriteLine("PASS native, optional encoder and audio dependency selection");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CheckMix()
+    {
         var left = new BufferedWaveProvider(new WaveFormat(48000, 16, 2));
         var right = new BufferedWaveProvider(left.WaveFormat);
         byte[] data = { 20, 0, 236, 255 };
-        left.AddSamples(data, 0, data.Length);
-        right.AddSamples(data, 0, data.Length);
+        using var stop = new CancellationTokenSource();
+        RegionRecorderAudio.Enqueue(left, data, data.Length, stop.Token);
+        RegionRecorderAudio.Enqueue(right, data, data.Length, stop.Token);
+        stop.Cancel();
+        // Late WASAPI callbacks must not extend recording while the encoder drains.
+        RegionRecorderAudio.Enqueue(left, data, data.Length, stop.Token);
+        RegionRecorderAudio.Enqueue(right, data, data.Length, stop.Token);
         var mixed = new byte[4];
         RegionRecorderAudio.Mix(left, right, mixed, new byte[4]);
         Check(mixed.SequenceEqual(data));
         RegionRecorderAudio.Mix(left, right, mixed, new byte[4]);
         Check(mixed.All(x => x == 0));
-        Console.WriteLine("PASS recorder formats, output boundaries and silent audio padding");
+        Console.WriteLine("PASS recorder drains existing audio, rejects post-stop input and pads with silence");
     }
 }

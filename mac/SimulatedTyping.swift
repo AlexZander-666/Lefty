@@ -65,7 +65,7 @@ final class SimulatedTyping: NSObject {
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.backgroundColor = style.paper
         panel.titlebarAppearsTransparent = true
-        panel.title = style.l("模拟键盘输入", "Simulated Typing")
+        panel.title = LeftyCommand.simulate.name(style)
         let unit = count == 1 ? "character" : "characters"
         hint.stringValue = style.l("先点目标输入框，再确认逐字输入 \(count) 个字符。",
                                    "Click another app’s text field, then confirm to type \(count) \(unit).")
@@ -181,7 +181,10 @@ final class SimulatedTyping: NSObject {
         let panel = fixture.confirmation(at: .zero, count: 4096)
         guard let view = panel.contentView else { return false }
         let valid = !panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
-            panel.title.contains(style.l("模拟", "Typing")) && fixture.hint.stringValue.contains("4096") &&
+            panel.title == LeftyCommand.simulate.name(style) && fixture.hint.stringValue.contains("4096") &&
+            fixture.startButton.title == style.l("确认输入", "Confirm typing") &&
+            fixture.startButton.target === fixture && fixture.startButton.action == #selector(SimulatedTyping.confirm) &&
+            fixture.startButton.keyEquivalent.isEmpty &&
             view.subviews.allSatisfy { view.bounds.contains($0.frame) }
         var results: [String] = []
         fixture.notify = { results.append($0) }

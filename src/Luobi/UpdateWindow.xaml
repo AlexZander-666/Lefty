@@ -1,5 +1,6 @@
 <Window x:Class="Luobi.UpdateWindow" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:local="clr-namespace:Luobi"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
  Width="462" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
@@ -14,8 +15,8 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="face" Background="{TemplateBinding Background}" CornerRadius="9">
-       <Border x:Name="edge" BorderThickness="1" CornerRadius="9" Padding="12,7">
+      <Border x:Name="face" Background="{TemplateBinding Background}">
+       <Border x:Name="edge" BorderThickness="1" Padding="12,7">
         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
        </Border>
       </Border>
@@ -34,9 +35,8 @@
    </Setter>
   </Style>
  </Window.Resources>
- <Border Margin="12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}"
-         BorderThickness="1" CornerRadius="18" Padding="22,20">
-  <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity=".18"/></Border.Effect>
+ <local:PixelFrame Margin="12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Ink}"
+         BorderThickness="1" Padding="22,20">
   <StackPanel>
    <StackPanel Background="Transparent" MouseLeftButtonDown="DragHeader">
     <TextBlock x:Name="Heading" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -48,10 +48,9 @@
                 BorderThickness="0" Background="{DynamicResource Layer}" Foreground="{DynamicResource Accent}"/>
    <WrapPanel Margin="-6,14,0,0" HorizontalAlignment="Right">
     <Button x:Name="Dismiss" Background="Transparent" Click="CloseClick"/>
-    <Button x:Name="Browser" Click="BrowserClick"/>
     <Button x:Name="Primary" Click="PrimaryClick" Background="{DynamicResource Accent}"
             Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold"/>
    </WrapPanel>
   </StackPanel>
- </Border>
+ </local:PixelFrame>
 </Window>

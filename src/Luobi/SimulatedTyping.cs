@@ -18,8 +18,8 @@ internal static class SimulatedTyping
     internal static string? Rejection(string text)
     {
         if (text.Length is 0 or > 4096) return "请先写下 1 至 4096 个字符。";
-        if (text.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
-            return "仅模拟单行文字，请先移除换行、制表符和控制字符。";
+        if (text.Any(c => char.IsControl(c) && c is not ('\r' or '\n')))
+            return "请先移除制表符和其他控制字符，换行可以保留。";
         try { _ = new UnicodeEncoding(false, false, true).GetByteCount(text); }
         catch (EncoderFallbackException) { return "草稿含有无效字符，请修改后重试。"; }
         return null;
@@ -30,14 +30,15 @@ internal static class SimulatedTyping
 
     internal static bool Writable(object password, object readOnly) => password is false && readOnly is false;
 
-    private static int[]? FocusedField(nint window)
+    private static int[]? FocusedField(nint window, bool nativeRich = false)
     {
         if (window == 0 || Native.GetForegroundWindow() != window || Native.IsOurWindow(window)) return null;
         Native.GetWindowThreadProcessId(window, out uint pid);
         var field = AutomationElement.FocusedElement;
         if (field == null) return null;
         var info = field.Current;
-        if (info.ProcessId != pid || info.ControlType != ControlType.Edit ||
+        if (info.ProcessId != pid || !(info.ControlType == ControlType.Edit ||
+                nativeRich && info.ControlType == ControlType.Document) ||
             !info.HasKeyboardFocus || !info.IsEnabled || info.IsOffscreen ||
             !field.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) ||
             pattern is not ValuePattern ||
@@ -63,18 +64,44 @@ internal static class SimulatedTyping
         async Task<string> Type(FocusWatch guard)
         {
             if (!guard.StillFocused) return interrupted;
-            int[]? initial = FocusedField(window);
-            if (initial is not { Length: > 0 }) return "无法核实目标，请选择其他应用中的普通可编辑文本框。";
             for (int i = 0; Modified() && i < 50; ++i) await Task.Delay(30, token);
+            if (Modified() || !guard.StillFocused) return interrupted;
+            string draft = text.ReplaceLineEndings("\n");
+            string reason = "";
+            using var lines = draft.Contains('\n') ? WriteTarget.BeginLines(window,draft,out reason) : null;
+            int[]? initial = FocusedField(window, lines?.IsRich == true);
+            if (initial is not { Length: > 0 }) return "无法核实目标，请选择其他应用中的普通可编辑文本框。";
+            if (lines == null && reason.Length != 0) return reason;
             var keyboard = new InputSimulator().Keyboard;
-            var elements = StringInfo.GetTextElementEnumerator(text);
+            var elements = StringInfo.GetTextElementEnumerator(draft);
+            bool Confirmed() => !token.IsCancellationRequested &&
+                FocusedField(window, lines?.IsRich == true) is { } current && current.SequenceEqual(initial) &&
+                !Modified() && !Native.LeftDown && guard.StillFocused;
             while (elements.MoveNext())
             {
                 await Task.Delay(45, token);
-                if (FocusedField(window) is not { } current || !current.SequenceEqual(initial) ||
-                    Modified() || Native.LeftDown || !guard.StillFocused) return interrupted;
+                bool caret = lines?.CanTypeAt(elements.ElementIndex) != false;
+                if (!caret || !Confirmed())
+                {
+                    if (Program.Testing) Console.WriteLine($"Synthetic target interrupted at {elements.ElementIndex}: caret={caret}, focus={guard.StillFocused}, modified={Modified()}, pointer={Native.LeftDown}");
+                    return interrupted;
+                }
                 token.ThrowIfCancellationRequested();
-                keyboard.TextEntry(elements.GetTextElement());
+                var character = elements.GetTextElement();
+                if (character == "\n")
+                {
+                    if (lines == null || !lines.InsertBreak(elements.ElementIndex,Confirmed))
+                    {
+                        if (Program.Testing) Console.WriteLine($"Synthetic paragraph interrupted at {elements.ElementIndex}, focus={guard.StillFocused}");
+                        return interrupted;
+                    }
+                }
+                else keyboard.TextEntry(character);
+            }
+            if (lines != null)
+            {
+                await Task.Delay(45,token);
+                if (!Confirmed() || !lines.Complete()) return interrupted;
             }
             return "";
         }
@@ -93,7 +120,7 @@ public partial class Desk
             Inform(appearance.English ? "Finish or cancel dictation first." : "请先完成或取消听写。", true);
             return;
         }
-        StopFollowing();
+        if (string.IsNullOrWhiteSpace(Editor.Text)) { ClearStatus(); Editor.Focus(); return; }
         EndPick();
         CloseDrawer();
         typing ??= new TypingSession(this, Editor, TypingRow, TypingGuide, (message, error) =>
@@ -129,17 +156,18 @@ internal sealed class TypingSession(Window owner, TextBox editor, DockPanel row,
 {
     private CancellationTokenSource? typing;
     private HwndSource? source;
-    private readonly System.Collections.Generic.HashSet<int> confirmationKeys = new();
+    private const int ConfirmationId = 300;
+    private bool confirmationRegistered;
     private string stopKey = "";
 
     private void ReleaseConfirmationKeys()
     {
         if (source is { IsDisposed: false } window)
         {
-            foreach (int id in confirmationKeys) Native.UnregisterHotKey(window.Handle, id);
+            if (confirmationRegistered) Native.UnregisterHotKey(window.Handle, ConfirmationId);
             window.RemoveHook(Hotkey);
         }
-        confirmationKeys.Clear();
+        confirmationRegistered = false;
         source = null;
     }
 
@@ -153,26 +181,23 @@ internal sealed class TypingSession(Window owner, TextBox editor, DockPanel row,
         }
         if (!map.Enabled(Feature.Simulate) || !map.Simulate.Valid)
         {
-            notify(english ? "Assign a confirmation key in Shortcuts." : "请先在「快捷键」中设置确认模拟输入的按键。", true);
+            notify(english ? "Assign a confirmation key in Hotkeys." : "请先在「一键搞定」中设置确认模拟输入的按键。", true);
             return false;
         }
         source = HwndSource.FromHwnd(owner.Handle());
         if (source == null) return false;
         source.AddHook(Hotkey);
-        foreach (var chord in map.KeysFor(Feature.Simulate))
+        var chord = map.Simulate;
+        confirmationRegistered = chord.Register(source.Handle, ConfirmationId);
+        if (!confirmationRegistered)
         {
-            int id = 300 + confirmationKeys.Count;
-            if (!chord.Register(source.Handle, id))
-            {
-                ReleaseConfirmationKeys();
-                string message = english
-                    ? $"Shortcut conflict. {chord} is unavailable. Typing did not start. Change “Confirm typing” in Keyboard shortcuts."
-                    : $"快捷键冲突，{chord} 已被占用，未开始模拟输入。请在「快捷键」中修改「确认模拟输入」。";
-                notify(message, true);
-                conflict?.Invoke(message);
-                return false;
-            }
-            confirmationKeys.Add(id);
+            ReleaseConfirmationKeys();
+            string message = english
+                ? $"Shortcut conflict. {chord} is unavailable. Typing did not start. Change “Go for It” in Hotkeys."
+                : $"快捷键冲突，{chord} 已被占用，未开始模拟输入。请在「一键搞定」中修改「真敲了啊」。";
+            notify(message, true);
+            conflict?.Invoke(message);
+            return false;
         }
         // Tests exercise registration conflicts but never arm a real typing session.
         if (Program.Testing) { ReleaseConfirmationKeys(); return false; }
@@ -203,7 +228,7 @@ internal sealed class TypingSession(Window owner, TextBox editor, DockPanel row,
 
     private nint Hotkey(nint h, int msg, nint w, nint l, ref bool handled)
     {
-        if (msg == 0x0312 && !Program.Testing && typing != null && confirmationKeys.Contains((int)w))
+        if (msg == 0x0312 && !Program.Testing && typing != null && confirmationRegistered && (int)w == ConfirmationId)
         {
             handled = true;
             ConfirmTyping(typing);

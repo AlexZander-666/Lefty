@@ -11,11 +11,10 @@ struct WorkspaceSizing {
     }
 
     let count: Int
-    let drag: Bool
     let expanded: Bool
 
-    var hasToolbar: Bool { count > 0 || drag }
-    var reservedWidth: CGFloat { 28 + (drag ? 38 : 0) }
+    var hasToolbar: Bool { count > 0 }
+    private var reservedWidth: CGFloat { 28 }
     var minimumHeight: CGFloat { (expanded ? 426 : 167) + (hasToolbar ? 43 : 0) }
     var editorInset: CGFloat { hasToolbar ? 0 : 12 }
 
@@ -82,13 +81,14 @@ final class WorkspaceResizeHandle: NSButton {
         desk = owner
         title = ""
         isBordered = false
-        let name = style.l("拖动调整窗口大小，双击恢复自动调整", "Drag to resize. Double-click for automatic sizing.")
+        let name = style.l("调整大小", "Resize")
         image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: name)
             ?? NSImage(systemSymbolName: "arrow.down.right", accessibilityDescription: name)
         imagePosition = .imageOnly
         contentTintColor = style.secondary
         toolTip = name
         setAccessibilityLabel(name)
+        setAccessibilityHelp(style.l("拖动调整窗口大小，双击恢复自动调整", "Drag to resize. Double-click for automatic sizing."))
         target = owner
         action = #selector(Desk.resetWorkspaceSize)
     }

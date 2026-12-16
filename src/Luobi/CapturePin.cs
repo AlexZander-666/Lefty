@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -17,7 +18,12 @@ internal partial class CapturePin : Window
     private readonly double minimumScale;
     private bool thumbnail;
     private Point? dragStart;
+    private double? pendingScale;
+    private Point pendingPoint;
+    private bool placementQueued;
+    private (Point Relative, Point Screen)? zoomAnchor;
     private readonly DispatcherTimer feedback = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer settle = new() { Interval = TimeSpan.FromMilliseconds(150) };
 
     internal static BitmapSource Decode(byte[] png)
     {
@@ -41,16 +47,38 @@ internal partial class CapturePin : Window
         Viewport.MaxHeight = Math.Max(80, area.Height * .75);
         scale = Math.Min(1, Math.Min(Viewport.MaxWidth / image.PixelWidth, Viewport.MaxHeight / image.PixelHeight));
         minimumScale = Math.Min(.05, scale);
-        ScaleBy(1);
+        UpdateScale();
         // WPF raises SizeChanged before SizeToContent has committed the
         // new HWND dimensions. Clamp against the final physical rectangle.
-        SizeChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(KeepOnScreen));
+        SizeChanged += (_, _) => SchedulePlacement();
         PreviewKeyDown += (_, e) => e.Handled = HandleKey(e.Key, Keyboard.Modifiers);
         MouseMove += DragPin;
-        MouseLeftButtonUp += (_, _) => { if (IsMouseCaptured) ReleaseMouseCapture(); };
+        MouseLeftButtonUp += (_, e) =>
+        {
+            if (dragStart is { } start && MoveFromGrip(e.GetPosition(this) - start)) KeepOnScreen();
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        };
         LostMouseCapture += (_, _) => dragStart = null;
         feedback.Tick += (_, _) => { feedback.Stop(); CopyImage.Content = this.T("复制截图"); };
-        Closed += (_, _) => { feedback.Stop(); Picture.Source = null; };
+        settle.Tick += (_, _) => FinishZoom();
+        Closed += (_, _) =>
+        {
+            CompositionTarget.Rendering -= RenderZoom;
+            settle.Stop();
+            feedback.Stop();
+            Picture.Source = null;
+        };
+    }
+
+    private void SchedulePlacement()
+    {
+        if (placementQueued) return;
+        placementQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            placementQueued = false;
+            KeepOnScreen();
+        }));
     }
 
     // SizeToContent expands down and right from the thumbnail's position.
@@ -59,8 +87,26 @@ internal partial class CapturePin : Window
     {
         if (!IsVisible || !Native.GetWindowRect(this.Handle(), out var r)) return;
         var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(r.Left, r.Top)).WorkingArea;
-        int x = Math.Clamp(r.Left, work.Left, Math.Max(work.Left, work.Right - (r.Right - r.Left)));
-        int y = Math.Clamp(r.Top, work.Top, Math.Max(work.Top, work.Bottom - (r.Bottom - r.Top)));
+        int x = r.Left, y = r.Top;
+        if (zoomAnchor is { } anchor)
+        {
+            zoomAnchor = null;
+            // Scroll the clipped portion first. Only move the window by what
+            // remains, keeping the same source pixel under the pointer.
+            var point = new Point(anchor.Relative.X * Picture.ActualWidth, anchor.Relative.Y * Picture.ActualHeight);
+            var delta = Picture.PointToScreen(point) - anchor.Screen;
+            var dpi = VisualTreeHelper.GetDpi(Picture);
+            static int Shift(double pixels, double dpi, double offset, double max, Action<double> scroll)
+            {
+                double value = Math.Clamp(offset + pixels / dpi, 0, max);
+                if (Math.Abs(value - offset) >= .01) scroll(value);
+                return (int)Math.Round(pixels - (value - offset) * dpi);
+            }
+            x -= Shift(delta.X, dpi.DpiScaleX, Viewport.HorizontalOffset, Viewport.ScrollableWidth, Viewport.ScrollToHorizontalOffset);
+            y -= Shift(delta.Y, dpi.DpiScaleY, Viewport.VerticalOffset, Viewport.ScrollableHeight, Viewport.ScrollToVerticalOffset);
+        }
+        x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - (r.Right - r.Left)));
+        y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - (r.Bottom - r.Top)));
         if (x != r.Left || y != r.Top) Native.SetWindowPos(this.Handle(), 0, x, y, 0, 0, 0x15);
     }
 
@@ -69,7 +115,9 @@ internal partial class CapturePin : Window
         Palette.Apply(this, style);
         Title = this.T("置顶贴图");
         CopyImage.Content = this.T("复制截图");
-        Grip.ToolTip = Picture.ToolTip = this.T("拖动移动，滚轮缩放，双击图片切换缩略图");
+        string guide = this.T("拖动移动，滚轮缩放，双击图片切换缩略图");
+        AutomationProperties.SetHelpText(Picture, guide);
+        AutomationProperties.SetHelpText(Grip, guide);
         AutomationProperties.SetName(Picture, Title);
         AutomationProperties.SetName(Dismiss, this.T("关闭贴图"));
         void Label(Button button, string text)
@@ -84,13 +132,19 @@ internal partial class CapturePin : Window
 
     internal void ScaleBy(double factor)
     {
+        FinishZoom();
+        zoomAnchor = null;
+        double next = Math.Clamp(scale * factor, minimumScale, 4);
+        if (!thumbnail && next == scale) return;
         thumbnail = false;
-        scale = Math.Clamp(scale * factor, minimumScale, 4);
+        scale = next;
         UpdateScale();
     }
 
     internal void ToggleThumbnail()
     {
+        FinishZoom();
+        zoomAnchor = null;
         thumbnail = !thumbnail;
         UpdateScale();
     }
@@ -137,6 +191,8 @@ internal partial class CapturePin : Window
     private void BeginDrag(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed || e.Handled) return;
+        FinishZoom();
+        zoomAnchor = null;
         if (sender == Picture && e.ClickCount == 2 && Keyboard.Modifiers == ModifierKeys.None)
             ToggleThumbnail();
         else if (CaptureMouse()) dragStart = e.GetPosition(this);
@@ -146,25 +202,73 @@ internal partial class CapturePin : Window
     private void DragPin(object sender, MouseEventArgs e)
     {
         if (dragStart is not { } origin || e.LeftButton != MouseButtonState.Pressed) return;
-        var delta = e.GetPosition(this) - origin;
-        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        if (!MoveFromGrip(e.GetPosition(this) - origin)) return;
         ReleaseMouseCapture();
-        DragMove();
+        if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove();
         KeepOnScreen();
+    }
+
+    // Hand off to the native move loop at the original grip. A fast flick
+    // can already be many pixels away by the first MouseMove, or end first.
+    private bool MoveFromGrip(Vector delta)
+    {
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return false;
+        dragStart = null;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        if (Native.GetWindowRect(this.Handle(), out var r))
+            Native.SetWindowPos(this.Handle(), 0, r.Left + (int)Math.Round(delta.X * dpi.DpiScaleX),
+                r.Top + (int)Math.Round(delta.Y * dpi.DpiScaleY), 0, 0, 0x15);
+        return true;
     }
 
     private void Zoom(object sender, MouseWheelEventArgs e)
     {
-        ScaleBy(Math.Pow(1.2, e.Delta / 120d));
+        QueueZoom(e.Delta, e.GetPosition(Picture));
         e.Handled = true;
+    }
+
+    internal void QueueZoom(int delta, Point point)
+    {
+        if (delta == 0 || !Picture.IsVisible || Picture.ActualWidth <= 0 || Picture.ActualHeight <= 0) return;
+        double start = pendingScale ?? scale;
+        double next = Math.Clamp(start * Math.Pow(1.2, delta / 120d), minimumScale, 4);
+        if (start == next && !thumbnail) return;
+        if (pendingScale == null) CompositionTarget.Rendering += RenderZoom;
+        pendingScale = next;
+        pendingPoint = point;
+        if (!settle.IsEnabled) settle.Start();
+    }
+
+    private void RenderZoom(object? sender, EventArgs e)
+    {
+        if (pendingScale is not { } next) return;
+        CompositionTarget.Rendering -= RenderZoom;
+        pendingScale = null;
+        if (Picture.IsVisible && Picture.ActualWidth > 0 && Picture.ActualHeight > 0)
+            zoomAnchor = (new Point(pendingPoint.X / Picture.ActualWidth, pendingPoint.Y / Picture.ActualHeight),
+                Picture.PointToScreen(pendingPoint));
+        if (settle.IsEnabled) { settle.Stop(); settle.Start(); }
+        RenderOptions.SetBitmapScalingMode(Picture, BitmapScalingMode.LowQuality);
+        thumbnail = false;
+        scale = next;
+        UpdateScale();
+        SchedulePlacement();
+    }
+
+    private void FinishZoom()
+    {
+        if (!settle.IsEnabled) return;
+        settle.Stop();
+        RenderZoom(null, EventArgs.Empty);
+        RenderOptions.SetBitmapScalingMode(Picture, BitmapScalingMode.HighQuality);
     }
 
     private void SmallerClick(object sender, RoutedEventArgs e) => ScaleBy(1 / 1.2);
     private void OriginalClick(object sender, RoutedEventArgs e)
     {
         if (thumbnail) ToggleThumbnail();
-        else ScaleBy(1 / scale);
+        else ScaleBy(1 / (pendingScale ?? scale));
     }
     private void LargerClick(object sender, RoutedEventArgs e) => ScaleBy(1.2);
     private void CopyClick(object sender, RoutedEventArgs e) => Copy(Clipboard.SetImage);

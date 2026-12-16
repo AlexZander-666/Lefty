@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <!-- OCR uses the native SDK headers. No managed WinRT projection in the app or its project references. -->
+    <!-- OCR, effects and MP4 use native Windows SDK headers. -->
     <IncludeWindowsSDKRefFrameworkReferences>false</IncludeWindowsSDKRefFrameworkReferences>
   </PropertyGroup>
 </Project>

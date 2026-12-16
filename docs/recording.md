@@ -1,37 +1,49 @@
 # 区域录屏 · Windows 11 x64
 
-录屏免费使用。选择录屏并框选后，检查选区尺寸、格式与声音来源。选择一个新的本地文件，3 秒倒计时之后开始。倒计时期间可以取消。开始后点「停止并保存」或在控制窗内按 Esc 结束。录制期间控制窗保持置顶，不注册额外的全局按键。
+默认录制无声 MP4。左助使用 Windows 自带的 H.264 编码器，无需 FFmpeg 或录音组件。
 
-- MP4 使用 H.264，目标 24 帧/秒，最长 10 分钟。保留选区分辨率，奇数宽高在右边或底边补 1 个黑色像素。默认无声，可单独选择默认播放设备的全部声音、默认麦克风或两者混音。更换设备后请重新录制。
-- GIF、APNG 和动态 WebP 为无声循环动图，目标 12 帧/秒，最长 30 秒。复杂画面和大尺寸会增加内存、文件体积和编码耗时。建议先缩小选区。所有格式上限为 900 万像素且单边不超过 8192 像素。
+1. 按 `Ctrl+Shift+3` 进入「开录」并框选录屏区域。若已按 `Ctrl+4` 定格桌面，框选前后均可按 `R` 进入录屏设置。工作台或快写会自动隐藏。核对选区尺寸，关闭可能遮挡内容的窗口和通知。
+2. 点「开始录制」。若所选高级选项缺少组件，请先在提示框中点「下载」。取消下载会停止这次操作。组件就绪后，倒计时 3 秒开始录制选区内的实时画面。倒计时期间可以取消。
+3. 点「停止并保存」，或在控制窗内按 Esc 结束。文件自动保存在系统「视频」文件夹下的 `Lefty` 目录，文件名含日期和时间。保存后可查看完整路径。
+
+## 格式与声音
+
+- MP4 使用 H.264，目标 24 帧/秒，最长 10 分钟。保留选区分辨率，奇数宽高在右边或底边补 1 个黑色像素。展开「高级设置」可选择默认播放设备的全部声音、默认麦克风或两者混音。更换设备后请重新录制。
+- 在「高级设置」选择 GIF、APNG 或动态 WebP 可生成无声循环动图，目标 12 帧/秒，最长 30 秒。复杂画面和大尺寸会增加内存、文件体积和编码耗时。建议先缩小选区。所有格式上限为 900 万像素且单边不超过 8192 像素。
 - 录制对象是固定屏幕区域。窗口移动、遮挡、鼠标、弹出的通知，以及系统声音中的其他应用都可能进入录制。控制窗使用 Windows 的[录制排除标记](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity)。请先关闭不需要的窗口和通知。控制窗排除失败会阻止启动。
-- 只向指定文件输出，不生成其他录制文件，不覆盖旧文件。请避免选择同步盘、映射目录和链接。应用不会上传录制内容。系统同步工具可能上传所选目录中的文件。中断、磁盘空间不足或编码失败可能在所选位置留下不完整的文件。
+- 录屏不会覆盖已有文件。默认编码时先在同一目录写入临时文件，完成后改名。请确认系统「视频」文件夹位于可写的本地磁盘，并留有足够空间。应用不会上传录制内容，系统同步工具可能同步该目录中的文件。中断、空间不足或编码失败可能留下不完整的文件。
 
-## 可选依赖
+## 高级选项按需下载
 
-需要独立安装[完整 FFmpeg](https://ffmpeg.org/download.html)，将可信的本地安装目录加入 PATH，重启左助。无需网络服务或账号。左助依次检查 PATH 下本机磁盘上的 ffmpeg.exe，使用第一个提供 [gdigrab](https://ffmpeg.org/ffmpeg-devices.html#gdigrab) 的版本。若系统安装了多个精简版，请确认支持所需的编码器。可在 PowerShell 中执行以下只读检查。
+只有带声音的 MP4 和动图需要 [FFmpeg](https://ffmpeg.org/download.html)。点「开始录制」时，左助先校验自己的本机副本，再查找 PATH 中支持 [gdigrab](https://ffmpeg.org/ffmpeg-devices.html#gdigrab) 的本地版本。找到可用程序就直接使用。
 
-```powershell
-Get-Command ffmpeg.exe -All | ForEach-Object {
-    $_.Source
-    & $_.Source -hide_banner -devices | Select-String 'gdigrab'
-    & $_.Source -hide_banner -encoders | Select-String 'libx264|aac|gif|apng|libwebp_anim'
-}
-```
+未找到时，点「下载」即可在应用内获取 [Gyan Essentials 9.1](https://www.gyan.dev/ffmpeg/builds/)（[GitHub 备用来源](https://github.com/GyanD/codexffmpeg/releases/tag/9.1)）。左助核对 ZIP、程序和许可文件的长度与 SHA-256，只将 `ffmpeg.exe` 和 `LICENSE` 放入 `%LOCALAPPDATA%\Luobi\ffmpeg-9.1-essentials`。无需选择目录、修改 PATH 或打开浏览器。遇到已有的未知文件会停止安装，避免覆盖。
 
-实测机器的第一个 FFmpeg 禁用了设备，第二个为 Gyan Essentials 9.0.1，约 103 MB。直接使用首个程序会导致无法录屏，增加设备检查后第二个可用于合成视频测试。FFmpeg 作为独立程序由用户安装，未随包分发或链接。不同构建的[许可条件](https://ffmpeg.org/legal.html)不同，带 libx264 的测试版本启用了 GPL。
+只有录制声音才需要 NAudio.Wasapi。缺失时可按提示从 NuGet 直接下载，左助会核对包和 DLL 的 SHA-256。便携目录需要写入权限。停用录屏时，左助保留听写共用的 NAudio.Core。动图不使用音频组件。
+
+## 组件来源与历史复测
+
+早期实测机器的第一个 FFmpeg 禁用了设备，第二个为 Gyan Essentials 9.0.1，约 103 MB。直接使用首个程序会导致无法录屏，增加设备检查后第二个可用于合成视频测试。FFmpeg 作为独立程序运行，未随主程序打包或链接。不同构建的[许可条件](https://ffmpeg.org/legal.html)不同，带 libx264 的测试版本启用了 GPL。
 
 声音使用 [NAudio.Wasapi 2.4.0](https://www.nuget.org/packages/NAudio.Wasapi/2.4.0) 及 [NAudio.Core 2.4.0](https://www.nuget.org/packages/NAudio.Core/2.4.0)，两份 DLL 共约 371 KB，支持本项目的 .NET 8。通过 Windows WASAPI 获取用户选择的声音，输出设备静音时按时钟补零，以当前用户专用管道传递给本次 FFmpeg 进程。不会写 WAV 或保存设备列表。上游[组件源码与许可](https://github.com/naudio/NAudio/tree/7c855e6737435f781dcbac782930a0de7a13cb2b)。
 
 ## 开发复测
 
-运行 `./scripts/test.ps1` 中的录屏自测时只检查参数、拒绝覆盖、路径边界、双路混音和静音填充，不启动实际采集。复测编码时，将命令中的 gdigrab 输入整体替换成 FFmpeg 的 `-re -readrate_initial_burst 0.001 -f lavfi -i testsrc=s=213x157:r=24`，动图改为 12 帧。通过同一管道传入合成 PCM，约 4 秒后请求停止，用 ffprobe 检查各轨道时长和帧数。
+在仓库根目录运行 `./scripts/test.ps1`。复测默认流程时，使用合成画面检查无声 MP4 的编码格式、分辨率、方向、帧率和时长，并检查倒计时取消及同名文件保护。
+
+曾用合成帧复现两处时序问题。系统编码器尚在准备时立刻停止可能没有样本，现先取得首帧再开放保存。5 帧样本中刻意暂停 350 毫秒，旧版始终只保存 208 毫秒。现在时间戳跳过错过的采样点，单独用可控的 24 fps 时钟核对精确帧数、方向和末帧。停止带声音的录制会拒收后续样本并请求设备停采，已排队的声音继续交给编码器收尾。此项使用合成音频测试，未启动个人设备。
+
+复测高级编码时，将命令中的 gdigrab 输入整体替换成 FFmpeg 的 `-re -readrate_initial_burst 0.001 -f lavfi -i testsrc=s=213x157:r=24`，动图改为 12 帧。通过同一管道传入合成 PCM，约 4 秒后请求停止，用 ffprobe 检查各轨道时长和帧数。
 
 Gyan 9.0.1 遇到已有文件时即使拒绝写入也可能返回 0，现同时检查错误输出和帧计数，复测原文件未被覆盖。默认 H.264 缓冲使合成片段尾部的音频比视频短约 0.7 秒，加 zerolatency 后在一次复测中缩小到约 0.08 秒。WebP 动画可能只报告一个输出包，需以实际解码帧数核实。未用真实桌面、麦克风或扬声器验证录制效果。
 
 ## Recording a region
 
-Install a trusted FFmpeg build with gdigrab on the local PATH and restart Lefty. Check your selected area and choose a new local file. Cancel during the three-second countdown or select **Stop and save** once recording starts. Pressing Esc in the control window also stops recording. MP4 uses H.264 at 24 fps for up to 10 minutes. System output and microphone audio are opt-in. GIF, APNG and animated WebP are silent, looping, 12 fps and limited to 30 seconds. Everything shown in the selected region, including notifications, may be captured. Avoid synced folders. An interrupted recording can leave a partial file at the chosen location.
+Press `Ctrl+Shift+3` to open **Roll Camera** and select a region. In the regular capture overlay (`Ctrl+4`), press `R` before or after selecting. Click **Start recording**. After a three-second countdown, Lefty records the live region, including any notifications that appear there. You can cancel during the countdown. Click **Stop and save** or press Esc in the control window to finish. Find the recording in the `Lefty` subfolder of your Windows Videos folder.
+
+By default, Windows encodes silent H.264 MP4 at 24 fps for up to 10 minutes without FFmpeg or audio components. Lefty keeps the selected resolution and pads odd dimensions by one pixel. GIF, APNG and animated WebP are silent, looping, 12 fps and limited to 30 seconds. Check whether your Videos folder syncs to cloud storage. An interrupted recording can leave a partial file.
+
+For **Advanced** audio or animation, Lefty checks its verified local FFmpeg first, then looks for a local build with gdigrab on PATH. If neither is available, click **Download** to fetch and verify Gyan Essentials 9.1 in the app. Only the encoder and its license are installed. Recording audio also requires NAudio.Wasapi. If missing, Lefty offers to download and verify it from NuGet. Removing recording leaves NAudio.Core available for dictation. Cancelling a download stops this recording attempt.
 
 ## NAudio.Wasapi and NAudio.Core · MIT
 

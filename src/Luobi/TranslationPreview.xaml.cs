@@ -11,7 +11,7 @@ namespace Luobi;
 
 internal partial class TranslationPreview : UserControl
 {
-    private enum Stage { Waiting, Choose, Translating, Ready, Failed, Copied, CopyFailed }
+    private enum Stage { Waiting, Translating, Ready, Failed, Copied, CopyFailed }
     private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private TextBox? editor;
     private Func<string, bool, CancellationToken, Task<string>> translate = null!;
@@ -39,7 +39,10 @@ internal partial class TranslationPreview : UserControl
         this.copy = copy;
         editor.TextChanged += (_, _) => Schedule();
         editor.IsVisibleChanged += (_, _) => Schedule();
-        TextCompositionManager.AddPreviewTextInputStartHandler(editor, (_, _) => SetComposing(true));
+        TextCompositionManager.AddPreviewTextInputStartHandler(editor, (_, e) =>
+        {
+            if (e.TextComposition.AutoComplete == TextCompositionAutoComplete.Off) SetComposing(true);
+        });
         TextCompositionManager.AddPreviewTextInputUpdateHandler(editor, (_, e) =>
             SetComposing(e.TextComposition.CompositionText.Length != 0));
         TextCompositionManager.AddPreviewTextInputHandler(editor, (_, _) => SetComposing(false));
@@ -60,8 +63,15 @@ internal partial class TranslationPreview : UserControl
     {
         if (composing == value) return;
         composing = value;
-        if (value) Cancel();
-        else Schedule();
+        Targets.IsEnabled = !value;
+        if (!enabled) return;
+        if (!value) { Schedule(); return; }
+        Cancel();
+        // Keep the card and the mixed-language choice, but retire stale text
+        // and actions as soon as the user starts composing the next phrase.
+        Output.Clear();
+        stage = Stage.Waiting;
+        if (Visibility == Visibility.Visible) Refresh();
     }
 
     private void Cancel()
@@ -74,6 +84,7 @@ internal partial class TranslationPreview : UserControl
 
     private void Clear()
     {
+        if (targetEnglish == null && Visibility == Visibility.Collapsed) return;
         Cancel();
         mixed = false;
         targetEnglish = null;
@@ -89,16 +100,18 @@ internal partial class TranslationPreview : UserControl
         var (chinese, latin) = TranslationText.Detect(editor.Text);
         if (!chinese && !latin) { Clear(); return; }
         Cancel();
-        Output.Clear();
+        bool? oldTarget = targetEnglish;
+        bool wasMixed = mixed;
+        if (Output.Text.Length > 0) Output.Clear();
         // A choice belongs only to the current stretch of mixed-language input.
         if (!chinese || !latin) targetEnglish = chinese;
-        else if (!mixed) targetEnglish = null;
+        else if (!mixed) targetEnglish = true;
         mixed = chinese && latin;
-        stage = targetEnglish == null ? Stage.Choose : Stage.Waiting;
-        if (stage == Stage.Choose) Visibility = Visibility.Visible;
-        else pause.Start();
-        // Keep an existing card in place, but don't expand for the first keystroke.
-        if (Visibility == Visibility.Visible) Refresh();
+        pause.Start();
+        // Avoid relabelling and re-binding an unchanged card on every keystroke.
+        bool refresh = stage != Stage.Waiting || mixed != wasMixed || targetEnglish != oldTarget;
+        stage = Stage.Waiting;
+        if (refresh && Visibility == Visibility.Visible) Refresh();
     }
 
     private async void StartTranslation()
@@ -191,9 +204,6 @@ internal partial class TranslationPreview : UserControl
         AutomationProperties.SetName(Copy, (string)Copy.ToolTip);
         Copy.IsEnabled = ready || stage == Stage.Failed;
         Output.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
-        // The two direction buttons are enough until a language is chosen.
-        // Keep the result space stable during edits to a translated draft.
-        ResultRow.Height = new GridLength(stage == Stage.Choose ? 0 : 47);
         Status.Visibility = stage is Stage.Translating or Stage.Failed ? Visibility.Visible : Visibility.Collapsed;
         Status.Text = stage switch
         {

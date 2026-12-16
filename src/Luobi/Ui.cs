@@ -28,14 +28,15 @@ internal static class Ui
         ("Text.Hide", "收起", "Hide"),
         ("Text.HideHint", "收起到托盘", "Hide to tray"),
         ("Text.More", "更多", "More"),
+        ("Text.Tip", "赏你了", "Tip"),
+        ("Text.Alipay", "支付宝", "Alipay"),
+        ("Text.WeChat", "微信支付", "WeChat Pay"),
+        ("Text.Dismiss", "关闭", "Close"),
         ("Text.MoreHint", "更多", "More"),
         ("Text.Close", "关闭工具", "Close tools"),
         ("Text.Simulate", "模拟手动输入", "Simulate typing"),
-        ("Text.SimulateHint", "在允许模拟输入的文本框逐字输入单行草稿", "Type one line into a field that permits automation"),
+        ("Text.SimulateHint", "在允许模拟输入的文本框逐字输入，原生多行框可保留换行", "Type into a permitted field. Native multiline controls keep line breaks."),
         ("Text.Pinned", "已置顶", "Pinned"),
-        ("Text.Follow", "双光标", "Dual cursor"),
-        ("Text.Drag", "拖出文字", "Drag text"),
-        ("Text.DragHint", "按住，把草稿拖进网页或文档", "Drag your draft into a document or webpage"),
         ("Text.Search", "搜索", "Search"),
         ("Text.SearchHint", "用默认浏览器在必应搜索选中文字，未选中时搜索整份草稿", "Search Bing in your browser for the selection or, if none, the entire draft"),
         ("Text.Undo", "撤销", "Undo"),
@@ -60,14 +61,13 @@ internal static class Ui
         ("Text.CopyFull", "复制全文", "Copy all text"),
         ("Text.ImageTools", "截图与录屏", "Capture & record"),
         ("Text.Markup", "标注", "Annotate"),
+        ("Text.SavePNG", "保存 PNG…", "Save PNG…"),
         ("Text.PictureMore", "工具 ▾", "Tools ▾"),
         ("Text.Edit", "回改", "Revise"),
         ("Text.Target", "选择落点", "Pick target"),
         ("Text.TargetHint", "选择输入框", "Choose a text field"),
         ("Text.Write", "写入", "Insert"),
         ("Text.WriteHint", "只写入文字，不发送", "Insert text without sending"),
-        ("Text.Copy", "复制", "Copy"),
-        ("Text.CopyHint", "复制草稿到系统剪贴板", "Copy draft to clipboard"),
         ("Text.Language", "界面语言", "Language"),
         ("Text.Chinese", "简体中文", "Chinese"),
         ("Text.Theme", "主题", "Theme"),
@@ -79,7 +79,6 @@ internal static class Ui
         ["退出并清除草稿"] = "Quit and discard draft",
         ["退出将清除内存中的草稿，确定退出吗？"] = "Quit and discard the current draft?",
         ["置顶"] = "Pin",
-        ["双光标 · 开"] = "Dual cursor · On",
         ["先写下要复制的内容。"] = "Write something to copy first.",
         ["剪贴板正忙，请稍后重试。"] = "Clipboard busy. Try again shortly.",
         ["请选取 1 至 1,500 个字符进行搜索。"] = "Select 1–1,500 characters to search.",
@@ -93,15 +92,11 @@ internal static class Ui
         ["请先在其他窗口选中输入框。"] = "Focus a text field in another window first.",
         ["无法核验此输入框。"] = "Could not verify this field.",
         ["请先写下内容并选择落点。"] = "Write a draft and choose a target first.",
-        ["无法激活目标窗口，请重选或拖出文字。"] = "Cannot activate this window. Pick again or drag text.",
+        ["无法激活目标窗口，请重新选择。"] = "Cannot activate this window. Pick a target again.",
         ["无法确认写入结果，请检查目标。"] = "Insert not confirmed. Check the target.",
-        ["按住「拖出文字」拖到输入框后松开。"] = "Hold Drag text and release over the target.",
-        ["目标未接收文字。"] = "Drop not accepted.",
-        ["拖放未完成，请尝试复制。"] = "Drop failed. Try copying.",
-        ["参考窗口已切换，双光标已暂停。"] = "Reference changed. Dual cursor paused.",
-        ["双光标已暂停。"] = "Dual cursor paused.",
         ["请先写下 1 至 4096 个字符。"] = "Enter 1–4,096 characters first.",
-        ["仅模拟单行文字，请先移除换行、制表符和控制字符。"] = "One line only. Remove line breaks, tabs and control characters.",
+        ["请先移除制表符和其他控制字符，换行可以保留。"] = "Remove tabs and other control characters. Line breaks are allowed.",
+        ["无法确认目标支持多行，请选择 Windows 多行文本框。"] = "Choose a supported Windows multiline text field to keep line breaks.",
         ["草稿含有无效字符，请修改后重试。"] = "Remove invalid characters and try again.",
         ["模拟输入已停止，请核对目标内容。"] = "Typing stopped. Check the target.",
         ["无法核实目标，请选择其他应用中的普通可编辑文本框。"] = "Cannot verify the target. Choose an editable field in another app.",
@@ -111,19 +106,16 @@ internal static class Ui
         ["已取消模拟输入。"] = "Typing cancelled.",
         ["左助   /   使用指南"] = "Lefty   /   Help",
         ["{desk}   显示或收起工作台。左击托盘图标可回到工作台。拖动标题栏可移动窗口。"] = "{desk}   Show or hide the workspace. Click the tray icon to return to it. Drag the title bar to move.",
-        ["在「常用功能」中添加、移除或排列工具。「快捷键」允许为同一操作设置多组按键，也可以清空。"] = "Add, remove or reorder tools in Favorites. In Shortcuts, you can assign multiple shortcuts per action or clear them all.",
-        ["已移除未选功能。打开托盘菜单中的「常用功能」，重新勾选并应用即可恢复。已卸载的组件请先在「功能下载」中重新安装。"] = "Unselected tools were removed. Choose Favorites in the tray menu. Reinstall missing components in Downloads, select tools and click Apply.",
+        ["在「好喜欢」中标星或排列工具。「一键搞定」中每个功能只能设置一个快捷键，也可以清空。"] = "Star or reorder tools in My Faves. In Hotkeys, assign or clear one shortcut per action.",
+        ["已移除未选功能。打开托盘菜单中的「好喜欢」，重新标星并应用即可恢复。使用时如缺组件会提示下载。"] = "Star the tools you want in My Faves and click Apply. Lefty will offer to download missing components when you use a tool.",
         ["{appearance}   语言与主题。可在托盘菜单恢复默认外观，不影响草稿。"] = "{appearance}   Language and theme. Restore defaults from the tray without losing your draft.",
         ["{appearance}   更改界面语言或主题。"] = "{appearance}   Change the language or theme.",
-        ["双光标   打开后在一个参考窗口浏览，鼠标松开时尝试把键盘交还草稿。进入其他编辑框时自动暂停。"] = "Dual cursor   Browse one reference window and return keyboard focus to Lefty. Editing elsewhere pauses the mode.",
-        ["拖出文字   按住此按钮拖进支持文字拖放的网页或文档。"] = "Drag text   Hold and drag into a webpage or document that accepts drops.",
-        ["模拟手动输入   选择允许自动输入的普通文本框后按 {simulate} 确认。仅输入单行文字，切换焦点可停止。"] = "Simulate typing   Focus a field that permits automation and press {simulate}. Single line only. Change focus to stop.",
-        ["模拟手动输入   请先在「快捷键」中设置「确认模拟输入」。"] = "Simulate typing   Set a Confirm typing key in Shortcuts first.",
+        ["模拟手动输入   选择允许自动输入的文本框后按 {simulate} 确认。原生多行框可保留换行，切换焦点可停止。"] = "Simulate typing   Focus a permitted field and press {simulate}. Native multiline fields keep line breaks. Change focus to stop.",
+        ["模拟手动输入   请先在「一键搞定」中设置「真敲了啊」。"] = "Simulate typing   Set a Confirm typing key in Hotkeys first.",
         ["{scan}   按 O 取词，输入缩写筛选，点选插入。"] = "{scan}   Press O to read text. Filter the results and click to insert.",
         ["框选后可置顶贴图、复制原图或识别全文。拖动贴图移动，滚轮缩放，Esc 关闭。"] = "Pin a capture, copy the image or copy all recognized text. Drag the pin to move it, scroll to zoom and press Esc to close.",
         ["双击贴图可缩略或还原。Ctrl+C 复制原图，Ctrl+Shift+C 复制成功后关闭。"] = "Double-click the image to toggle thumbnail view. Ctrl+C copies the original. Ctrl+Shift+C closes the pin after a successful copy.",
         ["搜索会把选中文字或整份草稿交给必应。"] = "Search sends the selection or draft to Bing.",
-        ["复制会替换系统剪贴板。"] = "Copy replaces the clipboard.",
         ["退出请右击托盘图标。"] = "Right-click the tray icon to quit.",
         ["没有匹配的停顿或末段，草稿未变。"] = "No matching pause or phrase. Draft unchanged.",
         ["未找到可替换的词。可以在左侧填写确切原文。"] = "No matches. Enter the exact text on the left.",
@@ -198,6 +190,14 @@ internal static class Ui
         window.FontFamily = new System.Windows.Media.FontFamily(english ? "Segoe UI" : "Microsoft YaHei UI");
         foreach (var label in Labels)
             window.Resources[label.Key] = english ? label.English : label.Chinese;
+        window.Resources["Text.Studio"] = (english ? "Lefty · " : "左助 · ") + Features.Name(Feature.Appearance, english);
+        window.Resources["Text.Customize"] = window.Resources["Text.Appearance"] = Features.Name(Feature.Appearance, english);
+        window.Resources["Text.Simulate"] = Features.Name(Feature.StartTyping, english);
+        window.Resources["Text.More"] = Features.Name(Feature.More, english);
+        window.Resources["Text.Scan"] = Features.Name(Feature.Scan, english);
+        window.Resources["Text.Search"] = Features.Name(Feature.Search, english);
+        window.Resources["Text.Tour"] = Features.Name(Feature.Tutorial, english);
+        window.Resources["Text.ImageTools"] = Features.Name(Feature.ImageTools, english);
         ApplyEditingMenus(window, english);
     }
 

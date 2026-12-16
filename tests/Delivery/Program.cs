@@ -25,6 +25,9 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // UI Automation reports physical screen pixels. Keep both synthetic processes
+        // in the same coordinate space before either creates its first window.
+        Forms.Application.SetHighDpiMode(Forms.HighDpiMode.PerMonitorV2);
         if (args.Length != 0)
         {
             if (args[0] == "wpf") RunWpf();
@@ -35,6 +38,19 @@ internal static class Program
         using var draft = new Forms.Form { Text = "Delivery test draft", Width = 240, Height = 100 };
         draft.Show();
         Forms.Application.DoEvents();
+        void ActivateDraft()
+        {
+            draft.Activate();
+            Forms.Application.DoEvents();
+            var until = Environment.TickCount64 + 750;
+            while (GetForegroundWindow() != draft.Handle && Environment.TickCount64 < until)
+            {
+                System.Threading.Thread.Sleep(15);
+                Forms.Application.DoEvents();
+            }
+            if (GetForegroundWindow() != draft.Handle)
+                throw new InvalidOperationException("Synthetic draft did not regain foreground. No write attempted.");
+        }
         using (var test = new Target("forms"))
         {
             foreach (string control in new[] { "plain", "rich" })
@@ -42,8 +58,7 @@ internal static class Program
                 using WriteTarget target = test.Bind(control);
                 test.CheckPoint(target, draft.Handle);
                 Check(!target.RequiresForeground, "native background supported");
-                draft.Activate();
-                Forms.Application.DoEvents();
+                ActivateDraft();
                 Check(GetForegroundWindow() == draft.Handle, "draft in foreground");
                 uint clipboard = GetClipboardSequenceNumber();
                 Check(target.TryWrite("🍵\n落笔", out string reason), control + " replace: " + reason);
@@ -75,8 +90,7 @@ internal static class Program
             }
             using WriteTarget switched = test.Bind("caret");
             test.Command("other");
-            draft.Activate();
-            Forms.Application.DoEvents();
+            ActivateDraft();
             Check(GetForegroundWindow() == draft.Handle && !switched.TryWrite("拒绝", out _)
                 && test.Command("read") == "左右", "background after target focus switch rejected");
             using WriteTarget destroyed = test.Bind("caret");
@@ -112,8 +126,7 @@ internal static class Program
             using WriteTarget empty = test.Bind("empty");
             test.CheckPoint(empty, draft.Handle);
             Check(empty.RequiresForeground, "WPF requires foreground");
-            draft.Activate();
-            Forms.Application.DoEvents();
+            ActivateDraft();
             Check(GetForegroundWindow() == draft.Handle, "draft in foreground for WPF");
             Check(!empty.TryWrite("拒绝", out _) && test.Command("read") == "", "WPF background refused");
             Check(GetForegroundWindow() == draft.Handle, "WPF foreground preserved");
@@ -220,7 +233,8 @@ internal static class Program
 
     private static void RunForms()
     {
-        using var form = new Forms.Form { Text = "Delivery test target", Height = 270 };
+        using var form = new Forms.Form { Text = "Delivery test target", Height = 270,
+            StartPosition = Forms.FormStartPosition.CenterScreen };
         var plain = new Forms.TextBox { Multiline = true, Height = 50 };
         var rich = new Forms.RichTextBox { Top = 55, Height = 50 };
         var single = new Forms.TextBox { Top = 110 };
@@ -233,7 +247,7 @@ internal static class Program
             switch (command)
             {
                 case "point":
-                    var point = current.PointToScreen(new System.Drawing.Point(5, 5));
+                    var point = current.PointToScreen(new System.Drawing.Point(current.ClientSize.Width / 2, current.ClientSize.Height / 2));
                     return $"{point.X},{point.Y}";
                 case "read": break;
                 case "undo": current.Undo(); break;
@@ -297,6 +311,7 @@ internal static class Program
         Wpf.Controls.TextBox current = field;
         var password = new Wpf.Controls.PasswordBox();
         var window = new Wpf.Window { Title = "Delivery WPF target", Width = 240, Height = 155,
+            WindowStartupLocation = Wpf.WindowStartupLocation.CenterScreen,
             Content = new Wpf.Controls.StackPanel { Children = { field, custom, password } } };
         string Handle(string command)
         {
@@ -305,7 +320,7 @@ internal static class Program
             if (command == "read-field") return field.Text;
             if (command == "point")
             {
-                var point = current.PointToScreen(new Wpf.Point(5, 5));
+                var point = current.PointToScreen(new Wpf.Point(current.ActualWidth / 2, current.ActualHeight / 2));
                 return $"{(int)point.X},{(int)point.Y}";
             }
             window.Activate();

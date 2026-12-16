@@ -1,3 +1,13 @@
+#if LEFTY_LITE
+namespace Luobi;
+
+// Shared Quick and Desk markup keeps one collapsed slot. The translation
+// resources, editor listeners, debounce timer and model code are excluded.
+internal sealed class TranslationPreview : System.Windows.FrameworkElement
+{
+    public TranslationPreview() => Visibility = System.Windows.Visibility.Collapsed;
+}
+#else
 using System;
 using System.IO;
 using System.Threading;
@@ -77,3 +87,4 @@ internal sealed class LocalTranslation : IDisposable
         }
     }
 }
+#endif

@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -60,6 +61,8 @@ internal static class VoiceStore
     internal static VoiceOptions Migrate(VoiceOptions item) =>
         item.Model is "nano5" or "full" ? item with { Model = "nano8" } : item;
 
+    internal static VoiceOptions Defaults(string directory) => new(directory, "qwen", "auto", false);
+
     internal static VoiceOptions Load()
     {
         try
@@ -72,7 +75,7 @@ internal static class VoiceStore
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { }
-        return new(DefaultDirectory, "qwen", "auto", false);
+        return Defaults(DefaultDirectory);
     }
 
     internal static void Save(VoiceOptions options)
@@ -91,49 +94,88 @@ internal static class VoiceStore
     internal static bool Ready(VoiceOptions options) => Valid(options) &&
         Installed(options.Directory, Engine) && Installed(options.Directory, Selected(options));
 
+    internal static VoiceFile[] Missing(VoiceOptions options)
+    {
+        VoiceFile[] selected = options.Dual ? Models : [Selected(options)];
+        return selected.Prepend(Engine).Where(file => !Installed(options.Directory, file)).ToArray();
+    }
+
     private static string Part(string directory, VoiceFile file) => Path.Combine(directory, file.Name + ".part");
     private static long Length(string path)
     {
         var item = new FileInfo(path);
         return item.Exists && !item.Attributes.HasFlag(FileAttributes.ReparsePoint) ? item.Length : 0;
     }
-    internal static bool Installed(string directory, VoiceFile file) => Length(Path.Combine(directory, file.Name)) == file.Size;
+    // Only failures on an installed pack count. A damaged import or partial download
+    // must not mark the existing pack, and opening settings must not hash the models.
+    private static readonly ConcurrentDictionary<string, byte> invalid = new(StringComparer.OrdinalIgnoreCase);
+    internal static bool Damaged(string directory, VoiceFile file) =>
+        invalid.ContainsKey(Path.GetFullPath(Path.Combine(directory, file.Name)));
+    internal static bool Installed(string directory, VoiceFile file) =>
+        !Damaged(directory, file) && Length(Path.Combine(directory, file.Name)) == file.Size;
     internal static long Partial(string directory, VoiceFile file) => Math.Min(file.Size, Length(Part(directory, file)));
     internal static void DiscardPartial(string directory, VoiceFile file) => File.Delete(Part(directory, file));
     internal static void Delete(string directory, VoiceFile file)
     {
         DiscardPartial(directory, file);
-        File.Delete(Path.Combine(directory, file.Name));
+        string path = Path.Combine(directory, file.Name);
+        File.Delete(path);
+        invalid.TryRemove(Path.GetFullPath(path), out _);
     }
 
     // Only archives and weights enter this folder. Recordings never have a file path.
     internal static async Task InstallAsync(string directory, VoiceFile file, string? importPath,
-        IProgress<double> progress, CancellationToken token)
+        IProgress<double> progress, CancellationToken token, HttpMessageHandler? transport = null)
     {
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
         string target = Path.Combine(directory, file.Name);
+        // Re-check a repaired file selected in its own installation directory.
+        // Never stage or replace a second copy while the model is in use.
+        if (importPath != null && Path.GetFullPath(importPath).Equals(Path.GetFullPath(target), StringComparison.Ordinal))
+        {
+            if (File.GetAttributes(target).HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
+            using var current = File.OpenRead(target);
+            await VerifyInstalledAsync(current, file, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            DiscardPartial(directory, file);
+            progress.Report(1);
+            return;
+        }
         string temp = importPath == null ? Part(directory, file) : target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             if (importPath == null)
-                await DownloadAsync(file, temp, progress, token).ConfigureAwait(false);
+                await DownloadAsync(file, temp, progress, token, transport).ConfigureAwait(false);
             else
             {
-                await using var input = File.OpenRead(importPath);
+                await using var input = new FileStream(importPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    1, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 if (input.Length != file.Size) throw new InvalidDataException();
-                await using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
+                await using var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, true);
                 await TransferAsync(input, output, file.Size, progress, token).ConfigureAwait(false);
             }
             await using (var input = File.OpenRead(temp))
                 await VerifyAsync(input, file, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             File.Move(temp, target, true);
+            invalid.TryRemove(Path.GetFullPath(target), out _);
             if (importPath != null) DiscardPartial(directory, file);
             progress.Report(1);
         }
         catch (InvalidDataException) { File.Delete(temp); throw; }
         finally { if (importPath != null) File.Delete(temp); }
+    }
+
+    internal static async Task VerifyInstalledAsync(FileStream input, VoiceFile file, CancellationToken token)
+    {
+        try { await VerifyAsync(input, file, token).ConfigureAwait(false); }
+        catch (InvalidDataException)
+        {
+            invalid[input.Name] = 0;
+            throw;
+        }
+        invalid.TryRemove(input.Name, out _);
     }
 
     // File.OpenRead uses synchronous handles. Keep the full SHA-256 pass on one
@@ -166,7 +208,8 @@ internal static class VoiceStore
     {
         long reported = output.Position;
         using var stall = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        // Larger sequential transfers for offline GGUF files. Retain small network reads.
+        var buffer = ArrayPool<byte>.Shared.Rent(input is FileStream ? 256 * 1024 : 64 * 1024);
         try
         {
             while (true)
@@ -186,13 +229,15 @@ internal static class VoiceStore
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    private static async Task DownloadAsync(VoiceFile file, string temp, IProgress<double> progress, CancellationToken token)
+    private static async Task DownloadAsync(VoiceFile file, string temp, IProgress<double> progress,
+        CancellationToken token, HttpMessageHandler? transport)
     {
         if (File.Exists(temp) && File.GetAttributes(temp).HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
         await using var output = new FileStream(temp, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 65536, true);
         if (output.Length > file.Size) output.SetLength(0);
         output.Position = output.Length;
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+        using var client = transport == null ? new HttpClient() : new HttpClient(transport, disposeHandler: false);
+        client.Timeout = TimeSpan.FromSeconds(45);
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Lefty/1.3");
         int failures = 0;
         while (output.Position < file.Size)

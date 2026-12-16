@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -30,8 +31,41 @@ internal static partial class Checks
             "16 kHz mono WAV envelope and signed meter extrema");
 
         var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "Lefty Voice");
-        var initial = new VoiceOptions(folder, "qwen", "auto", false);
+        var initial = VoiceStore.Defaults(folder);
         VoiceInput[] inputs = [new("fixture-array", "Microphone Array", 1), new("fixture-usb", "USB Mic", 3)];
+        var repair = Directory.CreateTempSubdirectory("Lefty-voice-repair-");
+        try
+        {
+            var engine = VoiceStore.Engine;
+            using (var bad = File.Create(Path.Combine(repair.FullName, engine.Name)))
+            {
+                bad.SetLength(engine.Size);
+                try { VoiceStore.VerifyInstalledAsync(bad, engine, default).GetAwaiter().GetResult(); }
+                catch (InvalidDataException) { }
+            }
+            foreach (bool en in new[] { false, true })
+            {
+                var setup = new VoiceSettings(Appearance.Default with { English = en },
+                    initial with { Directory = repair.FullName }, inputs);
+                try
+                {
+                    var row = (DockPanel)setup.Rows.Children[0];
+                    var info = row.Children.OfType<WrapPanel>().Single();
+                    var status = (TextBlock)((Viewbox)info.Children[1]).Child;
+                    Expect(setup.Missing().Contains(engine) && setup.Download.IsEnabled &&
+                        (string)setup.Download.Content == (en ? "Redownload" : "重新下载") &&
+                        status.Text.Contains(en ? "Verification failed" : "校验失败") &&
+                        row.Children.OfType<Button>().Any(b => b.IsEnabled && (string)b.Content == (en ? "Import" : "导入")),
+                        "damaged engine can be redownloaded or reimported without deleting it first");
+                }
+                finally { setup.Close(); }
+            }
+        }
+        finally
+        {
+            VoiceStore.Delete(repair.FullName, VoiceStore.Engine);
+            repair.Delete();
+        }
         foreach (bool english in new[] { false, true })
         foreach (var theme in new[] { "light", "ivory", "dark" })
         {
@@ -41,17 +75,23 @@ internal static partial class Checks
             try
             {
                 bool compact = theme == "dark";
-                var size = compact ? new Size(390, 420) : new Size(window.Width, window.Height);
                 var view = (FrameworkElement)window.Content;
+                double width = compact ? 390 : window.Width;
+                view.Measure(new Size(width, double.PositiveInfinity));
+                var size = new Size(width, Math.Min(compact ? 420 : window.Height, Math.Ceiling(view.DesiredSize.Height)));
                 view.Measure(size);
                 view.Arrange(new Rect(size));
                 view.UpdateLayout();
-                Expect(window.Title == (english ? "Offline dictation" : "离线语音输入") &&
-                    window.FolderHint.Text.Contains(english ? "immediately" : "立即生效") &&
-                    ((string)window.Download.ToolTip).Contains("GitHub") && window.Message.Text.Contains("MB") &&
+                Expect(window.Title == (english ? "Voice Settings · Offline dictation" : "语音设置 · 离线语音输入") &&
+                    window.Message.Visibility == Visibility.Collapsed && window.SizeToContent == SizeToContent.Height &&
+                    ((string)window.Download.ToolTip).Contains("GitHub") && window.Message.Text.Length == 0 &&
                     window.Rows.Children.Count == 3 && window.Rows.ActualWidth > 240 &&
+                    window.DualLabel.Text == (english ? "Dual models" : "双模型") &&
                     window.Apply.ActualWidth > 50 && window.Apply.TranslatePoint(new Point(), view).Y < size.Height - 30 &&
-                    window.Value == initial && window.Download.IsEnabled && window.Meter.Visibility == Visibility.Collapsed &&
+                    window.Value == initial && window.Download.IsEnabled &&
+                    window.Download.Content is string button && button == (english ? "Download" : "下载") &&
+                    window.Download.Background == (Brush)window.Resources["Accent"] &&
+                    window.Meter.Visibility == Visibility.Collapsed &&
                     window.Missing().Select(f => f.Id).SequenceEqual(new[] { VoiceStore.Engine.Id, "qwen" }),
                     "voice setup and download plan " + name);
                 Expect(window.InputDevice.SelectedIndex == 0 && window.InputDevice.Items.Count == 3 &&
@@ -66,13 +106,20 @@ internal static partial class Checks
                 {
                     var rowPanel = (DockPanel)window.Rows.Children[1 + Array.IndexOf(VoiceStore.Models, model)];
                     var radio = rowPanel.Children.OfType<RadioButton>().Single();
-                    var info = (StackPanel)radio.Content;
-                    var link = ((TextBlock)info.Children[2]).Inlines.OfType<System.Windows.Documents.Hyperlink>().Single();
-                    string recommendation = model.Id == "qwen" ? (english ? "Recommended for Chinese" : "中文推荐")
-                        : (english ? "Recommended for English" : "英文推荐");
-                    Expect(((TextBlock)info.Children[0]).Text.Contains(recommendation) &&
-                        link.NavigateUri.AbsoluteUri == model.Url + "?download=true" && link.Focusable,
-                        "model recommendation and direct download " + name);
+                    var info = (WrapPanel)radio.Content;
+                    var label = (TextBlock)info.Children[0];
+                    var status = (TextBlock)((Viewbox)info.Children[1]).Child;
+                    Expect(label.Text == (model.Id == "qwen" ? "Qwen3-ASR 0.6B Q4" : "Transcribe 2 Nano Q8") && info.Children.Count == 2 &&
+                        !info.Children.OfType<TextBlock>().SelectMany(t => t.Inlines).OfType<System.Windows.Documents.Hyperlink>().Any() &&
+                        rowPanel.Children.OfType<Button>().Any(b => b.IsEnabled && (string)b.Content == (english ? "Import" : "导入")),
+                        "models retain local import and no browser link " + name);
+                    double labelY = label.TranslatePoint(new Point(0, label.ActualHeight / 2), info).Y;
+                    double statusY = status.TranslatePoint(new Point(0, status.ActualHeight / 2), info).Y;
+                    Expect(!status.Text.Contains("MB") && status.Text.Contains(english ? "Not installed" : "未安装") &&
+                        status.FontSize < label.FontSize && status.Foreground == (Brush)window.Resources["Secondary"] &&
+                        status.TextWrapping == TextWrapping.NoWrap && status.ActualHeight > 0 &&
+                        (compact || Math.Abs(statusY - labelY) < 2),
+                        $"pack status stays together after the model name {name} ({labelY}, {statusY})");
                 }
                 if (snapshots != null)
                 {
@@ -82,6 +129,22 @@ internal static partial class Checks
                     encoder.Frames.Add(BitmapFrame.Create(image));
                     using var file = File.Create(Path.Combine(snapshots, name + ".png"));
                     encoder.Save(file);
+                }
+                if (compact)
+                {
+                    bool pausedOnce = false;
+                    var pending = window.Install(window.Missing(), null, (_, _, token) =>
+                    {
+                        window.Pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        window.Discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        pausedOnce = token.IsCancellationRequested && !window.Pause.IsEnabled && !window.Discard.IsEnabled &&
+                            !window.Apply.IsEnabled && window.Message.Text == (english ? "Pausing…" : "正在暂停…");
+                        return Task.FromCanceled(token);
+                    });
+                    Expect(pausedOnce, "a second action cannot turn a pending pause into a discard " + name);
+                    Expect(pending.IsCompletedSuccessfully && window.Apply.IsEnabled && window.Meter.Visibility == Visibility.Collapsed &&
+                        window.Download.Visibility == Visibility.Visible && !Directory.Exists(folder),
+                        "voice settings return to an editable state after cancellation " + name);
                 }
                 window.InputDevice.SelectedIndex = 2;
                 Expect(window.Value == (initial with { InputId = "fixture-usb" }) && !Directory.Exists(folder),

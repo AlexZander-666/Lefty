@@ -43,7 +43,8 @@ internal partial class DictationBar : UserControl
     private VoiceOptions? options;
     private DictationAnchor anchor;
     private CancellationTokenSource? processing;
-    private bool english;
+    private bool english, starting;
+    internal Func<Appearance>? CurrentAppearance { get; set; }
     internal event Action? SettingsRequested;
     internal bool Active => Visibility == Visibility.Visible;
 
@@ -77,9 +78,10 @@ internal partial class DictationBar : UserControl
     private void UpdateHint()
     {
         bool recording = Wave.Visibility == Visibility.Visible;
-        string label = recording ? L("结束并转写", "Stop and transcribe") : L("语音听写", "Dictate");
+        string label = recording ? L("结束并转写", "Stop and transcribe") : Features.Name(Feature.Voice, english);
         string hint = AutomationProperties.GetAcceleratorKey(mic);
         mic.ToolTip = hint.Length == 0 ? label : $"{label}  {hint}";
+        AutomationProperties.SetHelpText(mic, recording ? label : label + "\n" + L("点击开始听写", "Click to dictate"));
         AutomationProperties.SetName(mic, label);
         if (recording) mic.SetResourceReference(BackgroundProperty, "Accent");
         else mic.ClearValue(BackgroundProperty);
@@ -93,14 +95,29 @@ internal partial class DictationBar : UserControl
         if (owner.IsActive) field.Focus();
     }
 
-    internal void Toggle()
+    internal bool EnsureReady(VoiceOptions selected)
+    {
+        if (VoiceStore.Ready(selected)) return true;
+        OpenSettings();
+        // Even if setup succeeded, only another deliberate click may start recording.
+        return false;
+    }
+
+    internal async void Toggle()
     {
         if (recorder != null) { Finish(); return; }
-        if (Active || !owner.IsActive || !field.IsVisible || Program.Testing || composing()) return;
+        if (starting || Active || !owner.IsActive || !field.IsVisible || Program.Testing || composing()) return;
+        starting = true;
         try
         {
+            if (!FeaturePackages.Installed(Feature.Voice))
+            {
+                var style = CurrentAppearance?.Invoke() ?? Appearance.Default with { English = english };
+                await FeaturePackages.EnsureAsync(owner, style, Feature.Voice, CancellationToken.None);
+                return;
+            }
             var selected = VoiceStore.Load();
-            if (!VoiceStore.Ready(selected)) { OpenSettings(); return; }
+            if (!EnsureReady(selected)) return;
             field.Focus();
             anchor = DictationAnchor.Capture(field);
             options = selected;
@@ -115,9 +132,11 @@ internal partial class DictationBar : UserControl
         catch (VoiceInputUnavailableException)
         {
             Cancel();
-            error(L("所选麦克风已断开。请在语音输入设置中重新选择。", "Microphone disconnected. Choose an input in Voice settings."));
+            error(L("所选麦克风已断开。请在语音设置中重新选择。", "Microphone disconnected. Choose an input in Voice Settings."));
         }
+        catch (OperationCanceledException) { Cancel(); }
         catch (Exception) { MicrophoneError(); }
+        finally { starting = false; }
     }
 
     private void MicrophoneError()
@@ -209,7 +228,8 @@ internal partial class DictationBar : UserControl
         {
             if (request.IsCancellationRequested) return;
             Cancel();
-            error(L("本机转写失败，请在语音输入设置中检查引擎和模型。", "Transcription failed. Check the engine and model in Voice input."));
+            error(L("本机转写失败。请在语音设置中检查引擎和模型，重新下载或导入校验失败的文件。",
+                "Transcription failed. Open Voice Settings to check the engine and model. Redownload or import any file that failed verification."));
         }
         finally { Array.Clear(wav); }
     }
