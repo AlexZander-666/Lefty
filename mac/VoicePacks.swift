@@ -124,9 +124,13 @@ struct VoiceSelection {
 
 final class VoiceModelButton: NSButton {
     let file: VoiceFile
+    private let style: Appearance
+    private let model: String
 
     init(file: VoiceFile, model: String, style: Appearance) {
         self.file = file
+        self.style = style
+        self.model = model
         super.init(frame: .zero)
         isBordered = false
         alignment = .left
@@ -140,6 +144,22 @@ final class VoiceModelButton: NSButton {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (cell?.isHighlighted == true ? style.edge : style.layer).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        (model as NSString).draw(at: NSPoint(x: 12, y: 24), withAttributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: isEnabled ? style.ink : style.secondary
+        ])
+        let action = style.l("下载此模型", "Download model") as NSString
+        action.draw(at: NSPoint(x: 12, y: 7), withAttributes: [
+            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: style.secondary
+        ])
+        ("↓" as NSString).draw(at: NSPoint(x: bounds.width - 29, y: 13), withAttributes: [
+            .font: NSFont.systemFont(ofSize: 17, weight: .medium), .foregroundColor: style.secondary
+        ])
+    }
 }
 
 @MainActor
@@ -186,7 +206,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     init(style: Appearance, selection: VoiceSelection, fixture: Bool = false) {
         self.style = style
         self.selection = selection
-        let bounds = NSRect(x: 0, y: 0, width: 552, height: 388)
+        let bounds = NSRect(x: 0, y: 0, width: 552, height: 448)
         let panel = NSPanel(contentRect: bounds,
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
@@ -215,20 +235,37 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             add(b, x + 5, y, width - 10, 32)
             return b
         }
-        let heading = NSTextField(labelWithString: panel.title)
-        heading.font = .systemFont(ofSize: 21, weight: .semibold)
-        add(heading, 24, 338, 490, 30)
-        let detail = NSTextField(wrappingLabelWithString: style.l(
-            "语音包来自 GitHub 和 Hugging Face。录音只在本机内存中处理。",
-            "Downloads use GitHub and Hugging Face. Audio stays in memory on this Mac."))
-        add(detail, 24, 300, 504, 36)
+        func label(_ value: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, title: Bool = false) {
+            let field = NSTextField(labelWithString: value)
+            field.textColor = title ? style.ink : style.secondary
+            field.font = .systemFont(ofSize: title ? 20 : 12, weight: title ? .semibold : .regular)
+            add(field, x, y, width, title ? 27 : 18)
+        }
+        func rule(_ y: CGFloat) {
+            let line = NSView(frame: .zero)
+            line.wantsLayer = true
+            line.layer?.backgroundColor = style.edge.cgColor
+            add(line, 24, y, 504, 1)
+        }
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 26, weight: .medium))
+        icon.contentTintColor = style.ink
+        add(icon, 24, 391, 30, 32)
+        label(style.l("本机听写", "Offline dictation"), 65, 402, 463, title: true)
+        label(style.l("语音包来自 GitHub 和 Hugging Face，录音仅在本机处理。",
+                      "Packs come from GitHub and Hugging Face. Audio stays on this Mac."), 65, 381, 463)
+        rule(367)
+        label(style.l("语音模型", "Speech model"), 24, 335, 300)
+        label(style.l("识别语言", "Language"), 359, 335, 169)
+        label(style.l("单独下载模型", "Individual model downloads"), 24, 192, 504)
         let titles = ["Qwen3-ASR 0.6B Q4", "Transcribe 2 Nano Q8"]
         for (index, title) in titles.enumerated() {
             guard let file = VoiceFile.catalog.first(where: { $0.id == VoiceSelection.models[index] }) else { continue }
             let model = VoiceModelButton(file: file, model: title, style: style)
             model.target = self
             model.action = #selector(downloadModel(_:))
-            add(model, 24, 273 - CGFloat(index) * 27, 504, 24)
+            add(model, 24 + CGFloat(index) * 258, 136, 246, 48)
             locked.append(model)
         }
         models.addItems(withTitles: titles + [style.l("双模型", "Dual models")])
@@ -238,22 +275,28 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         models.setAccessibilityLabel(style.l("语音模型", "Speech model"))
         languages.setAccessibilityLabel(style.l("识别语言", "Speech language"))
         for pop in [models, languages] { pop.target = self; pop.action = #selector(selectPack) }
-        add(models, 20, 210, 366, 30)
-        add(languages, 392, 210, 139, 30)
-        download = button(style.l("下载并校验", "Download & Verify"), 18, 166, 173, #selector(install), primary: true)
-        let imported = button(style.l("导入文件…", "Import File…"), 191, 166, 138, #selector(importFile))
-        pause = button(style.l("暂停", "Pause"), 330, 166, 104, #selector(togglePause))
-        stop = button(style.l("取消", "Cancel"), 432, 166, 101, #selector(cancel))
+        add(models, 20, 303, 324, 30)
+        add(languages, 355, 303, 177, 30)
+        download = button(style.l("下载并校验", "Download & Verify"), 19, 260, 171, #selector(install), primary: true)
+        let imported = button(style.l("导入文件…", "Import File…"), 190, 260, 130, #selector(importFile))
+        pause = button(style.l("暂停", "Pause"), 337, 260, 98, #selector(togglePause))
+        stop = button(style.l("取消", "Cancel"), 435, 260, 98, #selector(cancel))
         progress.isIndeterminate = false
         progress.maxValue = 1
-        add(progress, 24, 141, 504, 16)
-        add(status, 24, 87, 504, 48)
+        progress.controlSize = .small
+        add(progress, 24, 245, 504, 10)
+        status.font = .systemFont(ofSize: 12)
+        status.textColor = style.secondary
+        add(status, 24, 210, 504, 32)
+        label(style.l("已安装文件", "Installed files"), 24, 105, 504)
         installed.setAccessibilityLabel(style.l("已安装文件", "Installed files"))
-        add(installed, 20, 51, 394, 32)
-        remove = button(style.l("删除…", "Delete…"), 416, 51, 117, #selector(deleteFile))
-        _ = button(style.l("完成", "Done"), 416, 10, 117, #selector(dismiss))
+        add(installed, 20, 69, 394, 32)
+        remove = button(style.l("删除…", "Delete…"), 416, 69, 117, #selector(deleteFile))
+        rule(56)
+        let done = button(style.l("完成", "Done"), 416, 12, 117, #selector(dismiss))
+        done.keyEquivalent = "\r"
+        label(style.l("模型和语言选择会自动保存。", "Model and language are saved automatically."), 24, 18, 380)
         locked += [models, languages, installed, imported]
-        for field in [heading, detail, status] { field.textColor = style.ink }
         refresh(fixture: fixture)
     }
 
@@ -277,7 +320,10 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         if activeFiles.isEmpty { installed.addItem(withTitle: style.l("暂无已安装文件", "No files installed")) }
         let idle = verification == nil && task == nil
         progress.isHidden = idle
+        pause.isHidden = idle
+        stop.isHidden = idle
         locked.forEach { $0.isEnabled = idle }
+        installed.isEnabled = idle && !activeFiles.isEmpty
         remove.isEnabled = idle && !activeFiles.isEmpty
         download.isEnabled = idle && !available.isEmpty && !selection.modelsToInstall.isEmpty
         download.title = missing.isEmpty ? style.l("重新下载", "Reinstall") : style.l("下载并校验", "Download & Verify")
@@ -288,7 +334,9 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             status.stringValue = style.l("此架构尚无可用的本地引擎。", "No verified local engine for this Mac architecture.")
             locked.forEach { $0.isEnabled = false }
         } else if !feedback.isEmpty { status.stringValue = feedback }
-        else { status.stringValue = "" }
+        else if missing.isEmpty { status.stringValue = style.l("语音组件已就绪。", "Ready to dictate on this Mac.") }
+        else { status.stringValue = style.l("请下载所需组件，或导入本地模型和引擎文件。",
+                                            "Download the missing files or import a local model and engine.") }
     }
 
     @objc private func selectPack() {
@@ -308,6 +356,10 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         alert.addButton(withTitle: style.l("取消", "Cancel"))
         alert.addButton(withTitle: style.l("删除", "Delete"))
         guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard !VoiceControl.uses(file, in: selection.folder) else {
+            refresh(style.l("听写正在使用此文件，请稍后再删除。", "Dictation is using this file. Try again when it finishes."))
+            return
+        }
         if file.present(in: selection.folder), unlink(file.path(in: selection.folder).path) == 0 { refresh() }
         else { refresh(style.l("无法删除文件。", "Could not delete this file.")) }
     }

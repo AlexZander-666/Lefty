@@ -24,7 +24,8 @@ final class DraftPanel: NSPanel {
             if event.keyCode == 53 && desk.cancelIconMove() { return }
             if event.keyCode == 53 && desk.voice.cancel() { return }
             if desk.loadedTools?.captureKey(event) == true { return }
-            if !desk.editor.hasMarkedText(), (firstResponder as? NSTextView)?.hasMarkedText() != true,
+            if !event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
+               !desk.editor.hasMarkedText(), (firstResponder as? NSTextView)?.hasMarkedText() != true,
                let action = LeftyCommand.allCases.first(where: {
                    desk.handles($0) && desk.shortcuts.matches($0, event.keyCode, event.modifierFlags)
                }) {
@@ -45,9 +46,21 @@ final class DraftPanel: NSPanel {
 }
 
 private final class PaperView: NSView {
-    var contour = NSBezierPath()
+    private(set) var contour = NSBezierPath()
+    private var contourShape: DraftShape?
+    private var contourBounds = CGRect.null
     var paper = NSColor.windowBackgroundColor
     var edge = NSColor.separatorColor
+
+    func updateContour(_ shape: DraftShape) {
+        guard contourBounds != bounds || contourShape != shape else { return }
+        contourBounds = bounds
+        contourShape = shape
+        contour = shape.path(in: bounds.insetBy(dx: 0.5, dy: 0.5))
+        needsDisplay = true
+        window?.invalidateShadow()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         paper.setFill()
         contour.fill()
@@ -73,6 +86,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     let panel = DraftPanel(contentRect: NSRect(x: 0, y: 0, width: 492, height: 228),
                            styleMask: [.borderless], backing: .buffered, defer: false)
     private let paper = PaperView()
+    var paperContour: NSBezierPath { paper.contour }
     private var launch: LaunchMark?
     var launching: Bool { launch != nil }
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
@@ -93,6 +107,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     private var manualContentSize: CGSize?
     private var previousRequest = CGSize.zero
     private var previousWorkArea = CGRect.zero
+    private var pendingScreenCheck = false
     private var layingOut = false
     private(set) var favoriteButtons: [FavoriteButton] = []
     private var customLayout: FavoriteLayout?
@@ -139,12 +154,15 @@ final class Desk: NSObject, NSTextViewDelegate {
     let simulatedTyping = SimulatedTyping()
     var selection: RegionSelection?
     var scanGeneration = 0
+    let captureSession = CaptureSession()
     lazy var voice = VoiceControl(editor: editor) { [weak self] text in
-        guard let self else { return }
+        guard let self, self.message.stringValue != text else { return }
         self.notice?.cancel()
         self.message.stringValue = text
-        self.message.toolTip = text
-        self.layoutDesk()
+        self.message.toolTip = text.isEmpty ? nil : text
+        if self.panel.isVisible && self.message.frame.height != self.messageHeight(width: self.message.frame.width) {
+            self.layoutDesk()
+        }
     }
     private(set) var loadedTools: DraftTools?
     var tools: DraftTools {
@@ -211,7 +229,6 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     func applyAppearance(_ value: Appearance) {
-        voice.cancel()
         simulatedTyping.cancel()
         let changed = style.english != value.english
         style = value
@@ -222,6 +239,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         for label in [hint, message] { label.textColor = style.secondary }
         paper.paper = style.paper
         paper.edge = style.edge
+        paper.needsDisplay = true
         editor.setAccessibilityLabel(style.l("草稿", "Draft"))
         editor.textColor = style.ink
         editor.insertionPointColor = style.ink
@@ -288,7 +306,6 @@ final class Desk: NSObject, NSTextViewDelegate {
         guard panel.attachedSheet == nil else { return }
         cancelIconMove()
         simulatedTyping.cancel()
-        voice.cancel()
         let previous = panel.firstResponder as? NSView
         let sheet = TipSheet(style: style, available: workArea.size)
         panel.beginSheet(sheet) { [weak self, weak previous] _ in
@@ -414,14 +431,41 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc private func screenChanged(_ notification: Notification) {
-        if panel.isVisible && workArea != previousWorkArea { layoutDesk() }
+        if notification.name == NSWindow.didChangeScreenNotification {
+            settleScreenMove()
+        } else if panel.isVisible && workArea != previousWorkArea {
+            layoutDesk()
+        }
+    }
+
+    private func settleScreenMove() {
+        guard !pendingScreenCheck, panel.isVisible else { return }
+        let area = workArea
+        guard area != previousWorkArea else { return }
+        // WindowServer owns performDrag and may never send mouseUp. Moving the
+        // panel back inside the new display mid-drag fights the pointer.
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { layoutDesk(); return }
+        if area.size == previousWorkArea.size {
+            previousWorkArea = area
+            return
+        }
+        pendingScreenCheck = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self else { return }
+            self.pendingScreenCheck = false
+            self.settleScreenMove()
+        }
     }
 
     func setWorkspaceSize(_ size: CGSize, corner: CGPoint? = nil) {
         guard size.width.isFinite, size.height.isFinite else { return }
         let screen = workArea
-        manualContentSize = CGSize(width: min(screen.width, max(352, size.width.rounded())),
-                                   height: min(screen.height, max(167, size.height.rounded())))
+        let requested = CGSize(width: min(screen.width, max(352, size.width.rounded())),
+                               height: min(screen.height, max(167, size.height.rounded())))
+        // The grip sends the final position again on mouseUp. Rounded and
+        // clamped drag samples can also describe the same layout.
+        if corner != nil && manualContentSize == requested && previousWorkArea == screen { return }
+        manualContentSize = requested
         layoutDesk(corner: corner)
     }
 
@@ -432,6 +476,12 @@ final class Desk: NSObject, NSTextViewDelegate {
 
     private func draftHeight(width: CGFloat, limit: CGFloat) -> CGFloat {
         guard !editor.string.isEmpty else { return 0 }
+        if let container = editor.textContainer, abs(container.containerSize.width - width) < 0.5,
+           !editor.hasMarkedText(), let bottom = editor.draftBottom(through: limit) {
+            return ceil(bottom + 2 * editor.textContainerInset.height)
+        }
+        // A shape or toolbar change may need a different width before its
+        // text view exists at that size. Measure the proposed width only then.
         let font = editor.font ?? NSFont.systemFont(ofSize: 18)
         let padding = editor.textContainer?.lineFragmentPadding ?? 5
         let box = CGSize(width: max(1, width - 2 * padding), height: limit)
@@ -441,6 +491,13 @@ final class Desk: NSObject, NSTextViewDelegate {
         let lineHeight = editor.layoutManager?.defaultLineHeight(for: font) ?? 22
         let trailing = editor.string.last?.isNewline == true ? lineHeight : 0
         return ceil(rect.height + trailing + editor.textContainerInset.height * 2)
+    }
+
+    private func messageHeight(width: CGFloat) -> CGFloat {
+        guard !message.stringValue.isEmpty else { return 0 }
+        let bounds = NSRect(x: 0, y: 0, width: width, height: 54)
+        let measured = message.cell?.cellSize(forBounds: bounds).height ?? 18
+        return min(54, max(18, ceil(measured) + 2))
     }
 
     func layoutDesk(typing: Bool = false, corner: CGPoint? = nil) {
@@ -455,10 +512,17 @@ final class Desk: NSObject, NSTextViewDelegate {
             let remaining = compactTools ? 0 : favoriteButtons.count - outside
             return WorkspaceSizing(count: remaining, expanded: mode != .draft)
         }
+        var measured: (width: CGFloat, height: CGFloat)?
         func requested(_ sizing: WorkspaceSizing) -> CGSize {
             let base = sizing.requestedSize(screen: area.size, manual: manualContentSize, textHeight: 0)
             if manualContentSize != nil { return base }
-            let height = draftHeight(width: base.width - 34 - sizing.editorInset, limit: min(840, area.height))
+            let width = base.width - 34 - sizing.editorInset
+            let height: CGFloat
+            if let measured, measured.width == width { height = measured.height }
+            else {
+                height = draftHeight(width: width, limit: min(840, area.height))
+                measured = (width, height)
+            }
             return sizing.requestedSize(screen: area.size, manual: nil, textHeight: height)
         }
         if typing && previousWorkArea == area && previousRequest == requested(metrics(outerCount)) { return }
@@ -497,9 +561,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         let frame = CGRect(origin: origin, size: size)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         located = true
-        paper.contour = style.path(in: paper.bounds.insetBy(dx: 0.5, dy: 0.5))
-        paper.needsDisplay = true
-        panel.invalidateShadow()
+        paper.updateContour(style.visibleShape)
         let content = style.content(in: paper.bounds)
         let strip = sizing.toolbar(in: content.size)
         innerToolbarHeight = strip.height
@@ -538,20 +600,21 @@ final class Desk: NSObject, NSTextViewDelegate {
         if mode != .draft { tools.frame = tray }
         let low = mode == .draft ? tray.minY : tray.maxY + 9
         let maxLabel = NSRect(x: left + 4, y: low, width: textWidth - 8, height: 54)
-        let measured = message.cell?.cellSize(forBounds: maxLabel).height ?? 18
-        let messageHeight = message.stringValue.isEmpty ? 0 : min(54, max(18, ceil(measured) + 2))
+        let messageHeight = self.messageHeight(width: maxLabel.width)
         message.frame = NSRect(x: maxLabel.minX, y: low, width: maxLabel.width, height: messageHeight)
         let originY = low + (messageHeight == 0 ? 0 : messageHeight + 2)
         scroll.frame = NSRect(x: left, y: originY, width: textWidth, height: max(35, top - originY - 10))
         scroll.tile()
-        editor.minSize = NSSize(width: 0, height: scroll.contentSize.height)
-        editor.setFrameSize(NSSize(width: scroll.contentSize.width,
-                                  height: max(scroll.contentSize.height, editor.frame.height)))
+        let minimum = NSSize(width: 0, height: scroll.contentSize.height)
+        if editor.minSize != minimum { editor.minSize = minimum }
+        let initial = NSSize(width: scroll.contentSize.width, height: max(scroll.contentSize.height, editor.frame.height))
+        if editor.frame.size != initial { editor.setFrameSize(initial) }
         if !editor.hasMarkedText(), let layout = editor.layoutManager, let container = editor.textContainer {
             layout.ensureLayout(for: container)
             let textBottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
             let height = ceil(textBottom + 2 * editor.textContainerInset.height)
-            editor.setFrameSize(NSSize(width: scroll.contentSize.width, height: max(height, scroll.contentSize.height)))
+            let desired = NSSize(width: scroll.contentSize.width, height: max(height, scroll.contentSize.height))
+            if editor.frame.size != desired { editor.setFrameSize(desired) }
         }
         hint.frame = NSRect(x: left + 5, y: scroll.frame.maxY - 29, width: textWidth - 10, height: 25)
         if panel.firstResponder === editor && !editor.hasMarkedText() {
@@ -588,8 +651,11 @@ final class Desk: NSObject, NSTextViewDelegate {
         cancelIconMove()
         simulatedTyping.cancel()
         scanGeneration += 1
-        present(.draft)
-        panel.orderOut(nil)
+        if panel.isVisible { panel.orderOut(nil) }
+        voice.leaveEditor()
+        // Opening Quick Note also calls hide() on an already hidden workspace.
+        // Release any capture state now, but defer measuring the draft to show().
+        resetTools(for: .draft)
         cancelLaunch()
     }
     func toggle() {
@@ -660,6 +726,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         show()
     }
     @objc private func simulate() {
+        voice.cancel()
         present(.draft)
         simulatedTyping.start(text: editor.string, style: style, owner: panel) { [weak self] text in
             self?.inform(text)
@@ -714,13 +781,18 @@ final class Desk: NSObject, NSTextViewDelegate {
         help.beginSheetModal(for: panel, completionHandler: nil)
     }
 
-    func present(_ next: Mode, lines: [String] = []) {
-        voice.cancel()
+    private func resetTools(for next: Mode) {
         if mode == .correction || mode == .words { tools.reset(); tools.removeFromSuperview() }
         mode = next
         releaseUnusedTools()
+        notice?.cancel()
+        notice = nil
         message.stringValue = ""
         message.toolTip = nil
+    }
+
+    func present(_ next: Mode, lines: [String] = []) {
+        resetTools(for: next)
         if next == .correction || next == .words { paper.addSubview(tools) }
         layoutDesk()
         switch next {
@@ -749,13 +821,17 @@ final class Desk: NSObject, NSTextViewDelegate {
         cancelLaunch()
         simulatedTyping.cancel()
         revision += 1
-        if mode == .correction || mode == .words { present(.draft) }
         refresh()
+        // A background transcription can finish while a different tool owns
+        // the panel. Leave its controls and first responder untouched.
+        if voice.applying && (mode != .draft || !panel.isVisible) { return }
+        if mode == .correction || mode == .words { present(.draft); return }
         if manualContentSize == nil && !editor.hasMarkedText() { layoutDesk(typing: true) }
     }
 
     func refresh() {
-        hint.isHidden = !editor.string.isEmpty || editor.hasMarkedText()
+        let hidden = !editor.string.isEmpty || editor.hasMarkedText()
+        if hint.isHidden != hidden { hint.isHidden = hidden }
     }
 
     func insert(_ text: String, replacing range: NSRange? = nil) {

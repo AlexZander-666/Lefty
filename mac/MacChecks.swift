@@ -11,6 +11,17 @@ func macChecks(arguments: [String]) throws {
 
     // Exercise offscreen sample views only. No microphone, downloads, status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
+    try quickPerformanceChecks(check)
+    try check(verifyVoiceTarget(), "offline dictation is bound to its original editor and selection")
+    try check(CaptureSession.checkIsolation(), "independent screenshot and animation lifetimes")
+    try check(MenuBarItem.accepts(.scan, configuring: true, modal: true) &&
+              !MenuBarItem.accepts(.write, configuring: true, modal: false) &&
+              !MenuBarItem.accepts(.restore, configuring: false, modal: true) &&
+              MenuBarItem.preferences == [.settings, .appearance, .voicePacks, .restore],
+              "compact menu preserves settings and lets capture through other panels")
+    try check(MenuBarItem.workspace.rawValue == "Lefty.Workspace" &&
+              MenuBarItem.capture.rawValue == "Lefty.Capture",
+              "workspace and recording countdown retain separate menu bar identities across upgrades")
     guard let pets = PetArchive.bundled else { throw OutlineError.invalid }
     let petArea = CGRect(x: -900, y: 35, width: 900, height: 580)
     var idleSkins = Set<Data>()
@@ -77,6 +88,11 @@ func macChecks(arguments: [String]) throws {
         try MacUpdate.available(in: Data(json.utf8), current: current)
     }
     guard let package = try update(updateJSON) else { throw OutlineError.invalid }
+    let windowsOnly = #"{"tag_name":"native-v0.3.0","draft":false,"prerelease":false,"assets":[]}"#
+    let beta = updateJSON.replacingOccurrences(of: "v1.10", with: "v2.0")
+        .replacingOccurrences(of: "\"prerelease\":false", with: "\"prerelease\":true")
+    try check(try update("[\(windowsOnly),\(beta),\(updateJSON)]")?.id == 8 &&
+              update("[\(windowsOnly)]") == nil, "independent Windows releases do not mask a Mac update")
     try check(package.id == 8 && package.name == "Lefty-v1.10-macos-universal.zip", "numeric update and exact Mac package")
     try check(try update(updateJSON, "1.10.0") == nil && update(updateJSON, "2.0") == nil,
               "equal and older releases never prompt for download")
@@ -189,11 +205,14 @@ func macChecks(arguments: [String]) throws {
     }
     grip.mouseDown(with: try gripEvent(.leftMouseDown))
     grip.mouseDragged(with: try gripEvent(.leftMouseDragged, 24))
+    let resizeContour = adaptive.paperContour
     grip.mouseUp(with: try gripEvent(.leftMouseUp))
+    try check(adaptive.paperContour === resizeContour, "resize release reuses the final drag layout")
     try check(adaptive.panel.frame.width == manual.width + 24 && adaptive.editor.string == manyLines &&
               adaptive.editor.selectedRange() == selectionBeforeResize, "synthetic grip drag resizes without changing the draft")
     grip.mouseDown(with: try gripEvent(.leftMouseDown, clicks: 2))
     try check(adaptive.panel.frame.height > manual.height, "double-click restores automatic height")
+    try check(adaptive.paperContour !== resizeContour, "automatic height rebuilds the resized outline")
     adaptive.clearDraft()
     try check(adaptive.panel.frame.size == originalFrame.size, "short drafts return to compact size")
     var everything = Shortcuts()
@@ -665,6 +684,8 @@ func macChecks(arguments: [String]) throws {
                       "localized update offer without network access")
             try snapshot("updates-\(theme)-\(english ? "en" : "zh")", view: updateView)
             let packs = VoicePacks(style: style, selection: VoiceSelection(model: "qwen", language: "auto"), fixture: true)
+            let transcript = VoiceResultPanel(style.l("左助 · 这是一条短句", "Lefty · A short note"), style: style)
+            try snapshot("dictation-result-\(theme)-\(english ? "en" : "zh")", view: transcript.window?.contentView)
             guard let voiceView = packs.window?.contentView else { throw OutlineError.invalid }
             let packActions = voiceView.subviews.compactMap { $0 as? StudioButton }
             let downloads = voiceView.subviews.compactMap { $0 as? VoiceModelButton }

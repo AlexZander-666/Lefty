@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo 'Requires macOS and Xcode command line tools.' >&2; exit 1; }
 mkdir -p dist artifacts
 stage="$(mktemp -d "$PWD/artifacts/mac.XXXXXXXX")"
-name=Lefty-v1.3-macos-universal
+name=Lefty-v1.3.1-macos-universal
 app="$stage/Lefty.app"
 res="$app/Contents/Resources"
 bin="$app/Contents/MacOS/Lefty"

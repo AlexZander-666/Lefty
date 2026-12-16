@@ -42,6 +42,17 @@ private final class QuickHint: NSTextField {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+extension NSTextView {
+    // Sizing a capped viewport only needs the first screenful. Let TextKit
+    // reuse existing line fragments instead of laying out the entire draft.
+    @MainActor func draftBottom(through limit: CGFloat) -> CGFloat? {
+        guard let manager = layoutManager, let container = textContainer else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: container.containerSize.width, height: limit)
+        manager.ensureLayout(forBoundingRect: bounds, in: container)
+        return max(manager.usedRect(for: container).maxY, manager.extraLineFragmentRect.maxY)
+    }
+}
+
 // A shared, in-memory list. Saving a workspace draft must not create or show
 // the Quick Note window, clear that other draft, or synthesize a paste.
 @MainActor
@@ -85,9 +96,10 @@ final class Quick: NSObject, NSTextViewDelegate {
     private let hint = QuickHint(labelWithString: "")
     private let feedback = NSTextField(labelWithString: "")
     lazy var voice = VoiceControl(editor: editor) { [weak self] text in
-        guard let self else { return }
+        guard let self, self.mode == .write, self.feedback.stringValue != text else { return }
+        let changedHeight = self.feedback.stringValue.isEmpty != text.isEmpty
         self.feedback.stringValue = text
-        self.resize(center: false)
+        if changedHeight && self.window.isVisible { self.resize(center: false) }
     }
     private var recentView: NSView?
     private var rows: [NSButton] = []
@@ -98,6 +110,7 @@ final class Quick: NSObject, NSTextViewDelegate {
     private let workspace: Desk?
     private(set) var revisionTools: DraftTools?
     private(set) var revision = 0
+    private(set) var layoutPass = 0
     let simulatedTyping = SimulatedTyping()
     var history: [String] { notes.history }
     private(set) var selected = 0
@@ -107,7 +120,7 @@ final class Quick: NSObject, NSTextViewDelegate {
     var shortcuts: Shortcuts {
         didSet {
             simulatedTyping.cancel()
-            closeRevision()
+            closeRevision(relayout: false)
             updateHint()
             if mode == .write { resize(center: false) }
             if mode == .recent && window.isVisible { prepare(.recent, refresh: true) }
@@ -133,7 +146,6 @@ final class Quick: NSObject, NSTextViewDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.contentView = glass
         glass.material = .popover
-        glass.blendingMode = .behindWindow
         glass.wantsLayer = true
         glass.layer?.cornerRadius = 16
         glass.layer?.cornerCurve = .continuous
@@ -184,8 +196,6 @@ final class Quick: NSObject, NSTextViewDelegate {
         window.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         window.title = style.l("左助 · ", "Lefty · ") + LeftyCommand.write.name(style)
         mark.image = LuobiMark.image(21, label: style.l("左助", "Lefty"))
-        let opacity: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 1 : 0.60
-        tint.layer?.backgroundColor = style.paper.withAlphaComponent(opacity).cgColor
         glass.layer?.borderColor = style.edge.withAlphaComponent(0.72).cgColor
         highlight.colors = [NSColor.white.withAlphaComponent(style.dark ? 0.075 : 0.16).cgColor,
                             NSColor.white.withAlphaComponent(0).cgColor]
@@ -223,12 +233,21 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func prepare(_ next: Mode, refresh: Bool = false) {
         simulatedTyping.cancel()
-        closeRevision()
-        voice.cancel()
+        closeRevision(relayout: false)
+        if mode != next { voice.leaveEditor() }
         mode = next
+        // Keep the live typing surface independent of the pixels behind it.
+        // Recent notes retain their translucent popover appearance.
+        let solid = mode == .write || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let blending: NSVisualEffectView.BlendingMode = solid ? .withinWindow : .behindWindow
+        if glass.blendingMode != blending { glass.blendingMode = blending }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tint.layer?.backgroundColor = style.paper.withAlphaComponent(solid ? 1 : 0.60).cgColor
+        CATransaction.commit()
         if !refresh || mode != .recent || !history.indices.contains(selected) { selected = 0 }
         wheelDelta = 0
-        feedback.stringValue = ""
+        if !voice.active || mode == .recent { feedback.stringValue = "" }
         recentView?.removeFromSuperview()
         recentView = nil
         rows.removeAll()
@@ -245,7 +264,12 @@ final class Quick: NSObject, NSTextViewDelegate {
         if mode == .recent { buildRecents() }
     }
 
-    private func resize(center: Bool) {
+    private var writingHeight: CGFloat {
+        min(132, max(32, ceil(editor.draftBottom(through: 132) ?? 0) + 8))
+    }
+
+    private func resize(center: Bool, measuredHeight: CGFloat? = nil) {
+        layoutPass &+= 1
         let monitor = (center ? nil : window.screen) ?? NSScreen.underPointer
         let area = monitor?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 720)
         let width = min(590, max(260, area.width - 18))
@@ -257,12 +281,8 @@ final class Quick: NSObject, NSTextViewDelegate {
             let editorWidth = width - inset - 20
             if editor.frame.width != editorWidth {
                 editor.setFrameSize(NSSize(width: editorWidth, height: editor.frame.height))
-            }
-            if let manager = editor.layoutManager, let container = editor.textContainer {
-                manager.ensureLayout(for: container)
-                let bottom = max(manager.usedRect(for: container).maxY, manager.extraLineFragmentRect.maxY)
-                height = min(132, max(32, ceil(bottom) + 8))
-            }
+                height = writingHeight
+            } else { height = measuredHeight ?? writingHeight }
         }
         let extra: CGFloat = revisionTools == nil ? 0 : 260
         let total = (mode == .write ? height + 28 + extra : 61 + CGFloat(lineCount * 42)) + statusHeight
@@ -285,7 +305,7 @@ final class Quick: NSObject, NSTextViewDelegate {
             voice.button.frame = NSRect(x: 45, y: total - 46, width: 32, height: 32)
             revisionTools?.frame = NSRect(x: 12, y: 12 + statusHeight, width: width - 24, height: 250)
             scroll.frame = NSRect(x: inset, y: 14 + statusHeight + extra, width: width - inset - 20, height: height)
-            editor.minSize = scroll.contentSize
+            if editor.minSize != scroll.contentSize { editor.minSize = scroll.contentSize }
             hint.frame = NSRect(x: inset + 5, y: scroll.frame.maxY - 30, width: width - inset - 26, height: 27)
         } else { recentView?.frame.origin.y = statusHeight }
         feedback.frame = NSRect(x: 12, y: 10, width: width - 24, height: 19)
@@ -305,9 +325,9 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func hide() {
         simulatedTyping.cancel()
-        closeRevision()
-        voice.cancel()
-        window.orderOut(nil)
+        closeRevision(relayout: false)
+        if window.isVisible { window.orderOut(nil) }
+        voice.leaveEditor()
         glass.state = .inactive
         recentView?.removeFromSuperview()
         recentView = nil
@@ -315,14 +335,21 @@ final class Quick: NSObject, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
-        guard mode == .write else { return }
         revision += 1
         simulatedTyping.cancel()
-        closeRevision()
-        hint.isHidden = !editor.string.isEmpty || editor.hasMarkedText()
-        if !voice.active { feedback.stringValue = "" }
-        resize(center: false)
-        if !editor.hasMarkedText() { editor.scrollRangeToVisible(editor.selectedRange()) }
+        guard mode == .write, !voice.applying || (window.isVisible && revisionTools == nil) else { return }
+        let wasRevising = revisionTools != nil
+        closeRevision(relayout: false)
+        let marked = editor.hasMarkedText()
+        let hideHint = marked || !editor.string.isEmpty
+        if hint.isHidden != hideHint { hint.isHidden = hideHint }
+        guard !marked else { return }
+        let clearFeedback = !voice.active && !feedback.stringValue.isEmpty
+        if clearFeedback { feedback.stringValue = "" }
+        let height = writingHeight
+        guard wasRevising || clearFeedback || height != scroll.frame.height else { return }
+        resize(center: false, measuredHeight: height)
+        editor.scrollRangeToVisible(editor.selectedRange())
     }
 
     @objc private func dictate() {
@@ -332,13 +359,13 @@ final class Quick: NSObject, NSTextViewDelegate {
         voice.toggle()
     }
 
-    func closeRevision() {
+    func closeRevision(relayout: Bool = true) {
         guard let tools = revisionTools else { return }
         revisionTools = nil
         tools.reset()
         tools.removeFromSuperview()
-        window.makeFirstResponder(editor)
-        resize(center: false)
+        if !voice.applying && window.firstResponder !== editor { window.makeFirstResponder(editor) }
+        if relayout { resize(center: false) }
     }
 
     func replace(_ range: NSRange, with text: String) {
@@ -369,7 +396,6 @@ final class Quick: NSObject, NSTextViewDelegate {
         case .hide: hide()
         case .revise:
             guard !wasRevising, let workspace else { return }
-            voice.cancel()
             let tools = DraftTools(desk: workspace, quick: self)
             revisionTools = tools
             glass.addSubview(tools)
@@ -387,6 +413,7 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func key(_ code: UInt16, modifiers: NSEvent.ModifierFlags, repeated: Bool = false) -> Bool {
         let flags = modifiers.intersection([.command, .control, .option, .shift])
+        if mode == .write && code != 53 && flags.subtracting(.shift).isEmpty { return false }
         if code == 53 && flags.isEmpty && voice.cancel() { return true }
         if mode == .write && (editor.hasMarkedText() || (window.firstResponder as? NSTextView)?.hasMarkedText() == true) {
             return false
@@ -427,6 +454,10 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     func submit() {
         guard mode == .write, shortcuts.enabled(.save), !editor.hasMarkedText() else { return }
+        guard !voice.active else {
+            inform(style.l("请先完成听写或按 Esc 取消。", "Finish dictation or press Esc to cancel."))
+            return
+        }
         switch notes.save(editor.string, style: style) {
         case .blank:
             window.makeFirstResponder(editor)

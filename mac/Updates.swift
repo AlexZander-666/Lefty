@@ -28,7 +28,27 @@ struct MacUpdate: Decodable {
     }
 
     static func available(in data: Data, current: String) throws -> MacUpdate? {
+        // Windows and Mac are released independently. GitHub's "latest" can
+        // point at a Windows-only tag even when a newer Mac build exists.
+        if let releases = try? JSONDecoder().decode([Release].self, from: data) {
+            let installed = try components(current)
+            var best: (numbers: [Int], release: Release)?
+            for release in releases where !release.draft && !release.prerelease {
+                let tag = release.tag_name
+                let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+                guard let numbers = try? components(version),
+                      release.assets.contains(where: { $0.name == "Lefty-v\(version)-macos-universal.zip" }),
+                      (best?.numbers ?? installed).lexicographicallyPrecedes(numbers) else { continue }
+                best = (numbers, release)
+            }
+            guard let best else { return nil }
+            return try verified(best.release, current: current)
+        }
         let release = try JSONDecoder().decode(Release.self, from: data)
+        return try verified(release, current: current)
+    }
+
+    private static func verified(_ release: Release, current: String) throws -> MacUpdate? {
         guard !release.draft, !release.prerelease else { throw UpdateFailure.invalid }
         let tag = release.tag_name
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
@@ -105,8 +125,8 @@ private enum ReleaseRequest {
         config.timeoutIntervalForResource = package == nil ? 30 : 900
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let endpoint = package.map { "assets/\($0.id)" } ?? "latest"
-        let api = "https://api.github.com/repos/\(repository)/releases/\(endpoint)"
+        let endpoint = package.map { "/assets/\($0.id)" } ?? "?per_page=50"
+        let api = "https://api.github.com/repos/\(repository)/releases\(endpoint)"
         guard var url = URL(string: api) else { throw UpdateFailure.invalid }
         for hop in 0...3 {
             try Task.checkCancellation()
@@ -151,9 +171,9 @@ private enum ReleaseRequest {
             throw UpdateFailure.missingCLI
         }
         process.executableURL = URL(fileURLWithPath: gh)
-        let endpoint = package.map { "assets/\($0.id)" } ?? "latest"
+        let endpoint = package.map { "/assets/\($0.id)" } ?? "?per_page=50"
         let accept = package == nil ? "application/vnd.github+json" : "application/octet-stream"
-        process.arguments = ["api", "--hostname", "github.com", "repos/\(repository)/releases/\(endpoint)", "-H", "Accept: \(accept)"]
+        process.arguments = ["api", "--hostname", "github.com", "repos/\(repository)/releases\(endpoint)", "-H", "Accept: \(accept)"]
         var env = ProcessInfo.processInfo.environment
         env["GH_PROMPT_DISABLED"] = "1"
         env["GH_NO_UPDATE_NOTIFIER"] = "1"

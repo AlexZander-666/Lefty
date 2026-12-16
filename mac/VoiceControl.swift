@@ -3,33 +3,57 @@ import AVFoundation
 
 @MainActor
 struct VoiceTarget {
+    private weak var source: NSTextView?
+    private weak var window: NSWindow?
     private let draft: String
     let range: NSRange
 
     init(_ editor: NSTextView) {
+        source = editor
+        window = editor.window
         draft = editor.string
         range = editor.selectedRange()
     }
 
     func matches(_ editor: NSTextView) -> Bool {
-        range == editor.selectedRange() && draft.utf16.elementsEqual(editor.string.utf16)
+        source === editor && window != nil && editor.window === window &&
+            editor.isEditable && !editor.isFieldEditor && !editor.hasMarkedText() &&
+            editor.selectedRanges.count == 1 && range == editor.selectedRange() &&
+            draft.utf16.elementsEqual(editor.string.utf16)
+    }
+
+    func deliver(_ text: String, into editor: NSTextView) -> Bool {
+        matches(editor) && Self.insert(text, into: editor)
     }
 
     static func insert(_ text: String, into editor: NSTextView) -> Bool {
         let selection = editor.selectedRange()
         let count = editor.string.utf16.count
-        guard !text.isEmpty, editor.isEditable, !editor.hasMarkedText(), selection.location != NSNotFound,
-              NSMaxRange(selection) <= count, count - selection.length + text.utf16.count <= 32767 else { return false }
+        guard !text.isEmpty, !text.utf16.contains(0), editor.isEditable, !editor.isFieldEditor,
+              !editor.hasMarkedText(), editor.selectedRanges.count == 1,
+              selection.location <= count, selection.length <= count - selection.location,
+              count - selection.length + text.utf16.count <= 32767,
+              Range(selection, in: editor.string) != nil else { return false }
+        let expected = (editor.string as NSString).replacingCharacters(in: selection, with: text)
         editor.breakUndoCoalescing()
         editor.insertText(text, replacementRange: selection)
         editor.breakUndoCoalescing()
-        editor.scrollRangeToVisible(editor.selectedRange())
-        return true
+        if editor.window?.firstResponder === editor { editor.scrollRangeToVisible(editor.selectedRange()) }
+        return expected.utf16.elementsEqual(editor.string.utf16)
     }
 }
 
 @MainActor
 final class VoiceControl: NSObject {
+    private static weak var current: VoiceControl?
+    static var transcribing: Bool { current?.active == true }
+    static var busy: Bool { transcribing || VoiceResultPanel.hasPending }
+    static func uses(_ file: VoiceFile, in folder: URL) -> Bool {
+        guard let choice = current?.selected, choice.folder.standardizedFileURL == folder.standardizedFileURL else { return false }
+        return file.id == choice.resolved || file.id == VoiceFile.engine?.id
+    }
+    private(set) var applying = false
+    private var detached = false
     let button = FavoriteButton()
     private weak var editor: NSTextView?
     private let feedback: (String) -> Void
@@ -56,7 +80,7 @@ final class VoiceControl: NSObject {
         self.style = style
         shortcutHint = keys.hint(.voice, all: true)
         let center = NotificationCenter.default
-        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
         guard keys.enabled(.voice) else {
             cancel()
             button.target = nil
@@ -66,7 +90,7 @@ final class VoiceControl: NSObject {
             button.setAccessibilityHelp(nil)
             return
         }
-        center.addObserver(self, selector: #selector(resigned(_:)), name: NSWindow.didResignKeyNotification, object: nil)
+        center.addObserver(self, selector: #selector(resigned(_:)), name: NSApplication.didResignActiveNotification, object: nil)
         button.target = owner
         button.action = action
         updateIcon()
@@ -84,7 +108,19 @@ final class VoiceControl: NSObject {
     }
 
     @objc private func resigned(_ note: Notification) {
-        if let window = note.object as? NSWindow, editor?.window === window { cancel() }
+        // A screenshot or settings panel becoming key inside Lefty is not
+        // the same as switching applications. Ignore the permission prompt.
+        if recorder != nil || operation != nil { leaveEditor() }
+    }
+
+    // Hiding a draft or leaving the app ends capture. Its local transcription
+    // continues without activating or reopening the original window.
+    func leaveEditor() {
+        guard active, !detached else { return }
+        if recorder == nil && operation == nil { cancel(); return }
+        detached = true
+        feedback("")
+        if recorder != nil { transcribe() }
     }
 
     @discardableResult
@@ -101,14 +137,15 @@ final class VoiceControl: NSObject {
         operation = nil
         inference = nil
         target = nil
-        feedback("")
+        if Self.current === self { Self.current = nil }
+        if !detached { feedback("") }
         updateIcon()
         return true
     }
 
     private func finish(_ message: String) {
         cancel()
-        feedback(message)
+        if !detached { feedback(message) }
     }
 
     func toggle() {
@@ -117,13 +154,19 @@ final class VoiceControl: NSObject {
             if recorder == nil { cancel() } else { transcribe() }
             return
         }
-        guard !editor.hasMarkedText() else { return }
+        guard !Self.transcribing else {
+            feedback(style.l("另一份草稿正在听写。", "Dictation is active in another draft."))
+            return
+        }
+        guard !editor.hasMarkedText(), editor.isEditable, editor.selectedRanges.count == 1 else { return }
         let selection = VoiceSelection.load()
         guard let engine = VoiceFile.engine, engine.present(in: selection.folder),
               VoiceFile.catalog.contains(where: { $0.id == selection.resolved && $0.present(in: selection.folder) })
         else { VoicePacks.present(style); return }
-        window.makeFirstResponder(editor)
+        guard window.makeFirstResponder(editor), !editor.hasMarkedText() else { return }
+        detached = false
         target = VoiceTarget(editor)
+        Self.current = self
         updateIcon()
         let token = generation
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -174,7 +217,7 @@ final class VoiceControl: NSObject {
         timer?.invalidate()
         let recording = recorder.stop()
         self.recorder = nil
-        feedback(style.l("正在本机转写…", "Transcribing on this Mac…"))
+        if !detached { feedback(style.l("正在本机转写…", "Transcribing on this Mac…")) }
         updateIcon()
         let token = generation
         let helper = VoiceInference()
@@ -201,29 +244,11 @@ final class VoiceControl: NSObject {
     }
 
     private func deliver(_ text: String) {
-        guard let editor, let window = editor.window, window.isKeyWindow, let target else { cancel(); return }
+        guard let target else { return }
         cancel()
-        if !target.matches(editor) || editor.hasMarkedText() {
-            let current = VoiceTarget(editor)
-            let alert = NSAlert()
-            alert.messageText = style.l("草稿或选区已变。插入到当前选区？", "Draft or selection changed. Insert at the current selection?")
-            let preview = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: 112))
-            preview.hasVerticalScroller = true
-            let contents = NSTextView(frame: preview.bounds)
-            contents.isEditable = false
-            contents.isVerticallyResizable = true
-            contents.textContainer?.widthTracksTextView = true
-            contents.font = .systemFont(ofSize: 15)
-            contents.string = text
-            preview.documentView = contents
-            alert.accessoryView = preview
-            alert.addButton(withTitle: style.l("取消", "Cancel"))
-            alert.addButton(withTitle: style.l("插入", "Insert"))
-            guard alert.runModal() == .alertSecondButtonReturn, window.isVisible, current.matches(editor) else { return }
-        }
-        window.makeFirstResponder(editor)
-        if !VoiceTarget.insert(text, into: editor) {
-            feedback(style.l("无法插入，请先完成输入或缩短草稿。", "Cannot insert. Finish composing or shorten your draft."))
-        }
+        applying = true
+        defer { applying = false }
+        if let editor, target.deliver(text, into: editor) { return }
+        VoiceResultPanel.retainResult(text, style: style)
     }
 }

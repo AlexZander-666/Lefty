@@ -54,7 +54,7 @@ enum CaptureAnimation {
 
     @MainActor private static func collect(_ area: RegionSelection.Area, style: Appearance,
                                            current: () -> Bool) async throws -> [Frame] {
-        let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let status = MenuBarItem.capture.make()
         defer { NSStatusBar.system.removeStatusItem(status) }
         let indicator = Indicator()
         guard let button = status.button else { throw CocoaError(.fileReadUnknown) }
@@ -82,7 +82,7 @@ enum CaptureAnimation {
     }
 
     @MainActor static func record(_ area: RegionSelection.Area, format: Format, style: Appearance,
-                                  current: () -> Bool) async throws {
+                                  current: () -> Bool, readyToSave: () -> Bool) async throws {
         // Release the raw frames before the user spends time in the save panel.
         let data: Data
         do {
@@ -90,6 +90,8 @@ enum CaptureAnimation {
             guard current(), !frames.isEmpty else { return }
             data = try await Task.detached { try encode(frames, format: format, duration: 5) }.value
         }
+        // Do not put a save dialog on top of an unrelated region selector.
+        while current() && !readyToSave() { try await Task.sleep(nanoseconds: 150_000_000) }
         guard current() else { return }
         let save = NSSavePanel()
         save.allowedContentTypes = [format == .gif ? .gif : .png]

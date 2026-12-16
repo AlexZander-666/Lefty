@@ -122,8 +122,10 @@ struct Appearance: Codable {
         return CGSize(width: width, height: height)
     }
 
+    var visibleShape: DraftShape { fallback ? .round : current.shape }
+
     func path(in rect: CGRect) -> NSBezierPath {
-        (fallback ? DraftShape.round : current.shape).path(in: rect)
+        visibleShape.path(in: rect)
     }
 
     func content(in rect: CGRect) -> CGRect {

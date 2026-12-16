@@ -1,6 +1,8 @@
-# 左助 · Lefty 1.3 · macOS 通用版
+# 左助 · Lefty 1.3.1 · macOS 通用版
 
-[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3)
+[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.1)
+
+右击菜单栏图标，在「设置」中管理快捷键、外观和离线听写。主图标和动图倒计时分别保存位置。快写按行高调整大小，换行时优先保持顶边不动。设置或听写期间仍可按 ⌃4 截图，截取静态图片与录制动图各有独立任务。系统视频录制由 macOS「截屏」管理。
 
 支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 Lefty.app。应用使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
@@ -8,11 +10,11 @@
 
 按 Control + 空格，在鼠标所在的屏幕唤出小左。每次都会从安卓小左 1.2 的 50 款皮肤和 63 个动作中随机各换一个。动作结束后，小左会留在落点待机。浮窗不拦截鼠标，也不接管键盘焦点。右击菜单栏图标，选择「隐藏小左」即可停止播放。下次启动时默认隐藏。
 
-如果系统输入法或其他程序占用了 Control + 空格，可右击菜单栏图标，选择「随机换装和动作」。若要使用热键，可在「系统设置 → 键盘 → 键盘快捷键 → 输入法」调整已占用的组合，再重新打开左助。左助不会修改系统快捷键。
+如果系统输入法或其他程序占用了 Control + 空格，可右击菜单栏图标，选择「小左换装」。若要使用热键，可在「系统设置 → 键盘 → 键盘快捷键 → 输入法」调整已占用的组合，再重新打开左助。左助不会修改系统快捷键。
 
 ## 检查更新
 
-Windows 原生版与 Mac 分别编号。若应用内检查无法识别 GitHub 最新版本，请从上方国内下载页查看 Mac 通用版。
+Windows 原生版与 Mac 分别编号。左助从最近的 GitHub 正式版中查找 Mac 通用安装包，跳过仅含 Windows 的版本。
 
 右击菜单栏图标，选择「有新活吗」。此功能免费，仅在主动检查或下载时访问 GitHub。发现更新的正式版后，点「下载并校验」获取 Mac 通用 ZIP。文件大小和 SHA-256 与 GitHub 一致后，点「在访达中显示」即可定位文件。文件会直接保存到「下载」文件夹，重名时自动编号。点「取消」可停止下载。不会自动安装，退出换版前请先另存草稿。
 
@@ -44,7 +46,7 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 
 工作台标志右侧默认是「皮肤」「钉住」和「好喜欢 · 一键搞定」。点实心图钉可取消置顶。长按图标约半秒，拖到同一区域的另一图标上松开，即可调整顺序。顶部和底部常用区分别排序，松开后自动记住，按 Esc 取消。手绘轮廓上的图标可长按后直接拖到新位置。
 
-点标志旁的齿轮或右击菜单栏图标进入「好喜欢 · 一键搞定」。左侧「好喜欢」可按中英文新旧名称搜索，例如「听我说」或「离线听写」。右侧「一键搞定」用于改键。勾选要常用的工具，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
+点标志旁的齿轮或右击菜单栏图标从「设置」进入「好喜欢 · 一键搞定」。左侧「好喜欢」可按中英文新旧名称搜索，例如「听我说」或「离线听写」。右侧「一键搞定」用于改键。勾选要常用的工具，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
 
 「还有呢」列出「语音设置」「动画教程」「有新活吗」「打回原形」等工具，加入常用后会排到菜单上方。显示或收起工作台、保存并复制仍可使用各自的快捷键。截图和录屏工具共用一个截图图标。若已移除截图但保留了录屏等工具，点图标会列出仍启用的工具。
 
@@ -123,12 +125,14 @@ Each command starts with one shortcut. Only global keys are registered across ap
 
 ## 离线听写
 
-- 在快写或工作台点麦克风，或按 **⌃W**。缺少语音包时先打开「离线听写」，也可右击菜单栏图标打开。下载会连接 GitHub 和 Hugging Face。支持在本次下载中暂停和继续，关闭并取消会丢弃未完成的文件。也可导入对应架构的原始 tar.gz 与 GGUF 文件。文件须与应用内清单完全一致。
+- 在快写或工作台点麦克风，或按 **⌃W**。缺少语音包时先打开「离线听写」，也可右击菜单栏图标从「设置」打开。下载会连接 GitHub 和 Hugging Face。支持在本次下载中暂停和继续，关闭并取消会丢弃未完成的文件。也可导入对应架构的原始 tar.gz 与 GGUF 文件。文件须与应用内清单完全一致。
 - 可选 Qwen3-ASR 0.6B Q4、Transcribe 2 Nano Q8 或「双模型」。点模型旁的「下载此模型」即可在应用内下载并校验 GGUF。点「下载并校验」可补齐所选模型和引擎。已有本地包可选「导入文件…」。选择「双模型」后，「英语」使用 Nano Q8，「自动识别」和「中文」使用 Qwen。旧版的其他 Transcribe 2 选择会切换到 Nano Q8，原文件保留在原目录。
-- 安装后再次点麦克风开始录音，首次需允许麦克风权限。再点一次结束并转写，最长 60 秒。Esc 或切换窗口可取消。识别只在本机进行，插入原草稿，选择位置发生变化时先核对。⌘Z 可撤销。录音不写入文件，不自动写入其他软件。
+- 安装后点麦克风开始录音，首次需允许麦克风权限。再点一次结束并转写，最长 60 秒。Esc 取消听写。隐藏输入窗口或切到其他应用会结束录音并继续本机转写。原稿和选区未变时回填原输入框，⌘Z 可撤销。若位置或文字已变，请在结果面板核对后复制。录音不写入文件，不自动写入其他软件。
 - 语音设置自动保存，默认目录为 `~/Library/Application Support/Luobi/Voice`。升级会沿用此前设置的 `Lefty Voice` 或 `Zephyr Voice` 目录，已有文件保留在原位置。退出后已安装的语音包保留，可从设置删除。
 
 ## English
+
+In 1.3.1, right-click the menu bar icon and open Settings for keyboard shortcuts, appearance and dictation. Quick Note grows downward as you type. Control+4 can take a screenshot during dictation or animation capture. Hiding the editor ends recording and keeps transcription running locally. An unchanged draft receives the text at the original selection. If the draft or selection has changed, review and copy the transcript instead.
 
 On macOS 13 or later, unzip the archive and open `Lefty.app` in Finder. This preview is ad hoc signed and has not been notarized. macOS may prevent it from opening.
 
@@ -146,7 +150,7 @@ Press Control+1 to hide the workspace and show only Quick Note. You can also rig
 
 ### Desktop pet (free)
 
-Press Control + Space to show the pet on the display under the pointer. Each press changes both its skin and its action, drawing from 50 skins and 63 actions from Android 1.2. The pet idles where the action ends and lets clicks pass through. Right-click the menu bar icon for **Hide Desktop Pet** or **Shuffle Skin and Action**. If an input source uses Control + Space, use the menu or reassign the conflicting shortcut in System Settings, then reopen Lefty.
+Press Control + Space to show the pet on the display under the pointer. Each press changes both its skin and its action, drawing from 50 skins and 63 actions from Android 1.2. The pet idles where the action ends and lets clicks pass through. Right-click the menu bar icon for **Hide Desktop Pet** or **Shuffle Pet**. If an input source uses Control + Space, use the menu or reassign the conflicting shortcut in System Settings, then reopen Lefty.
 
 ### My Faves & Hotkeys (free)
 

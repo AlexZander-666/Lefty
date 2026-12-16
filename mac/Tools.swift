@@ -784,6 +784,8 @@ final class CaptureControls: NSView {
         wantsLayer = true
         layer?.backgroundColor = style.paper.cgColor
         layer?.cornerRadius = 10
+        layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
+        layer?.borderColor = (NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? style.ink : style.edge).cgColor
         let l = style.l
         var entries = [("A", l("框选", "Area")), ("W", l("窗口", "Window")), ("F", l("整屏", "Display")),
                        ("D", l("延时", "Delay"))]
@@ -796,6 +798,7 @@ final class CaptureControls: NSView {
                 item.toolTip = action.name(style) + shortcuts.hint(action, all: true, registered: registered)
                 item.representedObject = action.rawValue
                 item.target = self
+                item.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.name(style))
             }
             if !tools.items.isEmpty { entries.append(("tools", l("工具 ▴", "Tools ▴"))) }
         }
@@ -807,6 +810,7 @@ final class CaptureControls: NSView {
             button.target = self
             button.action = #selector(click(_:))
             button.style = style
+            button.setAccessibilityLabel(title)
             button.identifier = NSUserInterfaceItemIdentifier(key)
             switch key {
             case "tools": button.toolTip = l("拍点啥", "Screen Grabs")
@@ -1069,10 +1073,11 @@ final class RegionSelection {
     private var style = Appearance.standard
     private var shortcuts = Shortcuts()
     private var animation: CaptureAnimation.Format?
+    private var snapshotOnly = false
     var runTool: ((LeftyCommand) -> Void)?
 
     private func launch(_ action: LeftyCommand) {
-        guard result != nil, animation == nil, shortcuts.enabled(action), LeftyCommand.captureTools.contains(action) else { return }
+        guard result != nil, animation == nil, !snapshotOnly, shortcuts.enabled(action), LeftyCommand.captureTools.contains(action) else { return }
         let run = runTool
         cancel()
         run?(action)
@@ -1091,7 +1096,7 @@ final class RegionSelection {
 
     @discardableResult
     private func choose(_ name: String) -> Bool {
-        guard animation == nil || ["A", "W", "F", "D"].contains(name),
+        guard (animation == nil && !snapshotOnly) || ["A", "W", "F", "D"].contains(name),
               keys.choose(name, shortcuts: shortcuts) else { return false }
         if name == "R" {
             launch(.recordScreen)
@@ -1110,19 +1115,23 @@ final class RegionSelection {
     }
 
     func begin(style: Appearance, animation: CaptureAnimation.Format?, shortcuts: Shortcuts, registered: Set<UInt32>? = nil,
+               snapshotOnly: Bool = false,
                _ receive: @escaping (Area?) -> Void) {
         self.style = style
         self.animation = animation
+        self.snapshotOnly = snapshotOnly
         self.shortcuts = shortcuts
         keys = CaptureSelectionKeys()
         result = receive
         for screen in NSScreen.screens {
             let window = Overlay(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.selection = self
+            window.worksWhenModal = true
+            if #unavailable(macOS 14) { window.sharingType = .none }
             window.setFrame(screen.frame, display: false)
             let picker = Picker(frame: NSRect(origin: .zero, size: screen.frame.size))
             let safe = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-            let controls = CaptureControls(style: style, shortcuts: shortcuts, recording: animation != nil,
+            let controls = CaptureControls(style: style, shortcuts: shortcuts, recording: animation != nil || snapshotOnly,
                                            registered: registered, maxWidth: safe.width - 18)
             controls.setFrameOrigin(CGPoint(x: max(0, safe.maxX - controls.frame.width - 9), y: safe.minY + 12))
             controls.choose = { [weak self] key in self?.choose(key) }
@@ -1149,6 +1158,9 @@ final class RegionSelection {
     // a window, accessing screen pixels or invoking a capture callback.
     static func checkAdjustment() -> Bool {
         let selection = RegionSelection()
+        selection.snapshotOnly = true
+        guard !selection.choose("R"), !selection.choose("S"), !selection.choose("L"),
+              selection.choose("W"), selection.choose("A") else { return false }
         let frame = CGRect(x: 0, y: 0, width: 400, height: 300)
         let window = Overlay(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         let picker = Picker(frame: frame)
@@ -1185,6 +1197,209 @@ final class RegionSelection {
     }
 }
 
+// An animation may still be collecting frames while an independent snapshot
+// is requested. Neither activity owns the editor or the other one's token.
+@MainActor
+final class CaptureSession {
+    private var movie: UUID?
+    private var still: UUID?
+    private var delay: Timer?
+    private var results: [SnapshotPanel] = []
+    var recording: Bool { movie != nil }
+    fileprivate var takingPhoto: Bool { still != nil }
+
+    fileprivate func begin(movie: Bool) -> UUID? {
+        guard movie ? !recording : !takingPhoto else { return nil }
+        let id = UUID()
+        if movie { self.movie = id } else { still = id }
+        return id
+    }
+
+    fileprivate func current(_ id: UUID) -> Bool { movie == id || still == id }
+    fileprivate func finish(_ id: UUID) {
+        if movie == id { movie = nil }
+        if still == id { still = nil }
+    }
+    func cancel() {
+        delay?.invalidate()
+        delay = nil
+        movie = nil
+        still = nil
+        let windows = results
+        results.removeAll()
+        for window in windows { window.close() }
+    }
+    fileprivate func present(_ image: CGImage, scale: CGFloat, desk: Desk) {
+        let panel = SnapshotPanel(image: image, scale: scale, desk: desk)
+        panel.dismissed = { [weak self] window in self?.results.removeAll { $0 === window } }
+        results.append(panel)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    // AppKit runs a nested modal loop in the markup editor and save panels.
+    nonisolated static func deliver(_ body: @escaping @MainActor @Sendable () -> Void) {
+        RunLoop.main.perform(inModes: [.default, .modalPanel]) {
+            MainActor.assumeIsolated { body() }
+        }
+    }
+
+    fileprivate func snapshot(_ area: RegionSelection.Area, id: UUID,
+                              completion: @escaping @MainActor @Sendable (CGImage?) -> Void) {
+        // A main-actor task awaiting the nested modal loop can be delayed until
+        // the dialog closes. Arm the delay directly in both AppKit modes.
+        let timer = Timer(timeInterval: area.delayed ? 3 : 0.12, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.still == id else { return }
+                self.delay = nil
+                Task.detached { [weak self] in
+                    let image = try? await ScreenWords.capture(area.display, region: area.rect, scale: area.scale)
+                    CaptureSession.deliver { [weak self] in
+                        guard let self, self.still == id else { return }
+                        self.finish(id)
+                        completion(image)
+                    }
+                }
+            }
+        }
+        delay = timer
+        RunLoop.main.add(timer, forMode: .default)
+        RunLoop.main.add(timer, forMode: .modalPanel)
+    }
+
+    static func checkIsolation() -> Bool {
+        let jobs = CaptureSession()
+        guard let movie = jobs.begin(movie: true), let first = jobs.begin(movie: false),
+              jobs.begin(movie: true) == nil, jobs.begin(movie: false) == nil else { return false }
+        jobs.finish(first)
+        guard jobs.current(movie), let next = jobs.begin(movie: false) else { return false }
+        jobs.finish(first)
+        jobs.finish(movie)
+        guard jobs.current(next), !jobs.recording else { return false }
+        jobs.cancel()
+        return !jobs.current(next)
+    }
+}
+
+// A busy editor keeps its current text, selection and tool view. The temporary
+// panel offers explicit copy and pin operations, never an implicit insertion.
+private final class SnapshotPanel: NSPanel {
+    private weak var desk: Desk?
+    private let preview = NSImageView()
+    private let text = NSTextView()
+    private let status = NSTextField(labelWithString: "")
+    private var copyText: NSButton?
+    private var generation = UUID()
+    var dismissed: ((SnapshotPanel) -> Void)?
+
+    convenience init(image: CGImage, scale: CGFloat, desk: Desk) {
+        self.init(contentRect: NSRect(x: 0, y: 0, width: 490, height: 246),
+                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        self.desk = desk
+        let style = desk.style
+        title = LeftyCommand.scan.name(style)
+        isRestorable = false
+        isReleasedWhenClosed = false
+        worksWhenModal = true
+        level = NSApp.modalWindow == nil ? .floating : .modalPanel
+        appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
+        backgroundColor = style.paper
+        preview.frame = CGRect(x: 16, y: 71, width: 176, height: 135)
+        preview.imageScaling = .scaleProportionallyUpOrDown
+        preview.wantsLayer = true
+        preview.layer?.backgroundColor = style.layer.cgColor
+        preview.layer?.cornerRadius = 8
+        contentView?.addSubview(preview)
+        status.frame = CGRect(x: 16, y: 214, width: 458, height: 20)
+        status.font = .systemFont(ofSize: 13, weight: .medium)
+        status.textColor = style.secondary
+        contentView?.addSubview(status)
+        let scroll = NSScrollView(frame: CGRect(x: 204, y: 71, width: 270, height: 135))
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.backgroundColor = style.layer
+        text.frame = CGRect(origin: .zero, size: scroll.contentSize)
+        text.isEditable = false
+        text.isSelectable = true
+        text.font = .systemFont(ofSize: 14)
+        text.textColor = style.ink
+        text.backgroundColor = style.layer
+        text.textContainerInset = NSSize(width: 6, height: 6)
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.maxSize = NSSize(width: .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        text.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: .greatestFiniteMagnitude)
+        text.textContainer?.widthTracksTextView = true
+        text.autoresizingMask = [.width]
+        scroll.documentView = text
+        contentView?.addSubview(scroll)
+        var right: CGFloat = 474
+        for action in [LeftyCommand.copyText, .copyImage, .pinCapture, .annotate] where desk.shortcuts.enabled(action) {
+            let button = StudioButton(frame: CGRect(x: right-108, y: 17, width: 108, height: 36))
+            right -= 116
+            button.style = style
+            button.isBordered = false
+            button.primary = action == .copyImage
+            button.identifier = NSUserInterfaceItemIdentifier(action.rawValue)
+            button.target = self
+            button.action = #selector(performAction(_:))
+            button.title = action == .copyText ? style.l("复制文字", "Copy text") : action.name(style)
+            button.toolTip = action.description(style)
+            if action == .copyText { copyText = button }
+            contentView?.addSubview(button)
+        }
+        center()
+        displayImage(image, scale: scale)
+    }
+    private func displayImage(_ image: CGImage, scale: CGFloat) {
+        guard let desk else { return }
+        let id = UUID()
+        generation = id
+        let english = desk.style.english, codes = desk.shortcuts.enabled(.readQR)
+        preview.image = NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width)/scale, height: CGFloat(image.height)/scale))
+        text.string = ""
+        copyText?.isEnabled = false
+        status.stringValue = desk.style.l("正在本机识别…", "Recognizing locally…")
+        Task.detached { [weak self] in
+            let lines = try? ScreenWords.recognize(image, english: english, includeCodes: codes)
+            CaptureSession.deliver { [weak self] in
+                guard let self, self.generation == id, let desk = self.desk else { return }
+                self.text.string = lines?.joined(separator: "\n") ?? ""
+                self.copyText?.isEnabled = !self.text.string.isEmpty
+                self.status.stringValue = self.text.string.isEmpty ? desk.style.l("未识别到文字", "No text found") :
+                    desk.style.l("选择部分文字，或复制全部", "Select a passage or copy all text")
+            }
+        }
+    }
+    @objc private func performAction(_ sender: NSButton) {
+        guard let desk, let id = sender.identifier?.rawValue, let action = LeftyCommand(rawValue: id),
+              desk.shortcuts.enabled(action), let image = preview.image else { return }
+        let item: NSPasteboardWriting
+        switch action {
+        case .pinCapture: desk.tools.pinImage(image); return
+        case .copyImage: item = image
+        case .copyText:
+            let range = text.selectedRange()
+            item = (range.length == 0 ? text.string : (text.string as NSString).substring(with: range)) as NSString
+        case .annotate:
+            guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let edited = CaptureEditor(source, style: desk.style).run() else { return }
+            displayImage(edited, scale: CGFloat(source.width)/image.size.width)
+            return
+        default: return
+        }
+        let board = NSPasteboard.general
+        board.clearContents()
+        status.stringValue = board.writeObjects([item]) ? desk.style.l("已复制", "Copied") :
+            desk.style.l("复制失败，请重试。", "Copy failed. Try again.")
+    }
+    override func cancelOperation(_ sender: Any?) { close() }
+    override func close() {
+        generation = UUID()
+        super.close()
+        dismissed?(self)
+    }
+}
+
 extension Desk {
     func readImage(_ image: CGImage, scale: CGFloat, region: RegionSelection.Area? = nil) {
         scanGeneration += 1
@@ -1204,7 +1419,6 @@ extension Desk {
 
     func editImage(_ image: CGImage, scale: CGFloat, board: Bool = false) {
         simulatedTyping.cancel()
-        voice.cancel()
         let editor = CaptureEditor(image, style: style, board: board)
         guard let edited = editor.run() else { return }
         show()
@@ -1214,47 +1428,80 @@ extension Desk {
     @objc func scan() { chooseCapture(animation: nil) }
 
     func chooseCapture(animation: CaptureAnimation.Format?) {
-        if let selection = selection { selection.cancel(); return }
+        guard selection == nil, !captureSession.takingPhoto,
+              animation == nil || !captureSession.recording else { return }
+        let owner = NSApp.keyWindow
+        let independent = NSApp.modalWindow != nil || panel.attachedSheet != nil || VoiceControl.busy ||
+            mode != .draft || captureSession.recording || (owner != nil && owner !== panel)
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            show()
+            if !independent { show() }
             inform(style.l("请在「隐私与安全性」中允许屏幕录制后重试。", "Allow Screen Recording in Privacy & Security."))
             return
         }
         simulatedTyping.cancel()
-        show()
-        hide()
+        // Hiding via Desk.hide() resets tools and the editor's generation.
+        // Only order out an idle workspace, leaving other sessions untouched.
+        let restore = !independent && panel.isVisible
+        if restore { cancelLaunch(); panel.orderOut(nil) }
+        if !NSApp.isActive {
+            if #available(macOS 14, *) { NSApp.activate() }
+            else { NSApp.activate(ignoringOtherApps: true) }
+        }
         let token = scanGeneration
         let version = revision
         let region = RegionSelection()
         selection = region
         region.runTool = { [weak self] action in self?.runGlobal?(action) }
-        region.begin(style: style, animation: animation, shortcuts: shortcuts, registered: registeredKeys) { [weak self] area in
+        region.begin(style: style, animation: animation, shortcuts: shortcuts, registered: registeredKeys,
+                     snapshotOnly: independent) { [weak self, weak owner] area in
             guard let self = self else { return }
             self.selection = nil
-            guard let area = area else { self.show(); return }
-            Task {
-                do {
-                    try await Task.sleep(nanoseconds: area.delayed ? 3_000_000_000 : 120_000_000)
-                    guard token == self.scanGeneration && !self.panel.isVisible else { return }
-                    if let animation {
+            guard let area else {
+                if restore && token == self.scanGeneration { self.show() }
+                else if let owner, owner.isVisible, NSApp.isActive, NSApp.keyWindow == nil { owner.makeKey() }
+                return
+            }
+            guard let id = self.captureSession.begin(movie: animation != nil) else { return }
+            if let animation {
+                Task {
+                    defer { self.captureSession.finish(id) }
+                    do {
+                        try await Task.sleep(nanoseconds: area.delayed ? 3_000_000_000 : 120_000_000)
+                        guard self.captureSession.current(id) else { return }
                         try await CaptureAnimation.record(area, format: animation, style: self.style) {
-                            self.scanGeneration == token && !self.panel.isVisible
+                            self.captureSession.current(id)
+                        } readyToSave: {
+                            self.selection == nil && !self.captureSession.takingPhoto &&
+                                NSApp.modalWindow == nil && self.panel.attachedSheet == nil
                         }
-                        if token == self.scanGeneration && !self.panel.isVisible { self.show() }
-                        return
+                        if restore && token == self.scanGeneration && self.captureSession.current(id) &&
+                            self.selection == nil && !self.panel.isVisible && NSApp.keyWindow == nil { self.show() }
+                    } catch {
+                        guard self.captureSession.current(id) else { return }
+                        if restore && token == self.scanGeneration && self.selection == nil { self.show() }
+                        self.inform(self.style.l("动图录制或导出失败，请检查选区、权限及保存位置。",
+                                                 "Recording or export failed. Check the area, permissions and save location."))
                     }
-                    let image = try await ScreenWords.capture(area.display, region: area.rect, scale: area.scale)
-                    guard token == self.scanGeneration && version == self.revision && !self.panel.isVisible else { return }
+                }
+                return
+            }
+            self.captureSession.snapshot(area, id: id) { [weak self] image in
+                guard let self else { return }
+                let separate = independent || token != self.scanGeneration || version != self.revision ||
+                    self.panel.isVisible || NSApp.modalWindow != nil || self.panel.attachedSheet != nil ||
+                    VoiceControl.busy || NSApp.keyWindow != nil
+                guard let image else {
+                    if restore && !separate { self.show() }
+                    self.inform(self.style.l("取词失败，请检查屏幕录制权限或缩小范围。",
+                                             "Check Screen Recording access or select a smaller area."))
+                    return
+                }
+                if separate {
+                    self.captureSession.present(image, scale: area.scale, desk: self)
+                } else {
                     self.show()
                     self.readImage(image, scale: area.scale, region: area)
                     if area.scroll { self.tools.run(.stitch) }
-                } catch {
-                    guard token == self.scanGeneration && !self.panel.isVisible else { return }
-                    self.show()
-                    self.inform(animation == nil
-                        ? self.style.l("取词失败，请检查屏幕录制权限或缩小范围。", "Check Screen Recording access or select a smaller area.")
-                        : self.style.l("动图录制或导出失败，请检查选区、权限及保存位置。",
-                                       "Recording or export failed. Check the area, permissions and save location."))
                 }
             }
         }
