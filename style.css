@@ -133,7 +133,9 @@ main { display: grid; place-items: center; }
 }
 .bar { bottom: calc(100% + 8px); justify-content: space-between; }
 #home h1 { display: flex; }
+.brand-mark { image-rendering: pixelated; }
 h1 a { gap: 8px; min-height: 44px; font: 600 22px/1.2 "Segoe UI", sans-serif; letter-spacing: -.03em; }
+.wordmark { height: auto; filter: brightness(0) invert(1) drop-shadow(0 1px 3px #000); }
 h1 a span { color: var(--muted); font-size: 14px; font-weight: 400; letter-spacing: .08em; }
 .platforms { gap: 24px; }
 .platforms button {
@@ -291,7 +293,7 @@ summary span { margin-right: auto; }
 @media (max-width: 610px) {
   .bar { padding-inline: 3px; bottom: calc(100% + 3px); }
   h1 a { font-size: 17px; gap: 4px; }
-  h1 img { width: 23px; height: 23px; }
+  .wordmark { width: 56px; }
   .platforms svg { display: none; }
   .platforms { gap: clamp(8px, 3.5vw, 18px); }
   .platforms button { font-size: 13px; }
@@ -304,7 +306,8 @@ summary span { margin-right: auto; }
   dialog { padding: 20px; font-size: 15px; }
 }
 @media (max-width: 360px) {
-  h1 img { display: none; }
+  .brand-mark { width: 20px; height: 20px; }
+  .wordmark { width: 49px; }
   #command, .platforms button { font-size: 12px; }
   .access { font-size: 10px; }
 }

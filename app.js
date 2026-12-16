@@ -184,13 +184,13 @@
     }
     for (const section of all('#reader section')) section.hidden = section.id !== current;
     if (home) {
-      document.title = t('左助 · Lefty', 'Lefty · Quick notes');
+      document.title = t('左助 · Léfty', 'Léfty · Quick notes');
       if (reader.open) reader.close();
       return;
     }
     const title = $('#' + current + '-title');
     reader.setAttribute('aria-labelledby', title.id);
-    document.title = title.textContent + t(' · 左助 · Lefty', ' · Lefty');
+    document.title = title.textContent + t(' · 左助 · Léfty', ' · Léfty');
     if (download.open) download.close();
     if (!reader.open) reader.showModal();
     if (navigate) {
@@ -203,15 +203,15 @@
   for (const node of all('[data-en]')) node.dataset.zh = node.textContent;
   function translate() {
     for (const node of all('[data-en]')) node.textContent = t(node.dataset.zh, node.dataset.en);
-    description.content = t(chineseDescription, 'Lefty is a bilingual writing assistant for Windows and macOS. Jot down ideas, capture text from your screen and edit drafts on your device.');
-    $('#home h1 a').setAttribute('aria-label', t('左助 · Lefty', 'Lefty'));
+    description.content = t(chineseDescription, 'Léfty is a bilingual writing assistant for Windows and macOS. Jot down ideas, capture text from your screen and edit drafts on your device.');
+    $('#home h1 a').setAttribute('aria-label', t('左助 · Léfty', 'Léfty'));
     language.lang = t('en', 'zh-CN');
     $('#language span').textContent = t('English', '中文');
     language.setAttribute('aria-label', t('Switch to English', '切换到中文'));
     $('.platforms').setAttribute('aria-label', t('下载选项','Download options'));
     $('nav').setAttribute('aria-label', t('星系导航', 'Galaxy navigation'));
     for (const star of all('.support-star')) {
-      star.title = t('点我支持左助，网站支持数加一', 'Click me to support Lefty on this site');
+      star.title = t('点我支持左助，网站支持数加一', 'Click me to support Léfty on this site');
       star.setAttribute('aria-label', star.title);
     }
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
