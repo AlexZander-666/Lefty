@@ -65,8 +65,8 @@
     if (os !== 'source') desktop = os;
     document.documentElement.dataset.desktop = desktop;
     const mac = desktop === 'mac';
-    for (const node of [...all('[data-direct]'), ...links]) {
-      const key = node.dataset.direct || node.dataset.package;
+    for (const node of links) {
+      const key = node.dataset.package;
       node.hidden = !files[key] || (key !== 'source' && (desktop === 'other' || (key === 'mac') !== mac));
     }
     for (const node of all('[data-for]')) node.hidden = node.dataset.for !== desktop;
@@ -92,7 +92,7 @@
       direct.hidden = !file;
       if (file) {
         direct.href = packageUrl(file);
-        if (direct.dataset.direct === 'mac') direct.textContent = 'macOS ' + file.tag.replace(/^v/, '');
+        direct.title = file.name;
       }
       else direct.removeAttribute('href');
     }
@@ -177,12 +177,6 @@
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     start(files[link.dataset.package]);
-  };
-  $('#version').onclick = event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    download.showModal();
-    refreshRelease();
   };
   const bundled = [
     {

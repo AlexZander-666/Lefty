@@ -9,16 +9,12 @@
   <link rel="icon" href="mark.svg?v=bolt16">
   <link rel="stylesheet" href="style.css?v=bolt16">
   <script defer src="downloads.js?v=mirror1"></script>
-  <script defer src="app.js?v=mac132-2"></script>
+  <script defer src="app.js?v=direct-two"></script>
   <script defer src="galaxy.js"></script>
   <style>
-    [hidden], html:not([data-desktop]) [data-direct] { display: none !important; }
+    [hidden] { display: none !important; }
     #home .release-link { color: #d2ebff; min-height: 44px; margin-left: 10px; }
     #home .release-link:hover { color: white; text-decoration: underline; }
-    .direct div { grid-template-columns: repeat(2,minmax(0,1fr)); }
-    html[data-desktop="mac"] .direct div { display: flex; justify-content: center; flex: 0 1 auto; }
-    html[data-desktop="mac"] .direct div a { padding-inline: 16px; }
-    html[data-desktop="other"] .direct div { display:none; }
     #mac-guide .release-info { padding: 16px 18px; margin: 0 0 18px; border: 1px solid #ade5ff42; border-radius: 14px; background:#ade5ff0a; }
     #mac-guide .release-info strong { color: var(--accent); }
     #mac-guide .release-info a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
@@ -27,7 +23,6 @@
     #galaxy, body > nav, main { top: var(--strip); height: calc(100% - var(--strip)); }
     .direct { position: sticky; top: 0; z-index: 3; display: flex; gap: 22px; align-items: center;
       justify-content: center; height: var(--strip); background: #07131ff7; border-bottom: 1px solid #ade5ff40; }
-    .direct > a { font-weight: 700; color: var(--accent); }
     .direct div { display: flex; gap: 10px; }
     .direct div a { padding: 0 16px; min-height: 40px; border: 1px solid #ade5ff52;
       border-radius: 10px; font-size: 14px; font-weight: 600; color: #e1f4ff; }
@@ -35,12 +30,11 @@
     @media (max-width: 710px) {
       body { --strip: 100px; }
       .direct { gap: 10px; padding: 0 10px; font-size: 14px; }
-      .direct > a { max-width: 22vw; text-align: center; line-height: 1.25; }
       .direct div { flex: 1; max-width: 360px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
       .direct div a { padding: 0 2px; font-size: clamp(11px,3.3vw,14px); }
     }
   </style>
-  <link rel="stylesheet" href="surfaces.css?v=frost1">
+  <link rel="stylesheet" href="surfaces.css?v=direct-two">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -53,12 +47,9 @@
   </svg>
 
   <header class="direct">
-    <a href="https://cnb.cool/lefty-downloads/lefty/-/releases" rel="noreferrer" data-en="China downloads">国内下载</a>
     <div>
+      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip">macOS</a>
       <a data-direct="win" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip" data-en="Windows Full">Windows 完整版</a>
-      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip">macOS 1.3.2</a>
-      <a hidden data-direct="lite" rel="noreferrer" data-en="Windows Lite">Windows 轻量版</a>
-      <a data-direct="translation" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip" data-en="Translation">独立翻译组件</a>
     </div>
   </header>
   <canvas id="galaxy" aria-hidden="true"></canvas>
@@ -89,7 +80,6 @@
       </div>
       <div class="access">
         <a data-for="mac" hidden class="release-link" href="#features" data-en="Mac 1.3.2 · What’s new">Mac 1.3.2 更新</a>
-        <a id="version" href="https://cnb.cool/lefty-downloads/lefty/-/releases" aria-haspopup="dialog"><span data-en="Downloads & models">下载与语音模型</span> ↓</a>
         <button type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
@@ -127,7 +117,7 @@
       <div id="mac-guide" data-for="mac" hidden>
         <div class="release-info">
           <strong data-en="Mac 1.3.2 · Universal">Mac 1.3.2 · 通用版</strong>
-          <p data-en="Softer corners and translucent panels follow your Mac’s accessibility preferences. Open Downloads & models to get the two offline voice models from the China mirror.">工作台和快写采用柔和圆角与轻度毛玻璃，开启「减少透明度」时自动切换为实色。点击首页「下载与语音模型」即可从国内镜像获取两款听写模型。</p>
+          <p data-en="Rounded corners and translucent panels follow your Mac’s accessibility settings.">工作台和快写采用柔和圆角与轻度毛玻璃，开启「减少透明度」时自动切换为实色。</p>
           <p data-en="One download for Apple silicon and Intel, macOS 13 or later. Save your drafts and quit Lefty before replacing the app.">适用于 macOS 13 及以上，Apple 芯片和 Intel 共用一个安装包。更新前请先另存草稿并退出左助。</p>
           <a href="https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.2" target="_blank" rel="noreferrer" data-en="Release notes and SHA-256 ↗">版本说明与 SHA-256 ↗</a>
         </div>
@@ -142,6 +132,7 @@
         <details>
           <summary><span data-en="Dictate into the original draft">听写回到原来的输入位置</span></summary>
           <p data-en="Install a voice pack in Settings, then press Control+W to start and stop. If you change the draft or selection, review the transcript before copying it. Command+Z undoes an insertion.">从菜单栏「设置」安装语音包。按 ⌃W 开始录音，再按一次转写。切换窗口后仍会核对原稿和选区，位置已变化时保留结果供复制。按 ⌘Z 可撤销插入。</p>
+          <a href="https://cnb.cool/lefty-downloads/lefty" target="_blank" rel="noreferrer" data-en="Voice models · China mirror ↗">语音模型国内镜像 ↗</a>
         </details>
         <details>
           <summary><span data-en="Menu bar and appearance">菜单栏与外观</span></summary>
@@ -170,6 +161,7 @@
         <details open>
           <summary><span data-en="Dictate offline">离线听写</span></summary>
           <p data-en="Ctrl+Shift+W opens Voice Settings. Install the engine and a model, then press Ctrl+W to start or stop recording.">Ctrl+Shift+W 打开语音设置。安装引擎和模型后，按 Ctrl+W 录音，再按一次转写。</p>
+          <a href="https://cnb.cool/lefty-downloads/lefty" target="_blank" rel="noreferrer" data-en="Voice models · China mirror ↗">语音模型国内镜像 ↗</a>
         </details>
         <details>
           <summary><span data-en="Scrolling screenshots">滚动长截图</span></summary>

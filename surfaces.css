@@ -11,22 +11,18 @@ body .direct {
   margin: 0 auto;
   top: 10px;
   gap: 16px;
-  padding: 6px 7px 6px 22px;
+  padding: 6px;
   border: 1px solid var(--frost-edge);
   background: #0b1d2d;
   border-radius: 24px;
   box-shadow: var(--frost-shadow);
 }
-body .direct div { gap: 6px; }
+body .direct div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 body .direct div a, #copy, #support a, .editions a, .editions button {
   border-radius: 17px;
   transition: background-color .18s, box-shadow .18s, color .18s;
 }
 body .direct div a { background:#9ad9ff10; border-color:#bbe3ff38; }
-.direct div a[data-direct="mac"] { min-width: 138px; }
-.direct div a[data-direct="mac"]::before {
-  content:""; width: 7px; height:7px; background:#9decd5; border-radius:50%; box-shadow:0 0 12px #71e7c599;
-}
 #home .command {
   border-radius: 26px;
   border-color: #c7eaff61;
@@ -68,8 +64,7 @@ dialog form button, #dismiss { border-radius:50%; background:#b2ddff15; }
 }
 @media (max-width:710px) {
   body { --strip:74px; }
-  body .direct { font-size:13px; gap:8px; padding-left:13px; }
-  body .direct div { display:flex; }
+  body .direct { font-size:13px; }
   body .direct div a { padding:0 8px; font-size:12px; line-height:1.25; text-align:center; }
   #home .platforms button { padding:0 8px; font-size:12px; }
   #home .access { gap:10px; }
