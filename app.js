@@ -70,6 +70,10 @@
     for (const node of all('[data-for]')) node.hidden = node.dataset.for !== desktop;
     $('#mac-note').hidden = !mac || !!files.mac;
     $('#lite-note').hidden = desktop !== 'win' || !officialOnly(files.lite);
+    const lite = $('#lite-direct');
+    lite.hidden = os !== 'win' || !files.lite;
+    if (lite.hidden) lite.removeAttribute('href');
+    else lite.href = packageUrl(files.lite);
     $('#watch span').textContent = mac ? t('Mac 指南','Mac guide') : t('视频教程','Tutorial');
     $('#watch').setAttribute('aria-controls',mac ? 'reader' : 'tutorial');
     resetCopy();
