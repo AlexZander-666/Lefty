@@ -75,6 +75,8 @@ func appearanceChecks() throws {
     guard let scanIndex = sculpted.shortcuts.toolbar.firstIndex(of: .scan) else { throw OutlineError.invalid }
     existingButtons[scanIndex].performClick(nil)
     sculpted.settings.performClick(nil)
+    try check(dispatched == [.scan, .settings], "shaped capture and settings dispatch once in order: \(dispatched)")
+    try check(existingButtons.allSatisfy { $0.state == .off }, "shaped buttons remain momentary")
     try check(dispatched == [.scan, .settings] && !existingButtons.isEmpty &&
               centers.count == existingButtons.count && existingButtons.count == sculpted.favoriteButtons.count &&
               existingButtons.enumerated().allSatisfy { i, button in

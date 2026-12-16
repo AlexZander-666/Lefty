@@ -254,6 +254,15 @@ final class FavoriteButton: NSButton {
     }
 
     override var isFlipped: Bool { region == nil ? super.isFlipped : false }
+    // Workspace icons are momentary commands. Programmatic clicks should
+    // dispatch just like a short mouse press, without toggling NSButton state.
+    override func performClick(_ sender: Any?) {
+        guard desk != nil else { super.performClick(sender); return }
+        guard isEnabled, !isHidden else { return }
+        state = .off
+        sendAction(action, to: target)
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         if let region, !region.contains(point) { return nil }
         return super.hitTest(point)
@@ -341,7 +350,7 @@ final class FavoriteButton: NSButton {
         if moving {
             if region == nil || desk?.hasIconPreview == true { drag(event, final: true) }
         } else if hitTest(parent.convert(event.locationInWindow, from: nil)) != nil {
-            sendAction(action, to: target)
+            performClick(self)
         }
         guard region != nil else { return }
         spring.play { [weak self] value in

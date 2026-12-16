@@ -1,8 +1,8 @@
-# 左助 · Lefty 1.3 · macOS 开发版
+# 左助 · Lefty 1.3 · macOS 通用版
 
-下文介绍 macOS 开发版。当前 [Lefty v1.3 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3) 仅提供 Windows x64 下载。
+[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3)
 
-支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 Lefty.app。开发包使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
+支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 Lefty.app。应用使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
 ## 桌面小左（免费）
 
@@ -11,6 +11,8 @@
 如果系统输入法或其他程序占用了 Control + 空格，可右击菜单栏图标，选择「随机换装和动作」。若要使用热键，可在「系统设置 → 键盘 → 键盘快捷键 → 输入法」调整已占用的组合，再重新打开左助。左助不会修改系统快捷键。
 
 ## 检查更新
+
+Windows 原生版与 Mac 分别编号。若应用内检查无法识别 GitHub 最新版本，请从上方国内下载页查看 Mac 通用版。
 
 右击菜单栏图标，选择「有新活吗」。此功能免费，仅在主动检查或下载时访问 GitHub。发现更新的正式版后，点「下载并校验」获取 Mac 通用 ZIP。文件大小和 SHA-256 与 GitHub 一致后，点「在访达中显示」即可定位文件。文件会直接保存到「下载」文件夹，重名时自动编号。点「取消」可停止下载。不会自动安装，退出换版前请先另存草稿。
 
