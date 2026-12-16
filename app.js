@@ -25,7 +25,7 @@
   let platform = desktop === 'other' ? 'source' : desktop;
   // A new Mac release can predate the hourly CNB sync. Pin the verified
   // mirror by digest and keep newer builds on their official URL until checked.
-  const mirrorMac = 'sha256:08d4bee68fe08accec7888d5a1d475faa2128b71c39fe37f0ff64d087572fb26';
+  const mirrorMac = 'sha256:0328e0cd6eb2bd05a604a916bcb60411c837280dd0d327110615f5fe2ccd3935';
   const packageUrl = file => file.name.endsWith('-macos-universal.zip') && file.digest !== mirrorMac
     ? file.url : domestic(file);
   const suspended = file => file?.digest === 'sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47' ||
@@ -211,14 +211,14 @@
       "tag_name": "native-v0.3.0"
     },
     {
-      "tag_name": "v1.3.1",
-      "published_at": "2026-12-16T13:19:23Z",
+      "tag_name": "v1.3.2",
+      "published_at": "2026-12-16T13:38:18Z",
       "prerelease": false,
       "assets": [
         {
-          "digest": "sha256:08d4bee68fe08accec7888d5a1d475faa2128b71c39fe37f0ff64d087572fb26",
-          "name": "Lefty-v1.3.1-macos-universal.zip",
-          "size": 3149860,
+          "digest": "sha256:0328e0cd6eb2bd05a604a916bcb60411c837280dd0d327110615f5fe2ccd3935",
+          "name": "Lefty-v1.3.2-macos-universal.zip",
+          "size": 3168574,
           "state": "uploaded"
         }
       ]
