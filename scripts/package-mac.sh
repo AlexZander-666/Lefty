@@ -15,6 +15,7 @@ plutil -lint "$res/"*.lproj/InfoPlist.strings
 plutil -lint "$app/Contents/Info.plist"
 cp mac/README.md "$res/"
 cp assets/Mark.png "$res/"
+cp assets/Lefty-pet-mac.bin "$res/Lefty-pet.bin"
 cp src/Luobi/Tips/Alipay.jpg src/Luobi/Tips/WeChat.png "$res/"
 cp assets/voice.json "$res/"
 cp docs/licenses/Voice.md "$res/"
@@ -47,6 +48,7 @@ codesign --verify --strict --verbose "$app"
 "$bin" --self-test
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name.zip"
 ditto -x -k "$stage/$name.zip" "$stage/check"
+cmp assets/Lefty-pet-mac.bin "$stage/check/Lefty.app/Contents/Resources/Lefty-pet.bin"
 codesign --verify --strict "$stage/check/Lefty.app"
 "$stage/check/Lefty.app/Contents/MacOS/Lefty" --self-test --snapshots "$PWD/artifacts/mac-views"
 if [[ -e "dist/$name.zip" ]]; then mv "dist/$name.zip" "$stage/previous.zip"; fi

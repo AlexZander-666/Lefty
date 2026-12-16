@@ -34,6 +34,9 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     private var configuration: ShortcutEditor?
     private var tutorial: Tutorial?
     private var handler: EventHandlerRef?
+    private lazy var pet = DesktopPet.make()
+    private var petKey: EventHotKeyRef?
+    private static let petID = UInt32.max
     private var conflict: String {
         style.l("快捷键冲突，请用菜单栏打开。", "Shortcut unavailable. Use the menu bar.")
     }
@@ -106,7 +109,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         let name = style.l("左助", "Lefty")
         item?.button?.image = LuobiMark.image(18, label: name)
         item?.button?.setAccessibilityLabel(name)
-        item?.button?.toolTip = registry.active.count < shortcuts.global.count ? conflict : name
+        item?.button?.toolTip = registry.active.count < shortcuts.global.count || petKey == nil ? conflict : name
         // Keep standard text editing commands available in an accessory app.
         let main = NSMenu()
         let editing = NSMenu(title: style.l("编辑", "Edit"))
@@ -147,6 +150,14 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
                 add(action, to: images)
             }
             if !images.items.isEmpty { menu.addItem(withTitle: images.title, action: nil, keyEquivalent: "").submenu = images }
+            menu.addItem(.separator())
+            let hint = petKey == nil ? style.l("（⌃空格被占用）", " (⌃Space unavailable)") : style.l("  ⌃空格", "  ⌃Space")
+            menu.addItem(withTitle: style.l("随机换装和动作", "Shuffle Skin and Action") + hint,
+                         action: #selector(shufflePet), keyEquivalent: "").target = self
+            if pet.isVisible {
+                menu.addItem(withTitle: style.l("隐藏小左", "Hide Desktop Pet"),
+                             action: #selector(hidePet), keyEquivalent: "").target = self
+            }
             if !menu.items.isEmpty { menu.addItem(.separator()) }
             for action in [LeftyCommand.settings, .appearance, .voicePacks, .restore, .tutorial, .updates] {
                 add(action, to: menu)
@@ -300,7 +311,14 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func shufflePet() { pet.shuffle() }
+    @objc private func hidePet() { pet.stopPlayback() }
+
     private func shortcut(_ id: UInt32) {
+        if id == Self.petID, petKey != nil {
+            shufflePet()
+            return
+        }
         guard configuration?.window?.isVisible != true, registry.active[id] != nil,
               let action = shortcuts.globalCommand(id) else { return }
         desk.cancelLaunch()
@@ -324,12 +342,17 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         }, 1, &spec, nil, &handler)
         guard result == noErr else { return }
         _ = registry.change(shortcuts, startup: true, register: Self.register, release: Self.releaseKey)
+        petKey = Self.register(code: UInt32(kVK_Space), mask: UInt32(controlKey), id: Self.petID)
     }
 
     private static func register(_ key: KeyChord) -> EventHotKeyRef? {
+        register(code: key.code, mask: key.mask, id: key.id)
+    }
+
+    private static func register(code: UInt32, mask: UInt32, id: UInt32) -> EventHotKeyRef? {
         var reference: EventHotKeyRef?
-        let hotkey = EventHotKeyID(signature: 0x4C756F42, id: key.id)
-        guard RegisterEventHotKey(key.code, key.mask, hotkey,
+        let hotkey = EventHotKeyID(signature: 0x4C756F42, id: id)
+        guard RegisterEventHotKey(code, mask, hotkey,
                                   GetApplicationEventTarget(), 0, &reference) == noErr else { return nil }
         return reference
     }
@@ -377,6 +400,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         desk.voice.cancel()
         desk.simulatedTyping.cancel()
         for key in registry.active.values { UnregisterEventHotKey(key) }
+        if let petKey { UnregisterEventHotKey(petKey) }
         if let handler = handler { RemoveEventHandler(handler) }
         if let item = item { NSStatusBar.system.removeStatusItem(item) }
     }

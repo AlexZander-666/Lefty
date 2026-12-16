@@ -11,6 +11,62 @@ func macChecks(arguments: [String]) throws {
 
     // Exercise offscreen sample views only. No microphone, downloads, status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
+    guard let pets = PetArchive.bundled else { throw OutlineError.invalid }
+    let petArea = CGRect(x: -900, y: 35, width: 900, height: 580)
+    var idleSkins = Set<Data>()
+    for skin in 0..<50 {
+        for action in 0...63 {
+            guard let clip = pets.clip(skin: skin, action: action),
+                  let first = clip.frame(0), first.rgba.count == 40 * 36 * 4,
+                  let last = clip.frame(clip.count - 1), clip.frame(clip.count) == nil,
+                  clip.position(at: 0).index == 0,
+                  clip.position(at: Double(clip.durationMS) - 0.01).index == clip.count - 1
+            else { throw OutlineError.invalid }
+            if action == 0 { idleSkins.insert(first.rgba) }
+            let path = PetPath(clip: clip, area: petArea, preferred: .zero, scale: 4)
+            for sample in [first, last] {
+                let rect = CGRect(origin: path.point(for: sample), size: CGSize(width: 160, height: 144))
+                guard petArea.contains(rect) else { throw OutlineError.invalid }
+            }
+        }
+    }
+    try check(idleSkins.count == 50, "50 distinct desktop pet skins")
+    var optimizedSkins = 0
+    for skin in 0..<50 {
+        guard let idle = pets.clip(skin: skin, action: 0) else { throw OutlineError.invalid }
+        var sources = Set<Int>()
+        var changes = 0
+        let step = Double(idle.durationMS) / Double(idle.count)
+        for index in 0..<idle.count {
+            // Starting mid-hold must present exactly the frame the original clock selected.
+            let position = idle.position(at: (Double(index) + 0.5) * step)
+            guard let original = idle.frame(index), let cached = idle.frame(position.source),
+                  original.dx == cached.dx, original.dy == cached.dy, original.rgba == cached.rgba,
+                  position.index == index, position.nextMS >= Double(index + 1) * step,
+                  position.nextMS <= Double(idle.durationMS) else { throw OutlineError.invalid }
+            sources.insert(position.source)
+            if position.nextMS == Double(index + 1) * step {
+                changes += 1
+            } else {
+                let next = idle.position(at: (Double(index) + 1.5) * step)
+                guard next.source == position.source, next.nextMS == position.nextMS else { throw OutlineError.invalid }
+            }
+        }
+        if changes == 13, sources.count == 10 { optimizedSkins += 1 }
+    }
+    try check(optimizedSkins == 50, "13 idle holds and 10 images retain timing, offsets and RGBA on all 50 skins")
+    try check(pets.clip(skin: 50, action: 0) == nil && pets.clip(skin: 0, action: 64) == nil &&
+              PetArchive(data: Data("LEFTYP01".utf8)) == nil, "pet archive bounds and 3,200 clips")
+    var choice = PetChoice()
+    for _ in 0..<1000 {
+        let previous = choice
+        choice.shuffle()
+        guard choice.skin != previous.skin, choice.action != previous.action,
+              (0..<50).contains(choice.skin), (1...63).contains(choice.action)
+        else { throw OutlineError.invalid }
+    }
+    try check(DesktopPet.image(pets.clip(skin: choice.skin, action: choice.action)?.frame(0)) != nil,
+              "random skin and action both change and render")
     let updateJSON = """
     {"tag_name":"v1.10","draft":false,"prerelease":false,"assets":[
         {"name":"Lefty-v1.10-win-x64.zip","id":7,"size":3},
