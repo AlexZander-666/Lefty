@@ -1,6 +1,6 @@
 # 左助 · Lefty · macOS v1.1
 
-[下载 Mac 通用包](https://github.com/AlexZander-666/Lefty/releases/download/v1.1/ZBW-v1.1-macos-universal.zip) · [返回使用指南](../README.md) · [v1.3 开发预览](https://alexzander-666.github.io/Lefty/#preview)
+[返回使用指南](../README.md) · 本页保留历史源码说明，旧版 Mac 安装包已下架。
 
 v1.1 发布时使用旧名「纸波纹」（Zephyr）。此版本启动后进入快写，Control+S 只暂存，Control+2 选择记录后按回车复制。
 
@@ -26,7 +26,7 @@ v1.1 发布时使用旧名「纸波纹」（Zephyr）。此版本启动后进入
 
 ## English
 
-The [v1.1 release](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1) predates the Lefty rename. Open ZBW.app. In this version, Control+S saves without changing the clipboard.
+This guide covers the historical macOS source. The v1.1 download has been retired. Control+S saves without changing the clipboard.
 
 Open Quick Note with Control+1 or click the menu bar icon. Control+S, Control+Return or Command+Return saves up to 32,767 UTF-16 units to memory and hides the editor. Esc hides unfinished text. Press Control+2 for recent notes, then scroll or use ↑ and ↓. Click a note or press Return to copy it. Paste it yourself.
 

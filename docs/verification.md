@@ -1,6 +1,6 @@
 # 左助 · Lefty 的 v1.1 验证记录
 
-本报告对应[更名前发布的 v1.1](https://github.com/AlexZander-666/Lefty/releases/tag/v1.1)，保留当时的产品名、文件名与测试结果。下列检查不覆盖 [v1.3 开发预览](https://alexzander-666.github.io/Lefty/#preview)。
+本报告保留更名前的 v1.1 产品名、文件名与测试结果。下列检查不覆盖 [Lefty v1.3](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3)。
 
 2026-12-15，Windows 11 x64，.NET 8 SDK 8.0.423，macOS 26 GitHub 托管构建机。两个平台都使用合成草稿，未读取用户的个人窗口、剪贴板或历史。测试结果针对本次版本与环境。
 
