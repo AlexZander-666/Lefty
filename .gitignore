@@ -13,3 +13,4 @@ TestResults/
 *.dmp
 .env
 *.tmp
+/assets/Lefty-pet.bin
