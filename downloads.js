@@ -1,6 +1,10 @@
 // Shared by the download page and the release catalog generator.
 (() => {
   const origin = 'https://github.com/AlexZander-666/Lefty/releases/download/';
+  // Chrome reported kDangerousHost on the CNB route for this release.
+  const liteName = 'Lefty-native-v0.3.0-win-x64.zip';
+  const liteDigest = 'sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47';
+  const officialOnly = file => file?.name === liteName || file?.digest === liteDigest;
   function catalog(releases) {
     const files = {};
     const stable = releases.filter(r => r && !r.draft && !r.prerelease &&
@@ -22,6 +26,8 @@
         const matches = release.assets.filter(a => a && names.includes(a.name) && a.state === 'uploaded');
         if (matches.length !== 1) continue;
         const {name,size,digest} = matches[0];
+        if (officialOnly(matches[0]) && (tag !== 'native-v0.3.0' || name !== liteName ||
+            size !== 1976434 || digest !== liteDigest)) continue;
         if (!Number.isSafeInteger(size) || size <= 0 || size > 2**30 ||
             typeof digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(digest)) continue;
         entries[key] = {tag,name,size,digest,url:origin + tag + '/' + name};
@@ -40,6 +46,7 @@
 
   const domestic = file => 'https://cnb.cool/lefty-downloads/lefty/-/releases/download/' + file.tag + '/' + file.name;
   async function receive(file, signal, progress, request = fetch) {
+    if (officialOnly(file)) throw Error('Use the direct GitHub release link');
     const routes = [domestic(file), 'https://gh-proxy.org/' + file.url, 'https://gh-proxy.com/' + file.url];
     const bytes = new Uint8Array(file.size);
     for (const route of routes) {
@@ -87,7 +94,7 @@
     }
     throw Error('No verified download available');
   }
-  const api = {catalog,receive,domestic};
+  const api = {catalog,receive,domestic,officialOnly};
   if (typeof module !== 'undefined') module.exports = api;
   else window.LeftyDownloads = api;
 })();

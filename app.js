@@ -5,7 +5,7 @@
   const description = $('meta[name="description"]');
   const chineseDescription = description.content;
   const github = 'https://github.com/' + repo;
-  const {catalog, receive, domestic} = window.LeftyDownloads;
+  const {catalog, receive, domestic, officialOnly} = window.LeftyDownloads;
   const links = all('#download [data-package]');
   const command = $('#command');
   const note = $('#route-status');
@@ -26,10 +26,8 @@
   // A new Mac release can predate the hourly CNB sync. Pin the verified
   // mirror by digest and keep newer builds on their official URL until checked.
   const mirrorMac = 'sha256:0328e0cd6eb2bd05a604a916bcb60411c837280dd0d327110615f5fe2ccd3935';
-  const packageUrl = file => file.name.endsWith('-macos-universal.zip') && file.digest !== mirrorMac
+  const packageUrl = file => officialOnly(file) || (file.name.endsWith('-macos-universal.zip') && file.digest !== mirrorMac)
     ? file.url : domestic(file);
-  const suspended = file => file?.digest === 'sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47' ||
-    file?.name === 'Lefty-native-v0.3.0-win-x64.zip';
   let timer, attempt = 0;
 
   function resetCopy() {
@@ -71,7 +69,7 @@
     }
     for (const node of all('[data-for]')) node.hidden = node.dataset.for !== desktop;
     $('#mac-note').hidden = !mac || !!files.mac;
-    $('#lite-note').hidden = desktop !== 'win' || !!files.lite;
+    $('#lite-note').hidden = desktop !== 'win' || !officialOnly(files.lite);
     $('#watch span').textContent = mac ? t('Mac 指南','Mac guide') : t('视频教程','Tutorial');
     $('#watch').setAttribute('aria-controls',mac ? 'reader' : 'tutorial');
     resetCopy();
@@ -85,7 +83,6 @@
 
   function showPackages(items) {
     if (!items.source) return;
-    if (suspended(items.lite)) delete items.lite;
     files = items;
     for (const direct of all('[data-direct]')) {
       const file = files[direct.dataset.direct];
@@ -132,7 +129,11 @@
   }
 
   async function start(file) {
-    if (active || !file || suspended(file)) return;
+    if (active || !file) return;
+    if (officialOnly(file)) {
+      location.assign(file.url);
+      return;
+    }
     const controller = new AbortController();
     active = controller;
     manual.hidden = false;
@@ -173,7 +174,7 @@
     $('#save-zip').hidden = true;
   };
   for (const link of links) link.onclick = event => {
-    if (!$('#auto-route').checked || link.dataset.package === 'source' ||
+    if (officialOnly(files[link.dataset.package]) || !$('#auto-route').checked || link.dataset.package === 'source' ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     start(files[link.dataset.package]);
