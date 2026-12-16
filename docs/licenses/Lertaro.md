@@ -2,7 +2,7 @@
 
 Windows 版左助的免费本地文件查找功能复用了 [Lertaro 的文件名搜索代码](https://github.com/Lertaro/Lertaro/tree/56f8f3cc6d8e942ace3c4cd03f3d618978a63a20)。固定版本为 `56f8f3cc6d8e942ace3c4cd03f3d618978a63a20`，随包附带[上游 MIT 许可证原文](Lertaro.txt)。
 
-两项实现均位于 `src/Luobi/FileNameQuery.cs`。
+原生实现见 [search.cpp](../../native/app/search.cpp)。以下记录旧版的移植来源。
 
 - [SearchNameOrderComparer.cs](https://github.com/Lertaro/Lertaro/blob/56f8f3cc6d8e942ace3c4cd03f3d618978a63a20/Core/SearchIndex/SearchNameOrderComparer.cs) 使用数字段的有效长度和字面顺序排列文件名，使“文件2”先于“文件10”。保留上游比较逻辑，调整命名空间和可见性。
 - [SearchTextNormalizer.cs](https://github.com/Lertaro/Lertaro/blob/56f8f3cc6d8e942ace3c4cd03f3d618978a63a20/Core/SearchIndex/SearchTextNormalizer.cs) 提供全角 ASCII 和空格折叠规则。左助使用 .NET 的 NFC 规范化，省去高亮位置映射，保留原始文件名和路径。按空格分词，所有词均须命中，优先显示完整文件名、主名和前缀匹配。

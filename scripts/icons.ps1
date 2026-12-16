@@ -176,6 +176,6 @@ try {
         $offset += $frames[$i].Length
     }
     foreach ($frame in $frames) { $writer.Write([byte[]]$frame) }
-    [IO.File]::WriteAllBytes((Join-Path $root 'src/Luobi/Luobi.ico'), $stream.ToArray())
+    [IO.File]::WriteAllBytes((Join-Path $root 'assets/Lefty.ico'), $stream.ToArray())
 }
 finally { $writer.Dispose() }

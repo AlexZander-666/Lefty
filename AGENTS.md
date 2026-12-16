@@ -13,26 +13,28 @@
 ## 代码边界
 
 - 所有功能优先调研并复用 GitHub 上已有的成熟实现和系统原生能力。先核对许可、维护状况、依赖体积、隐私与离线可用性，记录来源及采用理由。仅在已有方案无法满足需求或自研能带来可验证的改进时自行实现，避免重复造轮子。
-- `src/Luobi/` 是 .NET 8 WPF 宿主。入口和单实例逻辑在 `Program.cs`，托盘和全局快捷键在 `DesktopSession.cs`。启动、重新打开和托盘左击显示工作台，快写快捷键只显示 `Quick.xaml` 输入框。工作台在 `Desk.xaml` 及其分部类，取词与编辑面板在 `PanelTools.cs`，双光标与拖放在 `Reading.cs`。
+- `native/` 是 Windows C++20 工程。入口、单实例、托盘和全局快捷键见 `native/app/main.cpp`。启动、重新打开和托盘左击显示工作台，快写快捷键只显示快写框。工作台和桌宠绘制在 `native/ui/`。
 - 两端都须按中英文界面分别验收。英文默认使用英文输入、占位、标点、示例与菜单，保留真实用户原文和用户主动选择的输入模式。检查明亮、暗黑、米白三套主题及键盘焦点。
-- `src/Screen/` 负责本机 OCR 和候选词，`src/Thought/` 负责编辑建议，`src/Delivery/` 负责验证目标与写入。保持这些模块可独立测试。沿用文件作用域命名空间、显式 using 和可空引用检查。
-- `mac/` 使用 Swift、AppKit 和 Vision。两端共享 `src/Luobi/Lexicon/pinyin.gz`，修改时同步许可、重建说明和双端候选测试。平台特有交互在对应的使用说明中注明。
+- `native/media/` 负责截图、OCR、音视频，系统 OCR 和 MP4 源码由 `bridge.cpp` 引入。`native/core/` 负责输入、送达、拼接和翻译等逻辑。保持模块独立可测，沿用 C++20 和编译警告视为错误的设置。
+- `mac/` 使用 Swift、AppKit 和 Vision。两端共享资源位于 `assets/`，修改时同步许可、重建说明和双端测试。平台特有交互在对应的使用说明中注明。
 - 草稿、目标正文、取词截图和识别结果只在内存中处理。不得记录全局按键或把内容写进日志和设置。外观设置只保存必要的配色和轮廓数据，避免保存原图与路径。读取失败时应能恢复可操作的默认窗口。
 - 写入前核验目标，由用户确认，每次写入后解除绑定。禁止代按回车，遇到密码框、只读框或不确定目标时停止写入。不得为通过测试放宽这些条件。
 - 保持基础输入及送达免费可用。新增功能说明所属版本，验证免费版、Pro 预览和切换后的数据保留。预览选择仅用于体验分层，不能充当真实付费凭证。
 
 ## 验证与交付
 
-在仓库根目录用 PowerShell 执行。使用 .NET 8 SDK，脚本优先查找用户目录下的 SDK。桌面检查需要可交互的 Windows 会话、中文 OCR 及项目字体，测试中会短暂激活专用窗口。
+在仓库根目录用 PowerShell 执行。使用 PowerShell 7、Visual Studio x64 C++ 工具链及 Windows SDK。桌面检查需要可交互的 Windows 会话、中文 OCR 及项目字体。
 
 ```powershell
-.\scripts\test.ps1
-.\scripts\package.ps1
-.\scripts\package-lite.ps1
+.\native\build.ps1 -Rebuild -Test
+.\native\core\tests\run.ps1
+.\native\core\tests\file_panel.ps1
+.\native\ui\tests\check.ps1
+.\native\media\tests\run.ps1
 ```
 
-- 第一条依次运行 Screen、Thought、Delivery、桌面集成检查，并将主程序构建警告视为错误。`tests/App/*.cs` 会编入主程序，新增测试须从自测入口调用。使用合成数据，隔离用户设置，避免触碰个人窗口或剪贴板。
-- 界面改动可在便携目录用 `.\Lefty.exe --self-test --snapshots --capture-fixture | Write-Output` 检查合成窗口、紧凑布局与实际取图。`--self-test --startup-only` 单独验证冷启动路径。只检查本程序渲染和专用测试窗口，不使用 Computer Use。确保透明区域、快捷键、错误提示及恢复入口可用。
-- 后两条仅在需要交付便携包、精简包时运行。它们将发布到本机临时目录、压缩、解压复测并写入 `dist/`，会备份同名旧产物。核对版本、使用说明、许可和 SHA256。记录实际结果和未验证项，复发问题在 `docs/` 留下原因与复测方法。
+- 首条命令构建并运行宿主自测，检查导入依赖。使用合成数据，隔离用户设置，避免触碰个人窗口或剪贴板。
+- 界面改动可在界面检查命令上追加 `-Render`。只检查本程序渲染和专用测试窗口，不使用 Computer Use。确保透明区域、快捷键、错误提示及恢复入口可用。
+- 仅在需要打包或验证便携包时运行 `.\native\package.ps1 -Existing`，需先构建宿主。有配套翻译组件时在核心测试和打包命令上追加 `-Translation`。核对版本、使用说明、许可和 SHA256。记录实际结果和未验证项，复发问题在 `docs/` 留下原因与复测方法。
 - macOS 使用 `bash scripts/package-mac.sh` 构建并验签、解压自测。已授权按任务需要直接运行本项目的 GitHub Actions，包括手动触发私有仓库的 mac.yml，无需逐次确认。区分编译、当前架构运行结果、系统权限实测和开发者公证情况。
 - 检查 `git diff --check` 和待提交路径。保留无关改动，排除 `dist/`、`artifacts/`、私人数据和本机配置。仅在用户授权范围内提交、推送、打标签或发布。保持私有仓库可见性不变。

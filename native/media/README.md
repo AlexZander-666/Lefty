@@ -7,7 +7,7 @@
 - 宿主在 MTA 工作线程调用 [media.h](media.h)。`Source` 只能指定一个窗口或显示器，裁剪框使用相对捕获源左上角的物理像素。静态截图的全零区域表示全幅。录屏必须明确选区，拒绝空矩形和越界矩形。图像为自顶向下的紧密 BGRA8。失去目标、帧尺寸变化、设备丢失或首帧超过三秒会失败。禁止自动切换为其他捕获目标。
 - `scroll` 复用同一 WGC 会话和 D3D11 暂存纹理。以选择器隐藏后的有效实时画面为第一屏，按负载调整采样间隔；静止时等待最长 110 ms，新帧可提前唤醒。回调在工作线程同步运行，转移图像所有权后应尽快返回。调用方应先等待末帧再结束长截图。请求停止会唤醒等待线程并返回 `HRESULT_FROM_WIN32(ERROR_CANCELLED)`。
 - 按显示器匹配 DXGI 适配器，使用 PMv2 物理坐标并校验源范围。仅在已建立 WGC 显示器目标且图形桥接报 `DXGI_ERROR_UNSUPPORTED` 时，允许对同一非旋转显示器尝试 Desktop Duplication。权限失败、失去目标、超时、空白画面和窗口捕获均不触发回退。若 DXGI 报告保护内容，立即停止。保留 Windows 系统捕获指示边框。参考 [Win32CaptureSample](https://github.com/robmikh/Win32CaptureSample) 和 [DXGI 帧信息](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info)。
-- OCR 与静音编码复用 [Ocr.cpp](../../src/Screen/Ocr.cpp) 和 [Mp4.cpp](../../src/Screen/Mp4.cpp)。原接口已同步等待系统识别完成，取消可丢弃迟到结果，不能中断已进入的系统 OCR 调用。表格识别沿用 [TableLayout.cs](../../src/Screen/TableLayout.cs) 的规则，单行或不规则表格返回 `S_FALSE`。
+- OCR 与静音编码复用 [Ocr.cpp](winrt/Ocr.cpp) 和 [Mp4.cpp](winrt/Mp4.cpp)。原接口已同步等待系统识别完成，取消可丢弃迟到结果，不能中断已进入的系统 OCR 调用。表格识别沿用 [表格布局](table.h) 的规则，单行或不规则表格返回 `S_FALSE`。
 - 静音是录屏默认值。用户明确选择系统声音或麦克风后才打开对应 WASAPI 端点。Media Foundation 写入 H.264 和 AAC，音频按 QPC 时间对齐，缺失的回环包以静音填充。暂停关闭采集会话并清除端点缓冲，恢复后在下一视频时间戳续录。听写走独立的 16 kHz 单声道 PCM16 接口，默认最长 60 秒。
 - 录屏仅接受新文件，正常结束通过 `finish`，取消通过 `stop_token`。编码失败或取消时删除本次创建的文件，清理失败返回对应的 Windows 错误。进程被强制终止时无法保证清理。
 - MP4 最长 600 秒，奇数边长通过复制选区内最末行或列补齐。GIF、APNG、WebP 为无声动画，每秒 12 帧，最长 30 秒。指定音频端点缺失时报告失败，不自动切换设备。按路径后缀选择编码器，输出目录限本地。

@@ -1,6 +1,6 @@
 # 截图组件与许可
 
-本项目使用 WPF 和 AppKit 实现前端。参考 [Snow Shot](https://github.com/mg-chao/snow-shot) 的功能分组及[分组件许可](https://github.com/mg-chao/snow-shot/blob/main/LICENSE.md)。没有移入其 GPL 应用、图标、构建脚本、图像处理库或 Rust FFI 层。
+本页保留 v1.3 的组件来源。当前 Windows 原生版见[媒体模块](../../native/media/README.md)。旧版使用 WPF 和 AppKit 实现前端。参考 [Snow Shot](https://github.com/mg-chao/snow-shot) 的功能分组及[分组件许可](https://github.com/mg-chao/snow-shot/blob/main/LICENSE.md)。没有移入其 GPL 应用、图标、构建脚本、图像处理库或 Rust FFI 层。
 
 ## Snow Draw Engine
 
@@ -21,4 +21,4 @@ Modified for Lefty in 2026. The spatial resampling and two-stage smoothing in `s
 
 ## Recording
 
-See [NAudio.Wasapi and NAudio.Core copyright and MIT terms](../recording.md) for the Windows capture libraries. FFmpeg is a separate program installed by the user. It is not included in Lefty.
+See [NAudio.Wasapi and NAudio.Core copyright and MIT terms](https://github.com/AlexZander-666/Lefty/blob/v1.3/docs/recording.md) for the Windows capture libraries. FFmpeg is a separate program installed by the user. It is not included in Lefty.

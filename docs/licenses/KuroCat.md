@@ -4,9 +4,9 @@
 
 ## 移植范围
 
-左助在 [`TypingAvatar.cs`](../../src/Luobi/TypingAvatar.cs) 中移植了 KuroCat [`computeTransform` 的呼吸相位计算](https://github.com/qianyiai/KuroCat/blob/94a5bf3aed06ff6572327677be5d441b43ccc869/src/plazaSprite2dRenderer.ts#L150-L155)。每帧根据经过的时间累加相位，每秒推进 2.35 弧度，再用正弦值控制身体的轻微起伏。
+左助的早期动画代码移植了 KuroCat [`computeTransform` 的呼吸相位计算](https://github.com/qianyiai/KuroCat/blob/94a5bf3aed06ff6572327677be5d441b43ccc869/src/plazaSprite2dRenderer.ts#L150-L155)。每帧根据经过的时间累加相位，每秒推进 2.35 弧度，再用正弦值控制身体的轻微起伏。
 
-[Lefty 的像素造型](../../src/Luobi/TypingAvatar.Lefty.cs)和[内置动作](../../src/Luobi/AvatarWindow.Hop.cs)由本项目绘制。黑白灰的小闪电只有两只黑眼睛和一双短脚，没有嘴巴。「小短腿开转」中两只脚分别旋转出涡流。用户也可切换到自己导入的本地头像。
+[Lefty 的像素造型和内置动作](../../native/ui/avatar.cpp)由本项目绘制。黑白灰的小闪电只有两只黑眼睛和一双短脚，没有嘴巴。「小短腿开转」中两只脚分别旋转出涡流。用户也可切换到自己导入的本地头像。
 
 动画在本机运行。左助未引入 KuroCat 的角色、皮肤、模型、音效或其他美术素材，也无需安装 Tauri 或 Three.js。
 

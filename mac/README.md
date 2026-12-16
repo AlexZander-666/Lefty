@@ -200,7 +200,7 @@ In the focused capture results, C or Return copies the image, P pins it, E opens
 
 工作台为无边框面板。参考 [NSWindowStyles](https://github.com/lukakerr/NSWindowStyles) 的原生工具栏示例（Apache-2.0），标准标题栏难以兼顾手绘轮廓和底部换行图标，因此沿用现有按钮和 AppKit [局部拖动事件](https://developer.apple.com/documentation/appkit/nsresponder/mousedragged(with:))。排序仅在本机保存命令顺序和轮廓位置，截图框调整只保留当前选择的坐标，不增加外部依赖或全局鼠标监听。
 
-「赏你了」复用项目的 StudioButton 和 AppKit 原生 NSPanel、NSSegmentedControl、NSImageView。打包时从 src/Luobi/Tips 复制支付宝和微信收款图，按需加载，等比显示，不引入支付 SDK 或网络请求。
+「赏你了」复用项目的 StudioButton 和 AppKit 原生 NSPanel、NSSegmentedControl、NSImageView。打包时从 assets/Tips 复制支付宝和微信收款图，按需加载，等比显示，不引入支付 SDK 或网络请求。
 
 截图功能参考 [Snow Shot](https://github.com/mg-chao/snow-shot) 的交互。Mac 端延续 AppKit 和 ScreenCaptureKit，使用 [Vision](https://developer.apple.com/documentation/vision/vndetectbarcodesrequest) 识别二维码，Core Image 生成效果，[Image I/O](https://developer.apple.com/documentation/imageio/cgimagedestination) 编码动图，[系统截屏工具](https://support.apple.com/en-us/102618) 处理视频。沿用 macOS 13 目标，未复制 Snow Shot 的源码或资源，未增添 Qt、Rust 或其他运行时。
 
