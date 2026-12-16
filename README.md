@@ -2,17 +2,20 @@
 
 当前主版本是 Windows 11 x64 原生版，使用独立版本号。解压后双击 `Lefty.exe` 即可使用。切换版本前，请先保存草稿，从托盘退出旧版，再将新包解压到独立目录。
 
-## 选择安装包
+## 国内下载
 
 | 下载 | 大小 | 选择建议 |
 | --- | ---: | --- |
-| [完整版](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip) | 125.37 MB | 已包含离线翻译 |
-| [轻量版](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip) | 1.98 MB | 独立运行，可稍后添加翻译 |
-| [独立翻译组件](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip) | 123.39 MB | 将本版组件解压到轻量版目录，让 `Translation` 与 `Lefty.exe` 同级 |
+| [Windows 完整版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip) | 125.37 MB | 已包含离线翻译 |
+| [Windows 轻量版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip) | 1.98 MB | 独立运行，可稍后添加翻译 |
+| [独立翻译组件](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip) | 123.39 MB | 将本版组件解压到轻量版目录，让 `Translation` 与 `Lefty.exe` 同级 |
+| [macOS 1.3 通用版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip) | 3.07 MB | macOS 13 及以上，支持 Apple 芯片与 Intel |
 
 [原生版使用说明](native/README.md) · [构建与验证](native/VERIFICATION.md) · [性能报告](docs/native-performance-20261216.md) · [发布说明及 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/native-v0.3.0) · [官网](https://alexzander-666.github.io/Lefty/)
 
-本次发布仅提供 Windows 安装包。[macOS 源码](mac/README.md) 包含桌宠播放器更新，尚未完成本版 Mac 实机验证。
+Mac 用户请解压并从 Finder 启动 Lefty.app。应用采用临时签名，未经 Apple 公证，系统可能限制打开。详见 [Mac 使用说明](mac/README.md) 和 [Mac 构建来源与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3)。
+
+国内镜像每个平台只保留最新版。若直链已更新，请前往[国内下载站](https://cnb.cool/lefty-downloads/lefty/-/releases)或 [GitHub 历史版本](https://github.com/AlexZander-666/Lefty/releases)。
 
 **Windows 11 x64** — Download Full for offline translation or Lite for a smaller standalone app. Save drafts, quit the previous build from the tray, extract to a new folder and run `Lefty.exe`.
 
