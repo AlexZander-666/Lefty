@@ -1,3 +1,5 @@
+**[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases)　·　[Windows 完整版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip)　·　[macOS 通用版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip)　·　[Windows 轻量版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip)　·　[独立翻译组件](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip)**
+
 # 左助 · Léfty Native 0.3.0
 
 当前主版本是 Windows 11 x64 原生版，使用独立版本号。解压后双击 `Lefty.exe` 即可使用。切换版本前，请先保存草稿，从托盘退出旧版，再将新包解压到独立目录。
