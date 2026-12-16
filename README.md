@@ -1,8 +1,24 @@
-# 左助 · Léfty 1.3
+# 左助 · Léfty Native 0.3.0
+
+当前主版本是 Windows 11 x64 原生版，使用独立版本号。解压后双击 `Lefty.exe` 即可使用。切换版本前，请先保存草稿，从托盘退出旧版，再将新包解压到独立目录。
+
+| 下载 | 大小 | 选择建议 |
+| --- | ---: | --- |
+| [完整版](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip) | 125.37 MB | 已包含离线翻译 |
+| [轻量版](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip) | 1.98 MB | 独立运行，可稍后添加翻译 |
+| [独立翻译组件](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip) | 123.39 MB | 将本版组件解压到轻量版目录，让 `Translation` 与 `Lefty.exe` 同级 |
+
+[原生版使用说明](native/README.md) · [构建与验证](native/VERIFICATION.md) · [性能报告](docs/native-performance-20261216.md) · [发布说明及 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/native-v0.3.0) · [官网](https://alexzander-666.github.io/Lefty/)
+
+本次发布仅提供 Windows 安装包。[macOS 源码](mac/README.md) 包含桌宠播放器更新，尚未完成本版 Mac 实机验证。
+
+**Windows 11 x64** — Download Full for offline translation or Lite for a smaller standalone app. Save drafts, quit the previous build from the tray, extract to a new folder and run `Lefty.exe`.
+
+## 旧版资料 · Lefty 1.3
 
 [官网](https://alexzander-666.github.io/Lefty/) · [下载 v1.3 Windows x64](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3) · [关于 Alex](https://alexzander-666.github.io/Lefty/#alex)
 
-本文介绍当前源码中的 Windows 预览版。上方下载链接指向 GitHub 公开发行版，实际可选安装包和功能以发布页及包内说明为准。源码标签 `v1.0` 标记 C++ 重写前的基线，应用版本沿用 1.3。
+以下内容仅适用于保留的 1.3 版。源码标签 `v1.0` 标记 C++ 重写前的基线。
 
 左助是 Windows 和 macOS 上的中英文快写助手，支持离线听写和屏幕取词。本地写作无需账号。英文显示字标为 **Léfty**，仓库名、安装包和启动文件名仍用 `Lefty`。本文的快捷键和功能说明以 Windows 为准，macOS 见 [Mac 指南](mac/README.md)。
 
