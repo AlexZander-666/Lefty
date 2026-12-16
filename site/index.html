@@ -4,14 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#02070c">
-  <meta name="description" content="左助（Lefty）是 Windows 和 macOS 上的双语快写助手。随手记下想法，还能从屏幕取词，在本机整理草稿。">
-  <title>左助 · Lefty</title>
-  <link rel="icon" href="mark.svg">
+  <meta name="description" content="左助（Léfty）是 Windows 和 macOS 上的双语快写助手。随手记下想法，还能从屏幕取词，在本机整理草稿。">
+  <title>左助 · Léfty</title>
+  <link rel="icon" href="mark.svg?v=bolt16">
   <link rel="stylesheet" href="style.css?v=studio2">
   <link rel="stylesheet" href="preview.css?v=studio2">
-  <script defer src="app.js?v=studio2"></script>
+  <script defer src="downloads.js?v=win133"></script>
+  <script defer src="app.js?v=win133"></script>
   <script defer src="preview.js?v=studio2"></script>
   <script defer src="galaxy.js?v=studio2"></script>
+  <style>
+    [hidden] { display: none !important; }
+    #home .release-link { color: #d2ebff; min-height: 44px; margin-left: 10px; }
+    #home .release-link:hover { color: white; text-decoration: underline; }
+    #mac-guide .release-info { padding: 16px 18px; margin: 0 0 18px; border: 1px solid #ade5ff42; border-radius: 14px; background:#ade5ff0a; }
+    #mac-guide .release-info strong { color: var(--accent); }
+    #mac-guide .release-info a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+    #mac-guide p { margin: 8px 0 12px; }
+    body { --strip: 64px; min-height: calc(430px + var(--strip)); }
+    #galaxy, body > nav, main { top: var(--strip); height: calc(100% - var(--strip)); }
+    .direct { position: sticky; top: 0; z-index: 3; display: flex; gap: 22px; align-items: center;
+      justify-content: center; height: var(--strip); background: #07131ff7; border-bottom: 1px solid #ade5ff40; }
+    .direct div { display: flex; gap: 10px; }
+    .direct div a { padding: 0 16px; min-height: 40px; border: 1px solid #ade5ff52;
+      border-radius: 10px; font-size: 14px; font-weight: 600; color: #e1f4ff; }
+    .direct div a:is(:hover,:focus-visible) { background: #ade5ff; color: #031021; }
+    @media (max-width: 710px) {
+      body { --strip: 100px; }
+      .direct { gap: 10px; padding: 0 10px; font-size: 14px; }
+      .direct div { flex: 1; max-width: 360px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+      .direct div a { padding: 0 2px; font-size: clamp(11px,3.3vw,14px); }
+    }
+  </style>
+  <link rel="stylesheet" href="surfaces.css?v=direct-two">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -28,6 +53,12 @@
     <symbol id="keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></symbol>
   </svg>
 
+  <header class="direct">
+    <div>
+      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip">macOS</a>
+      <a data-direct="win" rel="noreferrer" href="https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64.zip" data-en="Windows Full">Windows 完整版</a>
+    </div>
+  </header>
   <canvas id="galaxy" aria-hidden="true"></canvas>
   <nav aria-label="星系导航">
     <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Support">支持左助</span></button>
@@ -41,9 +72,9 @@
     <section id="home">
       <div class="terminal">
         <div class="bar">
-          <h1><a href="#home" aria-label="左助 · Lefty">
-            <img class="brand-mark" src="mark.svg" width="28" height="28" alt="">
-            <img class="wordmark" src="lefty-wordmark.svg" width="88" height="38" alt="Léfty">
+          <h1><a href="#home" aria-label="左助 · Léfty">
+            <img class="brand-mark" src="mark.svg?v=bolt16" width="24" height="24" alt="">
+            <img class="wordmark" src="lefty-wordmark.svg?v=bolt16" width="84" height="36" alt="Léfty">
             <span data-en="">左助</span>
           </a><span class="intro" data-en="Quick notes &amp; screenshots">随手快写，随时截图</span></h1>
           <div class="platforms" role="group" aria-label="下载选项">
@@ -54,13 +85,14 @@
         </div>
         <div class="command">
           <span aria-hidden="true">$</span>
-          <code id="command" tabindex="0">gh release download -R AlexZander-666/Lefty -p "*-win-x64.zip"</code>
+          <code id="command" tabindex="0">explorer.exe "https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64.zip"</code>
           <button type="button" id="copy"><svg><use href="#copy-icon"/></svg><span aria-live="polite">复制</span></button>
         </div>
       </div>
       <div class="access">
-        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#download-icon"/></svg><span data-en="Download latest">下载最新版</span></a>
-        <a id="try" href="#preview" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#pointer"/></svg><span data-en="Try a demo">交互演示</span></a>
+        <a id="lite-direct" class="release-link" rel="noreferrer" href="https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64-lite.zip" data-en="Lite · Needs .NET 8">精简版 · 需 .NET 8</a>
+        <a data-for="mac" hidden class="release-link" href="#features" data-en="Mac 1.3.2 · What’s new">Mac 1.3.2 更新</a>
+        <a data-for="win" id="try" href="#preview" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#pointer"/></svg><span data-en="Try a demo">交互演示</span></a>
         <button type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
         <button type="button" id="motion" aria-label="暂停星系" hidden><svg aria-hidden="true"><use href="#pause"/></svg></button>
       </div>
@@ -72,29 +104,31 @@
   <dialog id="tutorial" aria-labelledby="tutorial-title">
     <form method="dialog">
       <button type="submit" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
-      <h2 id="tutorial-title" data-en="Lefty tutorial">左助视频教程</h2>
+      <h2 id="tutorial-title" data-en="Léfty tutorial">左助视频教程</h2>
     </form>
-    <video controls playsinline preload="none" src="lefty-tutorial.mp4" aria-labelledby="tutorial-title">
-      <track kind="subtitles" srclang="zh" label="中文" src="lefty-zh.vtt">
-      <track kind="subtitles" srclang="en" label="English" src="lefty-en.vtt">
+    <video controls playsinline preload="none" src="lefty-tutorial.mp4?v=pixel13" aria-labelledby="tutorial-title">
+      <track kind="subtitles" srclang="zh" label="中文" src="lefty-zh.vtt?v=pixel13">
+      <track kind="subtitles" srclang="en" label="English" src="lefty-en.vtt?v=pixel13">
     </video>
-    <a id="video-file" hidden href="lefty-tutorial.mp4" data-en="Open video directly">直接打开视频</a>
+    <a id="video-file" hidden href="lefty-tutorial.mp4?v=pixel13" data-en="Open video directly">直接打开视频</a>
     <div class="chapters">
-      <button type="button" data-time="7.5">00:07 <span data-en="Dictate">听写</span></button>
-      <button type="button" data-time="20">00:20 <span data-en="Pin">贴图</span></button>
-      <button type="button" data-time="30">00:30 <span data-en="Typing">模拟输入</span></button>
-      <button type="button" data-time="45">00:45 <span data-en="OCR">取词</span></button>
-      <button type="button" data-time="80">01:20 <span data-en="Long shot">长截图</span></button>
+      <button type="button" data-time="0">00:00 <span data-en="Workspace">工作台</span></button>
+      <button type="button" data-time="25">00:25 <span data-en="Quick writing">快写与输入</span></button>
+      <button type="button" data-time="50">00:50 <span data-en="Capture and OCR">截图与取词</span></button>
+      <button type="button" data-time="65">01:05 <span data-en="Scroll and record">长截图与录屏</span></button>
+      <button type="button" data-time="80">01:20 <span data-en="Translate and dictate">翻译与听写</span></button>
+      <button type="button" data-time="95">01:35 <span data-en="Quick actions">小闪电</span></button>
+      <button type="button" data-time="105">01:45 <span data-en="Files and uninstall">文件与卸载</span></button>
     </div>
     <div class="film-note">
-      <span data-en="This video shows an earlier build.">视频为早期版本录制。</span>
+      <span data-en="Recorded on Windows.">视频在 Windows 上录制。</span>
       <a href="#preview" data-en="Try the new controls">体验新版操作</a>
     </div>
   </dialog>
   <dialog id="support" aria-labelledby="support-title">
     <form method="dialog"><button type="submit" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <div class="spark" aria-hidden="true">✦</div>
-    <h2 id="support-title" data-en="Support Lefty">支持左助</h2>
+    <h2 id="support-title" data-en="Support Léfty">支持左助</h2>
     <p id="support-status" role="status"></p>
     <a href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg><span data-en="Star Lefty on GitHub">去 GitHub 点 Star</span></a>
     <small data-en="Optional · Sign in on GitHub and select Star.">自愿参与 · 登录 GitHub 后点击 Star</small>
@@ -102,8 +136,8 @@
   <dialog id="reader" aria-labelledby="features-title">
     <form method="dialog"><button type="submit" id="dismiss" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <section id="features" class="inner" hidden>
-      <h1 id="features-title" tabindex="-1" data-en="Explore Lefty">体验左助</h1>
-      <div class="editions">
+      <h1 id="features-title" tabindex="-1" data-en="Explore Léfty">体验左助</h1>
+      <div class="editions" data-for="win">
         <a href="#preview" data-en="Interactive demo">交互演示</a>
         <a href="#features" data-en="Guide">使用指南</a>
         <button type="button" id="demo-watch" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#play"/></svg><span data-en="Tutorial">视频教程</span></button>
@@ -132,7 +166,7 @@
             </div>
           </div>
           <p class="try-note" role="status" data-en="Try the tools on the sample. The last icon saves a PNG.">点图标给示例图加标注，最右侧图标可保存 PNG。</p>
-          <p class="keys" data-en="In Lefty, press Ctrl+4 and drag to select an area. T adds text, M applies mosaic and Ctrl+S saves a PNG.">在左助按 Ctrl+4 框选区域，T 插入文字，M 打马赛克，Ctrl+S 保存 PNG。</p>
+          <p class="keys" data-en="In Léfty, press Ctrl+4 and drag to select an area. T adds text, M applies mosaic and Ctrl+S saves a PNG.">在左助按 Ctrl+4 框选区域，T 插入文字，M 打马赛克，Ctrl+S 保存 PNG。</p>
         </div>
         <div class="scene" id="stitch" hidden>
           <div class="stage">
@@ -154,12 +188,12 @@
             <div id="rail" aria-hidden="true"><div id="strip"></div></div>
           </div>
           <p class="try-note" id="scroll-tip" role="status" data-en="Scroll the list on the left. Green outlines the latest view on the right.">在左侧列表里向下滚动。右侧长图中，绿框标出最新一屏。</p>
-          <p class="keys" data-en="In Lefty, press Ctrl+Shift+4 or S in capture mode. Select the page and scroll down. Enter finishes and Esc cancels.">在左助按 Ctrl+Shift+4，或在截图时按 S。框选正文并向下滚动，Enter 完成，Esc 取消。</p>
+          <p class="keys" data-en="In Léfty, press Ctrl+Shift+4 or S in capture mode. Select the page and scroll down. Enter finishes and Esc cancels.">在左助按 Ctrl+Shift+4，或在截图时按 S。框选正文并向下滚动，Enter 完成，Esc 取消。</p>
         </div>
         <div class="scene" id="arrange" hidden>
           <div class="stage">
             <div class="desk-demo">
-              <div class="desk-top"><img src="lefty-wordmark.svg" alt="Léfty" width="65" height="28"><span aria-hidden="true">•••</span></div>
+              <div class="desk-top"><img src="lefty-wordmark.svg?v=bolt16" alt="Léfty" width="65" height="28"><span aria-hidden="true">•••</span></div>
               <div class="draft"><span data-en="Saturday, 21:12">周六 21:12</span><br><span data-en="Stargazing on the roof.">一起去天台看星星。</span></div>
               <div id="dock" class="slot"><span data-en="Drop here">拖到首页</span></div>
             </div>
@@ -173,11 +207,36 @@
             </div>
           </div>
           <p class="try-note" role="status" id="drag-tip" data-en="Drag Go for It to the workspace or back to More Goodies. A tap moves it too.">把「真敲了啊」拖到首页或拖回「还有呢」，也可点按移动。</p>
-          <p class="keys" data-en="In Lefty, drag tools between More Goodies and either toolbar. Go for It prepares typing. Confirm with Ctrl+F in the target field.">在左助可把菜单项拖到上栏或下栏。点「真敲了啊」只准备输入，仍需在目标框按 Ctrl+F 确认。</p>
+          <p class="keys" data-en="In Léfty, drag tools between More Goodies and either toolbar. Go for It prepares typing. Confirm with Ctrl+F in the target field.">在左助可把菜单项拖到上栏或下栏。点「真敲了啊」只准备输入，仍需在目标框按 Ctrl+F 确认。</p>
         </div>
       </div>
+      <div id="mac-guide" data-for="mac" hidden>
+        <div class="release-info">
+          <strong data-en="Mac 1.3.2 · Universal">Mac 1.3.2 · 通用版</strong>
+          <p data-en="Rounded corners and translucent panels follow your Mac’s accessibility settings.">工作台和快写采用柔和圆角与轻度毛玻璃，开启「减少透明度」时自动切换为实色。</p>
+          <p data-en="One download for Apple silicon and Intel, macOS 13 or later. Save your drafts and quit Lefty before replacing the app.">适用于 macOS 13 及以上，Apple 芯片和 Intel 共用一个安装包。更新前请先另存草稿并退出左助。</p>
+          <a href="https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.2" target="_blank" rel="noreferrer" data-en="Release notes and SHA-256 ↗">版本说明与 SHA-256 ↗</a>
+        </div>
+        <details open>
+          <summary><span data-en="Keep writing as the note grows">快写换行时，窗口向下展开</span></summary>
+          <p data-en="Press Control+1 to write. Typing on one line keeps the controls in place. Control+S saves and copies your note. Control+2 opens recent notes.">按 ⌃1 打开「说写就写」。同一行输入不再反复调整窗口，换行时优先向下展开。按 ⌃S 保存并复制，⌃2 找回最近记录。</p>
+        </details>
+        <details>
+          <summary><span data-en="Capture without closing other tools">听写或设置时也能截图</span></summary>
+          <p data-en="Press Control+4 to select a region. During another task, review the image and text separately. Taking a screenshot does not end an animated capture.">按 ⌃4 框选区域。其他任务进行时可在独立窗口核对图片和识别文字，普通截图与动图录制分别管理。首次使用需允许屏幕录制。</p>
+        </details>
+        <details>
+          <summary><span data-en="Dictate into the original draft">听写回到原来的输入位置</span></summary>
+          <p data-en="Install a voice pack in Settings, then press Control+W to start and stop. If you change the draft or selection, review the transcript before copying it. Command+Z undoes an insertion.">从菜单栏「设置」安装语音包。按 ⌃W 开始录音，再按一次转写。切换窗口后仍会核对原稿和选区，位置已变化时保留结果供复制。按 ⌘Z 可撤销插入。</p>
+          <a href="https://cnb.cool/lefty-downloads/lefty" target="_blank" rel="noreferrer" data-en="Voice models · China mirror ↗">语音模型国内镜像 ↗</a>
+        </details>
+        <details>
+          <summary><span data-en="Menu bar and appearance">菜单栏与外观</span></summary>
+          <p data-en="Right-click the lightning bolt for Settings. Change shortcuts, choose a theme or manage voice packs. The app icon and the animation countdown remember their positions separately.">右击菜单栏闪电图标，从「设置」调整快捷键、主题和语音包。主图标与录制倒计时分开记忆位置，拖动工作台时减少重复绘制。</p>
+        </details>
+      </div>
       <div id="guide">
-        <p class="notice" data-en="This guide covers the Windows preview. Downloads point to public GitHub releases, which may have different features.">以下介绍 Windows 预览版。下载链接指向 GitHub 公开发行版，可选安装包和功能以发布页为准。</p>
+        <p class="notice" data-en="Windows 11 x64 · C# v1.3.3. Full includes the .NET 8 Desktop Runtime and offline translation. Lite requires the .NET 8 Desktop Runtime x64 and omits translation.">Windows 11 x64 · C# v1.3.3。完整版自带 .NET 8 桌面运行时和离线翻译。精简版需安装 .NET 8 Desktop Runtime x64，不含翻译功能。</p>
         <details>
           <summary><span data-en="Save and copy in one step">保存时同时复制</span></summary>
           <p data-en="On Windows, use Jot It Down (Ctrl+1) to open Quick Note. Save (Ctrl+S) replaces the clipboard. Memory Lane (Ctrl+2) keeps the latest 50 notes until you quit.">Windows 上按 Ctrl+1 打开「说写就写」，按 Ctrl+S「保存」同时复制到剪贴板。「最近」（Ctrl+2）保留最近 50 条记录，退出即清空。</p>
@@ -186,20 +245,20 @@
         <details>
           <summary><span data-en="Type with line breaks on Windows">模拟输入与换行</span></summary>
           <p data-en="Choose Type for Me or Go for It, or press Ctrl+Shift+D. Within 30 seconds, select a field that permits automated input, verify the destination and press Ctrl+F to confirm. Change focus, click Stop or press Ctrl+3 to interrupt. Check any text already entered.">点「不让粘贴？」或「真敲了啊」，也可以按 Ctrl+Shift+D。30 秒内点选允许自动输入的文本框，核对目标后按 Ctrl+F 确认。切换焦点、点「停止」或按 Ctrl+3 可中断。已输入的部分会保留，请核对结果。</p>
-          <p data-en="Single-line drafts still type one character at a time. For multiple lines, use a verified Windows multiline Edit or RichEdit control. Lefty treats CRLF, LF, CR, U+2028 and U+2029 as line breaks and preserves blank lines. It never presses Enter or changes the clipboard while typing. Ctrl+S still saves and copies your draft.">单行草稿仍逐字输入。多行草稿请使用能核实的 Windows 标准多行 Edit 或 RichEdit 控件。左助识别 CRLF、LF、CR、U+2028 和 U+2029 换行并保留空行。模拟输入不会代按回车或改动剪贴板。Ctrl+S 仍会保存并复制草稿。</p>
+          <p data-en="Single-line drafts still type one character at a time. For multiple lines, use a verified Windows multiline Edit or RichEdit control. Léfty treats CRLF, LF, CR, U+2028 and U+2029 as line breaks and preserves blank lines. It never presses Enter or changes the clipboard while typing. Ctrl+S still saves and copies your draft.">单行草稿仍逐字输入。多行草稿请使用能核实的 Windows 标准多行 Edit 或 RichEdit 控件。左助识别 CRLF、LF、CR、U+2028 和 U+2029 换行并保留空行。模拟输入不会代按回车或改动剪贴板。Ctrl+S 仍会保存并复制草稿。</p>
           <p data-en="The limit is 4,096 UTF-16 code units. Remove tabs and other control characters except line breaks. Single-line fields cannot receive multiline drafts. Lefty refuses password, read-only and unverified fields. Some web pages and custom editors are unsupported.">模拟输入最多接受 4,096 个 UTF-16 代码单元，不支持制表符和换行以外的控制字符。单行框不会接收多行草稿。密码框、只读框和无法核实的目标均拒绝输入。网页和自定义编辑器可能不支持。</p>
         </details>
         <details>
           <summary><span data-en="Arrange the workspace">调整工作台布局</span></summary>
-          <p data-en="The Windows preview uses black, white and gray pixel art with the Léfty wordmark. Choose Light, Dark or Ivory in Make It Mine. Use Pin It to keep the workspace on top. Choose Animated Tour from the tray menu. Full has 13 lessons. Lite skips the translation lesson and has 12.">Windows 预览版采用黑白灰像素风，保留 Léfty 字标。在「皮肤」中可选明亮、暗黑或米白主题。点「钉住」让工作台保持置顶。右击托盘图标，选择「动画教程」。完整版共 13 步，精简版跳过翻译教程，共 12 步。</p>
-          <p data-en="On Windows, drag the fixed Léfty logo at the top left to move the workspace. Tools appear on the workspace or in More Goodies (…), never both. Drag an icon onto More Goodies to move it into the menu, or back to either toolbar to take it out. Tray commands stay unchanged. The logo stays in place. A tool dropped inside the draft snaps to the nearer toolbar. Right-click the logo to reset the layout. Choose Make It Mine (Ctrl+R) to change the language and theme.">Windows 上按住左上角的 Léfty 标志拖动即可移动工作台。同一工具只在首页或「还有呢」（…）中显示一处。把图标拖到「还有呢」即可收纳，拖回任一栏即从菜单移出。托盘入口不变。标志始终固定。拖到草稿框里的图标会吸附到较近的工具栏。右击标志可恢复布局。点「皮肤」（Ctrl+R）可更改语言与主题。</p>
+          <p data-en="Choose Light, Dark or Ivory in Make It Mine. Use Pin It to keep the workspace on top. Choose Animated Tour from the tray menu. Full has 13 lessons. Lite skips the translation lesson and has 12.">在「皮肤」中可选明亮、暗黑或米白主题。点「钉住」让工作台保持置顶。右击托盘图标，选择「动画教程」。完整版共 13 步，精简版跳过翻译教程，共 12 步。</p>
+          <p data-en="On Windows, drag the fixed Léfty logo at the top left to move the workspace. Tools appear on the workspace or in More Goodies (…), never both. Drag an icon onto More Goodies to move it into the menu, or back to either toolbar to take it out. Tray commands stay unchanged. The logo stays in place. A tool dropped inside the draft snaps to the nearer toolbar. Right-click the logo to reset the layout, restore the tray icon or quit. Choose Make It Mine (Ctrl+R) to change the language and theme.">Windows 上按住左上角的 Léfty 标志拖动即可移动工作台。同一工具只在首页或「还有呢」（…）中显示一处。把图标拖到「还有呢」即可收纳，拖回任一栏即从菜单移出。托盘入口不变。标志始终固定。拖到草稿框里的图标会吸附到较近的工具栏。右击标志可恢复布局、恢复托盘图标或退出。点「皮肤」（Ctrl+R）可更改语言与主题。</p>
           <p data-en="In My Faves or Hotkeys, search by the current or original name. Hold a row to reveal checkboxes and select several tools. Drag them together to reorder. In My Faves, click a star or drag selected tools across the thin divider to change which tools are starred. Press Esc to exit selection mode and Apply to save changes.">「好喜欢」和「一键搞定」都能按新名或原名搜索。长按列表项后可多选并一起拖动排序。在「好喜欢」页点击星标，或将选中项拖过分隔细线，即可调整常用列表。按 Esc 退出多选，点「应用」保存。</p>
           <p data-en="Remove unused disables unstarred tools and their hotkeys. To restore a tool, star it and click Apply. If a component is missing when you use the tool, click Download to get it directly in the app.">确认「移除不常用」会停用未标星的功能和快捷键。要恢复某项功能，重新加星后点「应用」。使用时如果缺少组件，按提示点「下载」即可在应用内直接获取。</p>
           <p data-en="On Mac, you can also draw a window outline and arrange buttons around your draft.">在 Mac 上还可以手绘窗口轮廓，把按钮排在书写区周围。</p>
         </details>
         <details>
           <summary><span data-en="Meet Lefty, the desktop lightning bolt">认识桌面小闪电 Lefty</span></summary>
-          <p data-en="Both Windows preview editions show Lefty by default. The pixel-art lightning bolt has two black eyes, short feet and no mouth. You’ll see it on the app and tray icons. At startup it hops, blinks and fades away in about 1.6 seconds. Lefty taps along as you type in the workspace or Quick Note.">两个 Windows 预览版都默认显示 Lefty。这只像素小闪电有两只黑眼睛和一双短脚，没有嘴巴。应用图标、托盘图标都用它的形象。启动时它会轻跳、眨眼，再淡出，整个动画约 1.6 秒。你在工作台或快写框打字时，它会跟着敲键盘。</p>
+          <p data-en="Both Windows editions show Lefty by default. The pixel-art lightning bolt has two black eyes, short feet and no mouth. You’ll see it on the app and tray icons. At startup it hops, blinks and fades away in about 1.6 seconds. Lefty taps along as you type in the workspace or Quick Note.">Windows 两版都默认显示 Lefty。这只像素小闪电有两只黑眼睛和一双短脚，没有嘴巴。应用图标、托盘图标都用它的形象。启动时它会轻跳、眨眼，再淡出，整个动画约 1.6 秒。你在工作台或快写框打字时，它会跟着敲键盘。</p>
           <p data-en="Right-click Lefty and choose Do a trick to play any of 18 built-in actions. In Whirlwind dash, each foot spins into a tiny whirl as Lefty races out and back. Pick Skate break for a skateboard ride or Loop the loop for a flying somersault.">右击 Lefty，打开「来个活儿」，可点播 18 种内置动作。选「小短腿开转」，它跑出去再折返，双脚各自转出一个小旋涡。选「滑一圈」看它踩滑板，或点「空中翻个跟头」看它扑翅腾空翻身。</p>
           <p data-en="Try Flip in place, Head over heels, Box hideout or Achoo. In Low battery, Lefty falls over, recharges and springs back up. Turn off Roam the desktop to keep automatic gestures in place. Turn off Idle gestures to pause automatic actions and still request tricks yourself.">也可以试试「原地翻跟头」「倒栽葱」「躲进纸箱」或「打个喷嚏」。点「没电了」，它会倒下、充电，再弹起来。关闭「桌面跑跳和飞行」只停自主移动。关闭「闲时小动作」后仍可手动点播。</p>
           <p data-en="Right-click Lefty and open Wardrobe. Choose Original, Santa hat, Spring Festival hat, Scarf, Detective cap, Graduation cap, Nightcap, Crown or Headphones. Everyday outfits use grayscale. The two holiday hats add a touch of color.">右击 Lefty 选择「换装」，可选「原样」、圣诞帽、新春帽、围巾、侦探帽、学士帽、睡帽、皇冠或耳机。日常装扮保持黑白灰，圣诞帽和新春帽带有少量节日色彩。</p>
@@ -208,15 +267,15 @@
         </details>
         <details>
           <summary><span data-en="Uninstall software on Windows">卸载 Windows 软件</span></summary>
-          <p data-en="Click Good Riddance on the default bottom toolbar or in the tray menu to open the app list. Select an app, click Uninstall… and review the paths. Uncheck items to keep, then click Confirm uninstall to start the vendor’s uninstaller. After verifying removal, Lefty permanently deletes the checked leftovers without a backup or the Recycle Bin. The results page reports the uninstall and leftover cleanup separately.">默认在工作台底栏点击「滚」，也可从托盘右键菜单打开软件列表。选中软件，点「卸载…」核对卸载程序及默认勾选的路径。取消勾选要保留的项目，点「确认卸载」才会启动卸载程序。确认卸载成功后，左助会永久删除勾选的残留项，不备份、不进回收站。结果页分别显示卸载结果和残留清理情况。</p>
+          <p data-en="Click Good Riddance on the default bottom toolbar or in the tray menu to open the app list. Select an app, click Uninstall… and review the paths. Uncheck items to keep, then click Confirm uninstall to start the vendor’s uninstaller. After verifying removal, Léfty permanently deletes the checked leftovers without a backup or the Recycle Bin. The results page reports the uninstall and leftover cleanup separately.">默认在工作台底栏点击「滚」，也可从托盘右键菜单打开软件列表。选中软件，点「卸载…」核对卸载程序及默认勾选的路径。取消勾选要保留的项目，点「确认卸载」才会启动卸载程序。确认卸载成功后，左助会永久删除勾选的残留项，不备份、不进回收站。结果页分别显示卸载结果和残留清理情况。</p>
         </details>
         <details>
           <summary><span data-en="Find files on Windows">在 Windows 上查找文件</span></summary>
-          <p data-en="By default, click Where’s My File? on the top toolbar and type part of a file name. Press Enter to select the match in File Explorer without opening it. Lefty searches names only.">默认在工作台上栏点击「找个东西」，输入文件名的一部分。按回车即可在资源管理器中选中文件。左助只查文件名，不搜索文件内容，也不会打开文件。</p>
+          <p data-en="By default, click Where’s My File? on the top toolbar and type part of a file name. Press Enter to select the match in File Explorer without opening it. Léfty searches names only.">默认在工作台上栏点击「找个东西」，输入文件名的一部分。按回车即可在资源管理器中选中文件。左助只查文件名，不搜索文件内容，也不会打开文件。</p>
         </details>
         <details open>
           <summary><span data-en="Capture an area or window">截取区域或窗口</span></summary>
-          <p data-en="On Windows, Snap It (Ctrl+4) freezes the desktop. Click a window or drag to select an area. Before selecting, press B to hide or show Lefty and refresh the image. On Mac, press Control+4, then Option-click a window or Command-click a display. Hold Shift as you release the mouse for a three-second delay.">Windows 上用「截个der」（Ctrl+4）定格桌面，单击选窗口或拖动框选。框选前按 B 隐藏或显示左助并重新定格。Mac 上按 Control+4，再按住 Option 点选窗口，按住 Command 点选整屏，松开鼠标时按住 Shift 可延时 3 秒截图。</p>
+          <p data-en="On Windows, Snap It (Ctrl+4) freezes the desktop. Click a window or drag to select an area. Before selecting, press B to hide or show Léfty and refresh the image. On Mac, press Control+4, then Option-click a window or Command-click a display. Hold Shift as you release the mouse for a three-second delay.">Windows 上用「截个der」（Ctrl+4）定格桌面，单击选窗口或拖动框选。框选前按 B 隐藏或显示左助并重新定格。Mac 上按 Control+4，再按住 Option 点选窗口，按住 Command 点选整屏，松开鼠标时按住 Shift 可延时 3 秒截图。</p>
         </details>
         <details>
           <summary><span data-en="Stitch a scrolling page">把多屏内容拼成长图</span></summary>
@@ -243,11 +302,12 @@
         </details>
         <details>
           <summary><span data-en="Dictate offline">离线听写</span></summary>
-          <p data-en="On Windows, choose Talk to Type (Ctrl+W). If prompted, click Download. Voice Settings can download or import speech files using your existing or default folder. Click Apply, then press Ctrl+W to record and again to transcribe. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device.">Windows 上点「听我说」（Ctrl+W），缺少组件时按提示点「下载」。在「语音设置」可直接下载或导入语音文件，沿用已有目录或默认目录。点「应用」后按 Ctrl+W 开始录音，再按一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿。</p>
+          <p data-en="On Windows, choose Talk to Type (Ctrl+W). If prompted, click Download. Voice Settings shows the download size and source. Models use HF Mirror and the engine uses GH-Proxy. If needed, Lefty retries via the official source and checks SHA-256 before installation. Click Apply, then press Ctrl+W to record and again to transcribe. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device.">Windows 上点「听我说」（Ctrl+W），缺少组件时按提示点「下载」。「语音设置」会显示剩余流量和来源。模型优先从 HF Mirror 下载，引擎优先走 GH-Proxy，失败后尝试原站。安装前校验 SHA-256，也可手动导入。点「应用」后按 Ctrl+W 开始录音，再按一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿。</p>
         </details>
         <details>
-          <summary><span data-en="Update Lefty on Windows">更新 Windows 版左助</span></summary>
-          <p data-en="Choose What’s New? in the tray menu. Click Download ZIP to save the verified update directly in Downloads. Public releases come straight from GitHub. Private releases can use an authenticated GitHub CLI. Click Open folder, save your drafts, quit Lefty and extract the ZIP to a new folder.">右击托盘图标选「有新活吗」。发现新版后点「下载 ZIP」，校验通过后直接保存到「下载」文件夹。公开发行版从 GitHub 直接获取，私有仓库可回退到已登录且有权限的 GitHub CLI。点「打开文件夹」，另存草稿，退出左助后将 ZIP 解压到新目录。</p>
+          <summary><span data-en="Update Léfty on Windows">更新 Windows 版左助</span></summary>
+          <p data-en="Switching from Native? Download Full or Lite from this page. In the C# edition, choose What’s New? and use App folder to locate Lefty.exe. Download ZIP saves the verified update in Downloads. Extract it into an empty folder. Save your drafts, quit Léfty and rename the old folder as a backup. Move the new folder into its place under the old name to keep the same Lefty.exe path.">从原生版切换，请在本页下载完整版或精简版。C# 版可右击托盘图标选「有新活吗」，通过「程序目录」定位旧版。点「下载 ZIP」，校验通过后会保存到「下载」文件夹。将新包解压到空目录。另存草稿并退出左助，给旧目录改名备份，再把新目录放回原位置并沿用原名，保持 Lefty.exe 路径不变。</p>
+          <p data-en="If the tray icon is missing, reopen Lefty.exe to bring back the workspace and retry registration. You can also right-click the workspace logo and choose Restore tray icon. Windows may put the icon under Show hidden icons after a path change. Drag it next to the clock to keep it visible.">托盘图标消失时，再次运行 Lefty.exe 可唤回工作台并尝试恢复图标。也可右击工作台左上角标志，点「恢复托盘图标」。换路径后 Windows 可能将图标折叠到「显示隐藏的图标」中，可以将它拖到时钟旁。</p>
         </details>
         <details>
           <summary><span data-en="Choose a Windows edition for offline translation">选择 Windows 版本与离线翻译</span></summary>
@@ -297,15 +357,33 @@
   </dialog>
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
-    <h2 id="help-title" data-en="Download latest">下载最新版</h2>
+    <h2 id="help-title" data-en="Downloads">下载左助</h2>
+    <label data-for="mac" hidden style="display:block;margin-bottom:8px"><input type="checkbox" id="auto-route"> <span data-en="Auto-select a route and verify SHA-256">自动选线并校验 SHA-256</span></label>
+    <a data-for="mac" hidden href="https://cnb.cool/lefty-downloads/lefty/-/releases" target="_blank" rel="noreferrer" data-en="China mirror ↗">国内镜像站 ↗</a>
     <div class="downloads" aria-live="polite">
-      <a id="release-link" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest release on GitHub">在 GitHub 查看最新版</a>
-      <a hidden data-package="win-x64"><span data-en="Windows 11 x64 · Full">Windows 11 x64 · 完整版</span><small></small></a>
-      <a hidden data-package="win-x64-lite"><span data-en="Windows 11 x64 · Lite">Windows 11 x64 · 精简版</span><small></small></a>
-      <a hidden data-package="macos-universal"><span data-en="macOS 13+ · Universal">macOS 13+ · 通用版</span><small></small></a>
-      <a hidden data-package="source"><span data-en="Source code · ZIP">源码 · ZIP</span><small></small></a>
+      <a hidden data-package="win"><span data-en="Windows x64 · Full">Windows x64 · 完整版</span><small></small></a>
+      <a hidden data-package="lite"><span data-en="Windows x64 · Lite">Windows x64 · 精简版</span><small></small></a>
+      <a hidden data-package="mac"><span data-en="macOS · Universal">macOS · 通用版</span><small></small></a>
+      <a hidden data-package="source"><span data-en="Source code · GitHub">源码 · GitHub</span><small></small></a>
     </div>
-    <small hidden id="lite-note" data-en="Lite requires .NET 8 Desktop Runtime x64.">精简版需 .NET 8 Desktop Runtime x64。</small>
+    <small hidden id="lite-note" data-en="Both C# editions download directly from GitHub. Full includes offline translation and the .NET 8 Desktop Runtime. Lite requires the .NET 8 Desktop Runtime x64 and omits translation.">C# 两版均从 GitHub 直下。完整版自带离线翻译和运行时。精简版需安装 .NET 8 Desktop Runtime x64，不含翻译。</small>
+    <small hidden id="mac-note" data-en="The macOS package is currently unavailable.">Mac 安装包暂不可用。</small>
+    <small data-for="mac" hidden data-en="macOS 13+ · Apple silicon and Intel. Ad hoc signed, not notarized by Apple.">macOS 13 及以上 · 支持 Apple 芯片和 Intel。临时签名，未经 Apple 公证。</small>
+    <details class="models">
+      <summary data-en="Offline voice models · China mirror">离线语音模型 · 国内镜像</summary>
+      <p data-en="Windows downloads these models automatically when you choose Download in Voice Settings. For manual import, keep the original GGUF filename and install the matching engine.">Windows 版可直接在「语音设置」中点「下载」。手动导入时请保留 GGUF 原文件名，并安装对应引擎。</p>
+      <a rel="noreferrer" href="https://hf-mirror.com/cstr/qwen3-asr-0.6b-GGUF/resolve/9583ae4cc0f74c1d1fa0e82f85657dbf876deb30/qwen3-asr-0.6b-q4_k.gguf">Qwen3-ASR 0.6B · Q4 <small>669 MB ↓</small></a>
+      <a rel="noreferrer" href="https://hf-mirror.com/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf">Transcribe 2 Nano · Q8 <small>504 MB ↓</small></a>
+      <a href="https://github.com/AlexZander-666/Lefty/blob/v1.3.3/docs/licenses/Voice.md" target="_blank" rel="noreferrer" data-en="Engines, sources and SHA-256 ↗">对应引擎、原站与校验值 ↗</a>
+    </details>
+    <div id="route-status" role="status" style="overflow-wrap:anywhere;margin:10px 0"></div>
+    <button hidden type="button" id="cancel-download" data-en="Cancel download">取消下载</button>
+    <a hidden id="save-zip" data-en="Save verified ZIP">保存已校验的 ZIP</a>
+    <div hidden id="manual" style="margin-top:12px">
+      <small data-en="Direct links (manual verification)">手动直链（需自行校验）</small>
+      <a id="domestic" target="_blank" rel="noreferrer">腾讯 CNB</a> ·
+      <a id="official" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
   </dialog>
 </body>
 </html>

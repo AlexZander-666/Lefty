@@ -315,7 +315,7 @@ summary span { margin-right: auto; }
   .bar { padding-inline: 3px; bottom: calc(100% + 3px); }
   h1 a { font-size: 17px; gap: 4px; }
   .brand-mark { width: 23px; height: 23px; }
-  .wordmark { width: 66px; }
+  .wordmark { width: 56px; }
   .platforms svg { display: none; }
   .platforms { gap: clamp(8px, 3.5vw, 18px); }
   .platforms button { font-size: 13px; }
@@ -330,8 +330,8 @@ summary span { margin-right: auto; }
   dialog { padding: 20px; font-size: 15px; }
 }
 @media (max-width: 360px) {
-  .brand-mark, .access a svg { display: none; }
-  .wordmark { width: 55px; }
+  .access a svg { display: none; }
+  .wordmark { width: 49px; }
   #command, .platforms button { font-size: 12px; }
   .access { gap: 14px; }
   .editions > * { padding: 0 5px; }

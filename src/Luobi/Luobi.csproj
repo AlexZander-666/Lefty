@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.3.3</Version>
+    <AssemblyName>Lefty</AssemblyName>
+    <Product>左助 · Lefty</Product>
+    <Description>左助 · Lefty 双语桌面快写助手</Description>
+    <ApplicationIcon>Luobi.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en;en-US;zh-Hans;zh-Hant</SatelliteResourceLanguages>
+    <DefineConstants Condition="'$(LeftyLite)' == 'true'">$(DefineConstants);LEFTY_LITE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Luobi.ico" />
+    <Resource Include="Tips/Alipay.jpg;Tips/WeChat.png" />
+    <Content Include="../../artifacts/lefty-ocr/**/*" Link="LeftyOCR/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
+             Condition="Exists('../../artifacts/lefty-ocr/lefty-ocr.exe')" />
+    <EmbeddedResource Include="../../assets/voice.json" LogicalName="Luobi.voice.json" />
+    <PackageReference Include="GregsStack.InputSimulatorStandard" Version="1.3.5" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
+    <Compile Include="../../tests/App/*.cs" LinkBase="SelfTest" />
+    <ProjectReference Include="../Screen/Screen.csproj" />
+    <ProjectReference Include="../Thought/Thought.csproj" />
+    <ProjectReference Include="../Delivery/Delivery.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LeftyLite)' == 'true'">
+    <Page Remove="TranslationPreview.xaml" />
+    <Compile Remove="TranslationPreview.xaml.cs;TranslationText.cs;../../tests/App/TranslationSessionChecks.cs;../../tests/App/TranslationPreviewChecks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LeftyLite)' != 'true'">
+    <ProjectReference Include="../Translation/Translation.csproj" />
+    <TranslationAsset Include="source.spm;vocab.json;config.json;encoder_model_quantized.onnx" />
+    <Content Include="../../artifacts/translation-check/shared/zh-en/decoder_model_merged_quantized.onnx"
+             Link="Translation/zh-en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../artifacts/translation-check/shared/en-zh/decoder_model_merged_quantized.onnx"
+             Link="Translation/en-zh/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="@(TranslationAsset->'../../artifacts/translation-check/zh-en/%(Identity)')"
+             Link="Translation/zh-en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="@(TranslationAsset->'../../artifacts/translation-check/en-zh/%(Identity)')"
+             Link="Translation/en-zh/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- The WPF host and its native OCR bridge support Windows x64 only. -->
+  <Target Name="SelectWindowsOnnxRuntime" AfterTargets="ResolvePackageAssets" Condition="'$(LeftyLite)' != 'true'">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+        Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime' And ('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win-x64' Or '%(RuntimeTargetsCopyLocalItems.Extension)' == '.lib')" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+        Condition="'%(NativeCopyLocalItems.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime' And '%(NativeCopyLocalItems.Extension)' == '.lib'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="ExcludeOnnxImportLibraries" AfterTargets="ComputeFilesToPublish" Condition="'$(LeftyLite)' != 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="'%(ResolvedFileToPublish.Extension)' == '.lib' And '%(ResolvedFileToPublish.NuGetPackageId)' == 'Microsoft.ML.OnnxRuntime'" />
+    </ItemGroup>
+  </Target>
+</Project>

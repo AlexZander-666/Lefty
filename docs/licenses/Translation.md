@@ -1,6 +1,6 @@
 # Windows 本机翻译 · Offline translation
 
-Lefty 使用赫尔辛基大学语言技术研究组（Helsinki-NLP）的 OPUS-MT 在本机进行中英互译。分词和推理使用本地 CPU，原文和译文无需发送到翻译服务。固定版本的原始文件共 231,074,694 字节，共享权重与输出层后为 164,512,204 字节，按 ID 存储词表后为 162,530,166 字节。原生版保留未压缩的分词模型和词表。机器翻译可能误译专名、数字和技术术语，请核对原文。
+Lefty 使用赫尔辛基大学语言技术研究组（Helsinki-NLP）的 OPUS-MT 在本机进行中英互译。分词和推理使用本地 CPU，原文和译文无需发送到翻译服务。固定版本的原始文件共 231,074,694 字节，共享权重与输出层后为 164,512,204 字节，按 ID 存储词表后为 162,530,166 字节。再无损压缩分词模型和词表，本次 PowerShell 7 构建的 `Translation` 目录为 160,838,739 字节（约 153.39 MiB），不含运行库。机器翻译可能误译专名、数字和技术术语，请核对原文。
 
 ## 模型来源与许可
 
@@ -17,9 +17,10 @@ OPUS-MT by the Language Technology Research Group at the University of Helsinki.
 
 - Helsinki-NLP 提供 `config.json`、`source.spm` 和 `vocab.json`。
 - 支持 System.Text.Json 的 PowerShell 打包时将词表按原始 ID 排列为 UTF-8 的 `vocab.txt`（从第 0 行起，LF 分隔），校验两个方向各 65,001 个词条对应的固定摘要。模型、分词器及词条内容保持原样。
+- 生成 `vocab.txt` 后，打包脚本在新建的发布暂存目录内调用 `scripts/compress-vocabulary.ps1`。它复用 [.NET 的 BrotliStream](https://github.com/dotnet/runtime/tree/main/src/libraries/System.IO.Compression.Brotli) 将分词模型和词表分别压缩为 `source.spm.br` 和 `vocab.txt.br`，解压核对各自 SHA-256 后才移除暂存目录内的原件。此步骤无需额外依赖，缺少该接口的 PowerShell 保留原件。不要对已安装的版本或缓存单独运行此脚本。程序只在初始化当前方向时从流中读取，不在磁盘上生成解压副本，同时兼容旧版未压缩文件与原始 JSON 词表。
 - Xenova 的 `onnx/` 目录提供 `encoder_model_quantized.onnx` 和 `decoder_model_merged_quantized.onnx`。
 
-准备脚本须先于原生插件构建运行。脚本保留上游文件，另在 `shared/<方向>/` 生成两个解码器并校验 SHA-256。发行目录只放共享版解码器和同方向的原始编码器、分词与词表文件，两份 ONNX 文件必须放在一起。运行时无需还原文件。
+首次从旧缓存升级时，直接运行 `dotnet build` 前先运行一次准备脚本。脚本保留上游文件，另在 `shared/<方向>/` 生成两个解码器并校验 SHA-256。发行目录只放共享版解码器和同方向的原始编码器、分词及配置文件，两份 ONNX 文件必须放在一起。运行时无需还原文件。
 
 脚本内的字节位置和结果哈希只适用于上述固定版本。更换版本时，用安装了 `onnx==1.17.0` 的 Python 环境在根目录运行 `python scripts/verify-translation.py`。该可选维护检查在内存中从原始图重建参考版本，核对权重唯一位置、分支运算和序列化结果，回读外部数据后执行 ONNX 检查。普通构建与使用无需 Python。
 
@@ -27,16 +28,11 @@ OPUS-MT by the Language Technology Research Group at the University of Helsinki.
 
 脚本逐个核对 SHA-256，已通过校验的文件可离线复用。缺失或校验失败时，脚本从 Hugging Face 对应的固定修订下载到临时文件，校验通过后才放入目标目录。若下载失败，恢复网络后重跑同一命令即可。脚本仅处理模型文件，无需提供草稿、截图或账户凭据。
 
-## 构建原生插件
+## 运行库及随附声明
 
-使用 PowerShell 7、MSVC x64、Windows SDK、CMake 和 Ninja。准备 [ONNX Runtime 1.32.0](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0) 解包目录，默认读取用户目录下的 `.nuget/packages/microsoft.ml.onnxruntime/1.32.0`，也可传入 `-Ort`。脚本使用 Visual C++ 14.44.35112 运行库，首次构建从 GitHub 获取 SentencePiece 0.2.1 并校验摘要。
-
-```powershell
-.\scripts\prepare-translation.ps1
-.\native\core\translation\build.ps1 -Cache artifacts/translation-check
-.\native\build.ps1 -Rebuild -Test
-.\native\core\tests\run.ps1 -Translation
-.\native\package.ps1 -Existing -Translation
-```
-
-插件生成在 `artifacts/core/Translation`，构建时同步更新 `native/core/translation/manifest.h`。宿主按此清单验证组件。见[组件说明](../../native/core/translation/README.md)、[ONNX Runtime 许可](OnnxRuntime-LICENSE.txt)和[第三方声明](OnnxRuntime-THIRD-PARTY-NOTICES.txt)。
+| 组件 | 用途 | 许可及第三方声明 |
+| --- | --- | --- |
+| [Microsoft.ML.OnnxRuntime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0) 和 [Microsoft.ML.OnnxRuntime.Managed](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.Managed/1.32.0) 1.32.0 | CPU 推理和 .NET 接口 | [MIT](OnnxRuntime-LICENSE.txt) · [第三方声明](OnnxRuntime-THIRD-PARTY-NOTICES.txt) |
+| [Microsoft.ML.Tokenizers 3.0.0](https://www.nuget.org/packages/Microsoft.ML.Tokenizers/3.0.0) | SentencePiece 分词 | [MIT](NETCore-LICENSE.txt) · [第三方声明](ML-Tokenizers-THIRD-PARTY-NOTICES.txt) |
+| [System.Numerics.Tensors 9.0.0](https://www.nuget.org/packages/System.Numerics.Tensors/9.0.0) | 张量运算依赖 | [MIT](NETCore-LICENSE.txt) · [第三方声明](System-Numerics-Tensors-THIRD-PARTY-NOTICES.txt) |
+| [System.Memory 4.5.5](https://www.nuget.org/packages/System.Memory/4.5.5) | 内存操作依赖 | [MIT](NETCore-LICENSE.txt) · [第三方声明](System-Memory-THIRD-PARTY-NOTICES.txt) |

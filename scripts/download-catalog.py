@@ -26,16 +26,21 @@ def catalog(releases):
         assets = []
         for item in release["assets"]:
             name = item["name"]
-            if item["state"] != "uploaded" or not re.fullmatch(
-                r"(?:(?:Lefty|ZBW|Luobi)-(?:native-)?v?[0-9.]+-"
-                r"(?:win-x64(?:-lite|-full)?|macos-universal)|Lefty-Translation-win-x64)\.zip", name
-            ):
+            windows = tag.startswith("v") and name in (
+                f"Lefty-{tag}-win-x64.zip", f"Lefty-{tag}-win-x64-lite.zip")
+            mac = re.fullmatch(r"(?:Lefty|ZBW|Luobi)-(?:native-)?v?[0-9.]+-macos-universal\.zip", name)
+            if item["state"] != "uploaded" or not (windows or mac):
                 continue
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("digest") or ""):
                 continue
             if type(item["size"]) is not int or not 0 < item["size"] <= 2**30:
                 continue
             assets.append({key: item[key] for key in ("name", "state", "size", "digest")})
+        # Publish the two C# editions together. A Mac-only release is independent.
+        for suffix in ("", "-lite"):
+            if sum(a["name"] == f"Lefty-{tag}-win-x64{suffix}.zip" for a in assets) != 1:
+                assets = [a for a in assets if a["name"].endswith("-macos-universal.zip")]
+                break
         if assets:
             rows.append(dict(tag_name=tag, published_at=published, prerelease=False, assets=assets))
     rows.sort(key=lambda row: row["published_at"], reverse=True)

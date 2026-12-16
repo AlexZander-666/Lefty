@@ -12,21 +12,21 @@ function Get-LeftyTranslationFile([string]$Base, [string]$Name, [string]$Sha256)
 
     $temporary = Join-Path $cache ([guid]::NewGuid().ToString('N') + '.part')
     try {
-        for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $mirror = $Base.Replace('https://huggingface.co/', 'https://hf-mirror.com/')
+        foreach ($source in $mirror, $Base, $Base) {
             try {
-                Invoke-WebRequest -UseBasicParsing -Uri "$Base/$Name" -OutFile $temporary -TimeoutSec 180
-                break
+                Invoke-WebRequest -UseBasicParsing -Uri "$source/$Name" -OutFile $temporary -TimeoutSec 180
+                if ((Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash -eq $Sha256) {
+                    Move-Item -LiteralPath $temporary -Destination $target -Force
+                    return
+                }
             }
             catch {
                 # A redirect can contain a signed storage URL. Report only the public model path.
-                if ($attempt -eq 3) { throw "Failed to download $Base/$Name" }
-                Start-Sleep -Seconds $attempt
+                Start-Sleep -Seconds 1
             }
         }
-        if ((Get-FileHash -LiteralPath $temporary -Algorithm SHA256).Hash -ne $Sha256) {
-            throw "SHA256 mismatch for $Base/$Name"
-        }
-        Move-Item -LiteralPath $temporary -Destination $target -Force
+        throw "Download or SHA256 verification failed for $Base/$Name"
     }
     finally {
         if (Test-Path -LiteralPath $temporary -PathType Leaf) { Remove-Item -LiteralPath $temporary }

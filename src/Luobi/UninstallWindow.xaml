@@ -1,0 +1,118 @@
+<Window x:Class="Luobi.UninstallWindow" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+ Width="580" Height="570" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False"
+ FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}"
+ TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" PreviewKeyDown="WindowKey">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Background" Value="{DynamicResource Layer}"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="12,7"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border CornerRadius="8" x:Name="box" Background="{TemplateBinding Background}">
+       <Border CornerRadius="8" x:Name="edge" BorderThickness="1" Padding="{TemplateBinding Padding}">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="edge" Property="Background" Value="{DynamicResource Hover}"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="edge" Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="box" Property="Opacity" Value=".65"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Opacity" Value=".45"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Choice" TargetType="ToggleButton">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Padding" Value="9,6,5,6"/>
+   <Setter Property="Margin" Value="5,2"/>
+   <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style TargetType="CheckBox" BasedOn="{StaticResource Choice}"/>
+  <Style TargetType="RadioButton" BasedOn="{StaticResource Choice}"/>
+ </Window.Resources>
+ <Border CornerRadius="18" x:Name="WindowFrame" Margin="12" BorderThickness="1" BorderBrush="{DynamicResource Edge}"
+         Background="{DynamicResource Paper}" Padding="20,18">
+  <DockPanel>
+   <StackPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,10">
+    <DockPanel>
+     <Grid x:Name="ResultBadge" Width="38" Height="38" Margin="0,0,12,0" Visibility="Collapsed">
+      <Ellipse x:Name="BadgeFill"/>
+      <Path x:Name="ResultGlyph" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
+            Stroke="White" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+     </Grid>
+     <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
+                VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+    <TextBlock x:Name="Guide" TextWrapping="Wrap" Foreground="{DynamicResource Secondary}" Margin="0,5,0,0"/>
+   </StackPanel>
+   <DockPanel x:Name="SearchBar" DockPanel.Dock="Top" Margin="0,0,0,10">
+    <Button x:Name="Reload" DockPanel.Dock="Right" Margin="8,0,0,0" Click="ReloadClick"/>
+    <Border CornerRadius="8" Background="{DynamicResource Layer}" BorderThickness="1">
+     <Border.Style>
+      <Style TargetType="Border">
+       <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+       <Style.Triggers>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+         <Setter Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+        </Trigger>
+       </Style.Triggers>
+      </Style>
+     </Border.Style>
+     <Grid>
+      <TextBlock x:Name="Prompt" Margin="10,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"
+                 TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+      <TextBox x:Name="Filter" Background="Transparent" BorderThickness="0" Padding="8,6" MinHeight="32"
+               Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" VerticalContentAlignment="Center"
+               TextChanged="FilterChanged"/>
+     </Grid>
+    </Border>
+   </DockPanel>
+   <DockPanel x:Name="Actions" DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,10,0,0">
+    <Button x:Name="Confirm" Click="ConfirmClick" Visibility="Collapsed"
+            Background="{DynamicResource Ink}" Foreground="{DynamicResource Paper}"/>
+    <Button x:Name="Proceed" DockPanel.Dock="Right" Click="ProceedClick" MinWidth="96" Margin="8,0,0,0"
+            Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
+    <Button x:Name="Cancel" DockPanel.Dock="Right" Click="CancelClick" MinWidth="76"/>
+   </DockPanel>
+   <TextBlock x:Name="Message" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,10,0,0"
+              AutomationProperties.LiveSetting="Polite"/>
+   <Border x:Name="ListFrame" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1" Padding="0,5">
+    <ScrollViewer x:Name="ListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+     <StackPanel>
+      <StackPanel x:Name="Rows"/>
+      <StackPanel x:Name="ResultCard" Visibility="Collapsed" Margin="2,2,5,4">
+       <TextBlock x:Name="ResultApp" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+       <TextBlock x:Name="ResultDetail" TextWrapping="Wrap" Margin="0,6,0,0"/>
+       <TextBlock x:Name="ExitCode" Foreground="{DynamicResource Secondary}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+       <Button x:Name="Settings" Visibility="Collapsed" Click="SettingsClick"
+               HorizontalAlignment="Left" Margin="0,9,0,0"/>
+       <Border CornerRadius="8" Background="{DynamicResource Layer}" Padding="14,12" Margin="0,12,0,0">
+        <StackPanel>
+         <TextBlock x:Name="CleanupLabel" Foreground="{DynamicResource Secondary}" FontSize="12"/>
+         <TextBlock x:Name="CleanupTitle" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,0" TextWrapping="Wrap"/>
+         <TextBlock x:Name="CleanupDetail" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+       </Border>
+       <TextBlock x:Name="PendingHeading" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,16,0,2"/>
+       <StackPanel x:Name="PendingRows"/>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+  </DockPanel>
+ </Border>
+</Window>

@@ -1,0 +1,31 @@
+<Window x:Class="Luobi.CapturePin" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+ Topmost="True" ShowInTaskbar="False" WindowStartupLocation="CenterScreen" SizeToContent="WidthAndHeight"
+ UseLayoutRounding="True" FontSize="13" Foreground="{DynamicResource Ink}">
+ <Border CornerRadius="10" x:Name="Frame" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+         Padding="5" MinWidth="322">
+  <DockPanel>
+   <TextBlock DockPanel.Dock="Top" x:Name="RestoreHint" Visibility="Collapsed" TextAlignment="Center"
+              Foreground="{DynamicResource Ink}" Padding="4,6" TextWrapping="Wrap" MaxWidth="300"/>
+   <DockPanel x:Name="Toolbar" DockPanel.Dock="Top" Margin="1,0,0,4" Background="Transparent" MouseLeftButtonDown="BeginDrag">
+    <Button x:Name="Dismiss" DockPanel.Dock="Right" Click="DismissClick" Content="×" FontSize="18"
+            Padding="9,2"/>
+    <Button x:Name="CopyImage" DockPanel.Dock="Right" Click="CopyClick" Padding="10,4"
+            Background="{DynamicResource Layer}" Margin="4,0"/>
+    <Button x:Name="More" DockPanel.Dock="Right" Click="MoreClick" Padding="7,3" Content="…" FontSize="16"/>
+    <Button x:Name="Smaller" Content="−" FontSize="16" Padding="8,2" Click="SmallerClick"/>
+    <Button x:Name="Original" MinWidth="54" Padding="4,3" Click="OriginalClick"/>
+    <Button x:Name="Larger" Content="+" FontSize="16" Padding="8,2" Click="LargerClick"/>
+    <TextBlock x:Name="Grip" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"
+               TextAlignment="Center" Cursor="SizeAll" Text="⠿" FontSize="16"/>
+   </DockPanel>
+   <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                 Background="{DynamicResource Layer}" Focusable="False">
+    <Image x:Name="Picture" Stretch="Fill" Cursor="SizeAll" HorizontalAlignment="Center" VerticalAlignment="Center"
+           MouseLeftButtonDown="BeginDrag" PreviewMouseWheel="Zoom" RenderOptions.BitmapScalingMode="HighQuality"/>
+   </ScrollViewer>
+  </DockPanel>
+ </Border>
+</Window>
