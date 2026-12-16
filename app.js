@@ -79,8 +79,8 @@
     resetCopy();
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
     const file = files[os] || (os === 'win' && files.lite);
-    const target = os === 'source' ? files.source?.url || github + '/releases/latest'
-      : file ? packageUrl(file) : 'https://cnb.cool/lefty-downloads/lefty/-/releases';
+    const target = os === 'source' ? files.source?.url || github
+      : file ? packageUrl(file) : mac ? github + '/releases' : $('[data-direct="win"]').href;
     command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + target + '"';
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
@@ -124,7 +124,7 @@
         if (!Array.isArray(rows) || id !== generation) return;
         // Merge per platform. Cached metadata may predate a later Mac upload.
         sources[index + 1] = rows;
-        showPackages(catalog(sources.slice().reverse().flat()));
+        showPackages(catalog(sources.slice().reverse().flat(),bundledWindows));
       } catch {
         // The embedded release is usable without either metadata endpoint.
       }
@@ -135,6 +135,7 @@
   async function start(file) {
     if (active || !file) return;
     if (officialOnly(file)) {
+      note.textContent = t('已请求从 GitHub 下载，请查看浏览器下载记录。','GitHub download requested. Check your browser’s downloads.');
       location.assign(file.url);
       return;
     }
@@ -183,32 +184,24 @@
     event.preventDefault();
     start(files[link.dataset.package]);
   };
+  const bundledWindows = {
+    "tag_name": "v1.3.3",
+    "assets": [
+      {
+        "digest": "sha256:43ff53eef3fb1ea10c0da6890e9405d177ff1a639f0b6681af0da8fbcbf87762",
+        "name": "Lefty-v1.3.3-win-x64.zip",
+        "size": 194536315,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:047dce62600cf40df43a3bd28abc587d43eb1a92a1d435cf279d6e0746c320c3",
+        "name": "Lefty-v1.3.3-win-x64-lite.zip",
+        "size": 3329972,
+        "state": "uploaded"
+      }
+    ]
+  };
   const bundled = [
-    {
-      "assets": [
-        {
-          "digest": "sha256:60c710ce6521e712aa843d932d6ab8b66440f0b23f8980a1d37b20d13aff8049",
-          "name": "Lefty-native-v0.3.0-win-x64-full.zip",
-          "size": 125367035,
-          "state": "uploaded"
-        },
-        {
-          "digest": "sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47",
-          "name": "Lefty-native-v0.3.0-win-x64.zip",
-          "size": 1976434,
-          "state": "uploaded"
-        },
-        {
-          "digest": "sha256:b88a97983af3a6b7ef1a941ef165ed68dc1e80ab77837ebc1ad292ebbc93d3dc",
-          "name": "Lefty-Translation-win-x64.zip",
-          "size": 123389669,
-          "state": "uploaded"
-        }
-      ],
-      "prerelease": false,
-      "published_at": "2026-12-16T11:33:15Z",
-      "tag_name": "native-v0.3.0"
-    },
     {
       "tag_name": "v1.3.2",
       "published_at": "2026-12-16T13:38:18Z",
@@ -223,7 +216,7 @@
       ]
     }
   ];
-  showPackages(catalog(bundled));
+  showPackages(catalog(bundled,bundledWindows));
   const ready = refreshRelease();
   async function requestedDownload() {
     const key = location.hash.match(/^#download-(win|mac)$/)?.[1];
@@ -284,16 +277,42 @@
   };
   const tutorial = $('#tutorial');
   const video = $('#tutorial video');
-  $('#watch').onclick = () => {
+  const direct = $('#video-file');
+  function play() {
+    direct.hidden = true;
+    video.play().catch(error => {
+      if (error.name !== 'AbortError') direct.hidden = false;
+    });
+  }
+  $('#watch').onclick = $('#demo-watch').onclick = () => {
     if (desktop === 'mac') { location.hash = '#features'; return; }
     tutorial.showModal();
-    $('#tutorial a').hidden = true;
-    video.play().catch(error => {
-      if (error.name !== 'AbortError') $('#tutorial a').hidden = false;
-    });
+    if (location.protocol !== 'file:') {
+      for (const track of video.textTracks) track.mode = track.language === t('zh', 'en') ? 'showing' : 'disabled';
+    }
+    play();
   };
-  video.onerror = () => { $('#tutorial a').hidden = false; };
+  const chapters = [...all('.chapters button')];
+  for (const chapter of chapters) chapter.onclick = () => {
+    video.currentTime = Number(chapter.dataset.time);
+    play();
+  };
+  video.ontimeupdate = () => {
+    const current = chapters.filter(chapter => Number(chapter.dataset.time) <= video.currentTime).pop();
+    for (const chapter of chapters) {
+      if (chapter === current) chapter.setAttribute('aria-current', 'time');
+      else chapter.removeAttribute('aria-current');
+    }
+  };
+  video.onerror = () => { direct.hidden = false; };
   tutorial.onclose = () => video.pause();
+  $('.film-note a').onclick = event => {
+    tutorial.close();
+    if (location.hash === '#preview') {
+      event.preventDefault();
+      showPage(true);
+    }
+  };
   for (const popup of [reader, download, support, tutorial]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;
@@ -310,6 +329,7 @@
   }
 
   function showPage(navigate = false) {
+    if (tutorial.open) tutorial.close();
     const current = page();
     const home = current === 'home';
     const preview = desktop !== 'mac' && location.hash === '#preview';
@@ -338,8 +358,14 @@
   window.addEventListener('hashchange', () => showPage(true));
 
   for (const node of all('[data-en]')) node.dataset.zh = node.textContent;
+  for (const node of all('[data-label]')) node.dataset.zhLabel = node.getAttribute('aria-label');
   function translate() {
     for (const node of all('[data-en]')) node.textContent = t(node.dataset.zh, node.dataset.en);
+    for (const node of all('[data-label]')) {
+      const label = t(node.dataset.zhLabel, node.dataset.label);
+      node.setAttribute('aria-label', label);
+      if (node.matches('button')) node.title = label;
+    }
     description.content = t(chineseDescription, 'Léfty is a bilingual writing assistant for Windows and macOS. Jot down ideas, capture text from your screen and edit drafts on your device.');
     $('#home h1 a').setAttribute('aria-label', t('左助 · Léfty', 'Léfty'));
     language.lang = t('en', 'zh-CN');
@@ -354,6 +380,7 @@
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
     selectPlatform(platform);
     showPage();
+    document.dispatchEvent(new Event('lefty-language'));
   }
   language.onclick = () => {
     document.documentElement.lang = t('en', 'zh-CN');
