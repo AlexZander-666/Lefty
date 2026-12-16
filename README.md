@@ -1,4 +1,4 @@
-**[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases)　·　[Windows 完整版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip)　·　[macOS 通用版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip)　·　[Windows 轻量版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip)　·　[独立翻译组件](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip)**
+**[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases)　·　[Windows 完整版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip)　·　[macOS 通用版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip)　·　[Windows 轻量版](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip)　·　[独立翻译组件](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip)**
 
 # 左助 · Léfty Native 0.3.0
 
@@ -9,7 +9,7 @@
 | 下载 | 大小 | 选择建议 |
 | --- | ---: | --- |
 | [Windows 完整版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip) | 125.37 MB | 已包含离线翻译 |
-| [Windows 轻量版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip) | 1.98 MB | 独立运行，可稍后添加翻译 |
+| [Windows 轻量版](https://github.com/AlexZander-666/Lefty/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip) | 1.98 MB | 独立运行，可稍后添加翻译 |
 | [独立翻译组件](https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip) | 123.39 MB | 将本版组件解压到轻量版目录，让 `Translation` 与 `Lefty.exe` 同级 |
 | [macOS 1.3 通用版](https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip) | 3.07 MB | macOS 13 及以上，支持 Apple 芯片与 Intel |
 
