@@ -65,6 +65,12 @@
   function showPackages(items) {
     if (!items.source) return;
     files = items;
+    for (const direct of all('[data-direct]')) {
+      const file = files[direct.dataset.direct];
+      direct.hidden = !file;
+      if (file) direct.href = domestic(file);
+      else direct.removeAttribute('href');
+    }
     for (const link of links) {
       const key = link.dataset.package;
       const file = files[key];

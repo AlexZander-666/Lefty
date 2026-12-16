@@ -9,8 +9,26 @@
   <link rel="icon" href="mark.svg?v=bolt16">
   <link rel="stylesheet" href="style.css?v=bolt16">
   <script defer src="downloads.js?v=mirror1"></script>
-  <script defer src="app.js?v=cn-mac1"></script>
+  <script defer src="app.js?v=cn-top2"></script>
   <script defer src="galaxy.js"></script>
+  <style>
+    body { --strip: 64px; min-height: calc(430px + var(--strip)); }
+    #galaxy, body > nav, main { top: var(--strip); height: calc(100% - var(--strip)); }
+    .direct { position: sticky; top: 0; z-index: 3; display: flex; gap: 22px; align-items: center;
+      justify-content: center; height: var(--strip); background: #07131ff7; border-bottom: 1px solid #ade5ff40; }
+    .direct > a { font-weight: 700; color: var(--accent); }
+    .direct div { display: flex; gap: 10px; }
+    .direct div a { padding: 0 16px; min-height: 40px; border: 1px solid #ade5ff52;
+      border-radius: 10px; font-size: 14px; font-weight: 600; color: #e1f4ff; }
+    .direct div a:is(:hover,:focus-visible) { background: #ade5ff; color: #031021; }
+    @media (max-width: 710px) {
+      body { --strip: 100px; }
+      .direct { gap: 10px; padding: 0 10px; font-size: 14px; }
+      .direct > a { max-width: 22vw; text-align: center; line-height: 1.25; }
+      .direct div { flex: 1; max-width: 360px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+      .direct div a { padding: 0 2px; font-size: clamp(11px,3.3vw,14px); }
+    }
+  </style>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -22,6 +40,15 @@
     <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5.5 5.5L20 6"/></symbol>
   </svg>
 
+  <header class="direct">
+    <a href="https://cnb.cool/lefty-downloads/lefty/-/releases" rel="noreferrer" data-en="China downloads">国内下载</a>
+    <div>
+      <a data-direct="win" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip" data-en="Windows Full">Windows 完整版</a>
+      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip">macOS</a>
+      <a data-direct="lite" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip" data-en="Windows Lite">Windows 轻量版</a>
+      <a data-direct="translation" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip" data-en="Translation">独立翻译组件</a>
+    </div>
+  </header>
   <canvas id="galaxy" aria-hidden="true"></canvas>
   <nav aria-label="星系导航">
     <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me">点我</span></button>
