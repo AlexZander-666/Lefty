@@ -9,9 +9,20 @@
   <link rel="icon" href="mark.svg?v=bolt16">
   <link rel="stylesheet" href="style.css?v=bolt16">
   <script defer src="downloads.js?v=mirror1"></script>
-  <script defer src="app.js?v=cn-top2"></script>
+  <script defer src="app.js?v=mac131-2"></script>
   <script defer src="galaxy.js"></script>
   <style>
+    [hidden], html:not([data-desktop]) [data-direct] { display: none !important; }
+    #home .release-link { color: #d2ebff; min-height: 44px; margin-left: 10px; }
+    #home .release-link:hover { color: white; text-decoration: underline; }
+    .direct div { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    html[data-desktop="mac"] .direct div { display: flex; justify-content: center; flex: 0 1 auto; }
+    html[data-desktop="mac"] .direct div a { padding-inline: 16px; }
+    html[data-desktop="other"] .direct div { display:none; }
+    #mac-guide .release-info { padding: 16px 18px; margin: 0 0 18px; border: 1px solid #ade5ff42; border-radius: 14px; background:#ade5ff0a; }
+    #mac-guide .release-info strong { color: var(--accent); }
+    #mac-guide .release-info a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+    #mac-guide p { margin: 8px 0 12px; }
     body { --strip: 64px; min-height: calc(430px + var(--strip)); }
     #galaxy, body > nav, main { top: var(--strip); height: calc(100% - var(--strip)); }
     .direct { position: sticky; top: 0; z-index: 3; display: flex; gap: 22px; align-items: center;
@@ -29,6 +40,7 @@
       .direct div a { padding: 0 2px; font-size: clamp(11px,3.3vw,14px); }
     }
   </style>
+  <link rel="stylesheet" href="surfaces.css?v=frost1">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -44,8 +56,8 @@
     <a href="https://cnb.cool/lefty-downloads/lefty/-/releases" rel="noreferrer" data-en="China downloads">国内下载</a>
     <div>
       <a data-direct="win" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64-full.zip" data-en="Windows Full">Windows 完整版</a>
-      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3/Lefty-v1.3-macos-universal.zip">macOS</a>
-      <a data-direct="lite" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-native-v0.3.0-win-x64.zip" data-en="Windows Lite">Windows 轻量版</a>
+      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3.1/Lefty-v1.3.1-macos-universal.zip">macOS 1.3.1</a>
+      <a hidden data-direct="lite" rel="noreferrer" data-en="Windows Lite">Windows 轻量版</a>
       <a data-direct="translation" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/native-v0.3.0/Lefty-Translation-win-x64.zip" data-en="Translation">独立翻译组件</a>
     </div>
   </header>
@@ -76,7 +88,8 @@
         </div>
       </div>
       <div class="access">
-        <a id="version" href="https://cnb.cool/lefty-downloads/lefty/-/releases" aria-haspopup="dialog"><span data-en="China downloads">国内下载</span> ↓</a>
+        <a data-for="mac" hidden class="release-link" href="#features" data-en="Mac 1.3.1 · What’s new">Mac 1.3.1 更新</a>
+        <a id="version" href="https://cnb.cool/lefty-downloads/lefty/-/releases" aria-haspopup="dialog"><span data-en="Downloads & models">下载与语音模型</span> ↓</a>
         <button type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
@@ -107,65 +120,67 @@
     <form method="dialog"><button type="submit" id="dismiss" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <section id="features" class="inner" hidden>
       <h1 id="features-title" tabindex="-1" data-en="Features">功能介绍</h1>
-      <div class="editions">
-        <a href="#features" data-en="v1.1 · Guide">v1.1 使用说明</a>
-        <a href="#preview" data-en="v1.3 · Preview">v1.3 新功能预览</a>
+      <div class="editions" data-for="win">
+        <a href="#features" data-en="Windows · Guide">Windows 使用指南</a>
+        <a href="#preview" data-en="More tools">更多工具</a>
+      </div>
+      <div id="mac-guide" data-for="mac" hidden>
+        <div class="release-info">
+          <strong data-en="Mac 1.3.1 · Universal">Mac 1.3.1 · 通用版</strong>
+          <p data-en="One download for Apple silicon and Intel, macOS 13 or later. Save your drafts and quit Lefty before replacing the app.">适用于 macOS 13 及以上，Apple 芯片和 Intel 共用一个安装包。更新前请先另存草稿并退出左助。</p>
+          <a href="https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.1" target="_blank" rel="noreferrer" data-en="Release notes and SHA-256 ↗">版本说明与 SHA-256 ↗</a>
+        </div>
+        <details open>
+          <summary><span data-en="Keep writing as the note grows">快写换行时，窗口向下展开</span></summary>
+          <p data-en="Press Control+1 to write. Typing on one line keeps the controls in place. Control+S saves and copies your note. Control+2 opens recent notes.">按 ⌃1 打开「说写就写」。同一行输入不再反复调整窗口，换行时优先向下展开。按 ⌃S 保存并复制，⌃2 找回最近记录。</p>
+        </details>
+        <details>
+          <summary><span data-en="Capture without closing other tools">听写或设置时也能截图</span></summary>
+          <p data-en="Press Control+4 to select a region. During another task, review the image and text separately. Taking a screenshot does not end an animated capture.">按 ⌃4 框选区域。其他任务进行时可在独立窗口核对图片和识别文字，普通截图与动图录制分别管理。首次使用需允许屏幕录制。</p>
+        </details>
+        <details>
+          <summary><span data-en="Dictate into the original draft">听写回到原来的输入位置</span></summary>
+          <p data-en="Install a voice pack in Settings, then press Control+W to start and stop. If you change the draft or selection, review the transcript before copying it. Command+Z undoes an insertion.">从菜单栏「设置」安装语音包。按 ⌃W 开始录音，再按一次转写。切换窗口后仍会核对原稿和选区，位置已变化时保留结果供复制。按 ⌘Z 可撤销插入。</p>
+        </details>
+        <details>
+          <summary><span data-en="Menu bar and appearance">菜单栏与外观</span></summary>
+          <p data-en="Right-click the lightning bolt for Settings. Change shortcuts, choose a theme or manage voice packs. The app icon and the animation countdown remember their positions separately.">右击菜单栏闪电图标，从「设置」调整快捷键、主题和语音包。主图标与录制倒计时分开记忆位置，拖动工作台时减少重复绘制。</p>
+        </details>
       </div>
       <div id="guide">
         <details open>
-          <summary><span data-en="Catch a thought">随手快写</span></summary>
-          <p data-en="Open Quick Note over the app you’re using. Hide it to resume later, or save the note for this session without changing your clipboard.">读到一半有了想法，打开快写随手记下。收起后可以接着写，也可以暂存到最近记录，不影响剪贴板。</p>
+          <summary><span data-en="Write, save and copy">随手快写，保存并复制</span></summary>
+          <p data-en="Press Ctrl+1 for a quick note and Ctrl+3 for the workspace. Each keeps its own draft. Ctrl+S saves the text and replaces the clipboard.">按 Ctrl+1 打开快写，Ctrl+3 回到工作台。两边各有独立草稿。Ctrl+S 保存原文并复制，会覆盖剪贴板。</p>
         </details>
         <details>
-          <summary><span data-en="Find a recent note">找回最近记录</span></summary>
-          <p data-en="Choose a recent note to copy its full text. Free keeps five notes and Pro preview keeps fifty. Quitting clears notes and drafts, so save important text elsewhere first.">在最近记录中点选一条即可复制全文。免费版保留最近 5 条，Pro 预览可保留 50 条。退出程序会清空记录和草稿，重要内容请先另存。</p>
+          <summary><span data-en="Find recent notes">找回最近记录</span></summary>
+          <p data-en="Press Ctrl+2 and select a note to copy it. Up to 50 notes stay in memory until you quit. Save important drafts elsewhere before closing Lefty.">按 Ctrl+2，选择一条记录复制全文。最多保留 50 条，退出后清空。重要草稿请先另存。</p>
         </details>
         <details>
-          <summary><span data-en="Revise a draft before pasting">在工作台改好再用</span></summary>
-          <p data-en="Paste a note into the independent workspace and preview a change, such as moving a meeting from 3 to 4. Copy or drag the result. On Windows you can also confirm a supported text field and insert the text without sending it.">工作台有独立草稿。粘贴一条记录，把「明天下午三点见」改为「明天下午四点见」，预览后确认。可以复制或拖出文字。Windows 还支持向已核实的输入框写入，需本人确认，程序不会自动发送。</p>
+          <summary><span data-en="Take a screenshot and extract text">截图与本机取词</span></summary>
+          <p data-en="Press Ctrl+4, select a region and press O. Review the recognized words, then copy or insert them. Windows needs an OCR language pack for the selected language.">按 Ctrl+4 框选区域，再按 O 识别文字。核对选中的词块后，复制或插入草稿。Windows 需安装对应语言的 OCR 组件。</p>
         </details>
         <details>
-          <summary><span data-en="Read text from an image">从屏幕取词</span></summary>
-          <p data-en="Select an area of an image or document. Review the text recognized on your device before inserting it. Windows uses the installed OCR language components. On macOS, allow Screen Recording for capture.">在图片或文档上框选一段文字，本机识别后核对候选，再插入草稿。Windows 需安装对应语言的 OCR 组件，Mac 需要屏幕录制权限。</p>
+          <summary><span data-en="Offline translation">离线翻译</span></summary>
+          <p data-en="The Windows Full package includes the Chinese–English translation model. Press Ctrl+Q to switch the preview on or off. Copying a translation leaves the original draft intact.">Windows 完整版内置中英离线翻译模型。按 Ctrl+Q 开关预览，复制译文不会替换原稿。</p>
         </details>
       </div>
       <div id="preview" hidden>
-        <p class="notice" data-en="Features shown here may differ from the latest release.">预览功能以正式发布版本为准。</p>
-        <details>
-          <summary><span data-en="Save and copy in one step">保存时同时复制</span></summary>
-          <p data-en="Léfty opens in the workspace. Saving now replaces the clipboard and keeps up to 50 notes until you quit.">启动后进入工作台，随时可以切换到快写。保存时会覆盖剪贴板，最近记录最多保留 50 条，退出即清空。</p>
-        </details>
-        <details>
-          <summary><span data-en="Arrange your favorite tools">把常用工具放到顺手的位置</span></summary>
-          <p data-en="Choose and reorder your favorite tools, change their shortcuts, or draw a window outline and arrange the buttons around your draft.">挑选常用功能，调整顺序和快捷键。也可以手绘窗口轮廓，把按钮排在书写区周围。</p>
-        </details>
         <details open>
-          <summary><span data-en="Capture an area, window or display">截取区域、窗口或整屏</span></summary>
-          <p data-en="Drag to select an area, or capture a window or an entire display. Use the three-second delay to open a menu before the capture.">拖动框选区域，也可以截取单个窗口或整块屏幕。想截下展开的菜单，可以先设置 3 秒延时，再打开菜单。</p>
-        </details>
-        <details>
-          <summary><span data-en="Stitch a scrolling page">把多屏内容拼成长图</span></summary>
-          <p data-en="On Windows, choose scrolling capture and select the page body. Capture the first view, scroll manually and leave about a third of the previous view visible. Add each view once it settles. On Mac, choose the three-second scroll option in Edit and scroll within that interval.">Windows 上选择滚动截图，避开固定栏框选正文。拍下首屏，手动向下滚动，保留约三分之一重叠，停稳后点「接图」。Mac 在「编辑」中选择「向下滚动，3 秒后续接」，在倒计时内滚动。</p>
-        </details>
-        <details>
-          <summary><span data-en="Annotate, crop and redact">标注、裁切与遮挡</span></summary>
-          <p data-en="Draw arrows and shapes, add text or numbered steps, highlight with the brush, sample a color, crop, join or split images. Cover sensitive details with solid blocks and check the exported image. Blur and mosaic can leave information visible.">用箭头、画笔、形状、文字、序号和高亮标出重点，也能取色、裁切、拼接或分割图片。敏感内容请用实色遮挡并检查导出图，模糊和马赛克仍可能泄露信息。</p>
-        </details>
-        <details>
-          <summary><span data-en="Pin references and use the drawing board">置顶参考图与画板</span></summary>
-          <p data-en="Keep up to five images in view while you write. Drag to move, scroll to zoom and double-click to switch to a thumbnail. Open Capture & Record to manage pins, edit a clipboard image or sketch on a blank board.">写作时可在桌面置顶最多 5 张参考图。拖动移位，滚轮缩放，双击切换缩略图。在「截图与录屏」里管理贴图、编辑剪贴板图片，或打开空白画板。</p>
-        </details>
-        <details>
-          <summary><span data-en="Read QR codes and extract Markdown tables">识别二维码，提取 Markdown 表格</span></summary>
-          <p data-en="OCR runs locally. QR codes are shown as text without opening links. Select an aligned table of at least two rows and two columns. The first row becomes the header. Check the result before copying. Windows also supports optional PaddleOCR.">截图在本机识别。二维码只显示文字，不自动打开链接。框选至少两行两列、对齐且每格只有一行文字的表格，首行作为表头，核对后即可复制 Markdown。Windows 还可选用 PaddleOCR 增强识别。</p>
-        </details>
-        <details>
-          <summary><span data-en="Record a video or animation">录制视频和动图</span></summary>
-          <p data-en="Windows requires a full FFmpeg installation. Choose screen recording and select an area for MP4, GIF, APNG or animated WebP. MP4 audio is off by default. Device audio was tested with synthetic sources only. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 需另装完整 FFmpeg。选择录屏，框选区域录制 MP4、GIF、APNG 或动态 WebP。MP4 默认静音，音频编码仅用合成素材验证。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
-        </details>
-        <details>
           <summary><span data-en="Dictate offline">离线听写</span></summary>
-          <p data-en="Install a speech pack, then use the microphone button in Quick Note or the workspace to start and stop recording. Each clip can last up to 60 seconds. Chinese and English are transcribed on your device. Undo the insertion if needed.">安装语音包后，在快写或工作台点麦克风开始录音，再点一次结束。每段最长 60 秒，支持中英文，本机转写后插入草稿，可一次撤销。</p>
+          <p data-en="Ctrl+Shift+W opens Voice Settings. Install the engine and a model, then press Ctrl+W to start or stop recording.">Ctrl+Shift+W 打开语音设置。安装引擎和模型后，按 Ctrl+W 录音，再按一次转写。</p>
+        </details>
+        <details>
+          <summary><span data-en="Scrolling screenshots">滚动长截图</span></summary>
+          <p data-en="Press Ctrl+Shift+4 and mark the document area. Scroll with a third of the previous view still visible. Press Enter to finish or Esc to cancel.">按 Ctrl+Shift+4 框选正文。向下滚动时保留约三分之一重叠，按回车完成或按 Esc 取消。</p>
+        </details>
+        <details>
+          <summary><span data-en="Record video and animation">录制视频和动图</span></summary>
+          <p data-en="Press Ctrl+Shift+3 to select the recording area. MP4 is silent by default. Choose system sound, microphone or both in Settings. GIF, APNG and WebP are silent.">按 Ctrl+Shift+3 框选录屏区域。MP4 默认静音，可选系统声音、麦克风或两者。GIF、APNG 和 WebP 动图均无声。</p>
+        </details>
+        <details>
+          <summary><span data-en="Customize the workspace">调整主题和快捷键</span></summary>
+          <p data-en="Press Ctrl+R to choose a theme or language. Use Ctrl+Shift+Q to change shortcuts and Ctrl+B for favorites.">按 Ctrl+R 切换主题和语言，Ctrl+Shift+Q 调整快捷键，Ctrl+B 管理常用功能。</p>
         </details>
       </div>
     </section>
@@ -191,7 +206,7 @@
   </dialog>
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
-    <h2 id="help-title" data-en="China downloads · CNB">国内下载 · 腾讯 CNB</h2>
+    <h2 id="help-title" data-en="Downloads">下载左助</h2>
     <label style="display:block;margin-bottom:8px"><input type="checkbox" id="auto-route"> <span data-en="Auto-select a route and verify SHA-256">自动选线并校验 SHA-256</span></label>
     <a href="https://cnb.cool/lefty-downloads/lefty/-/releases" target="_blank" rel="noreferrer" data-en="China mirror ↗">国内镜像站 ↗</a>
     <div class="downloads" aria-live="polite">
@@ -201,9 +216,16 @@
       <a hidden data-package="mac"><span data-en="macOS · Universal">macOS · 通用版</span><small></small></a>
       <a hidden data-package="source"><span data-en="Source code · GitHub">源码 · GitHub</span><small></small></a>
     </div>
-    <small hidden id="lite-note" data-en="Lite requires .NET 8 Desktop Runtime x64.">精简版需 .NET 8 桌面运行时 x64。</small>
+    <small hidden id="lite-note" data-en="Windows Lite 0.3.0 is paused after a Chrome security warning. Keep browser protection on.">Windows 轻量版 0.3.0 收到 Chrome 安全警告，已暂停下载。请保留浏览器防护。</small>
     <small hidden id="mac-note" data-en="The macOS package is currently unavailable.">Mac 安装包暂不可用。</small>
-    <small data-en="macOS 13+ · Apple silicon and Intel. Ad hoc signed, not notarized by Apple.">macOS 13 及以上 · 支持 Apple 芯片和 Intel。临时签名，未经 Apple 公证。</small>
+    <small data-for="mac" hidden data-en="macOS 13+ · Apple silicon and Intel. Ad hoc signed, not notarized by Apple.">macOS 13 及以上 · 支持 Apple 芯片和 Intel。临时签名，未经 Apple 公证。</small>
+    <details class="models">
+      <summary data-en="Offline voice models · China mirror">离线语音模型 · 国内镜像</summary>
+      <p data-en="Use Voice Settings to import a GGUF file. Keep the original filename. A matching engine is required.">下载所需的 GGUF 模型，在语音设置里导入原文件。请勿改名，首次使用还需安装对应引擎。</p>
+      <a rel="noreferrer" href="https://hf-mirror.com/cstr/qwen3-asr-0.6b-GGUF/resolve/9583ae4cc0f74c1d1fa0e82f85657dbf876deb30/qwen3-asr-0.6b-q4_k.gguf">Qwen3-ASR 0.6B · Q4 <small>669 MB ↓</small></a>
+      <a rel="noreferrer" href="https://hf-mirror.com/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf">Transcribe 2 Nano · Q8 <small>504 MB ↓</small></a>
+      <a href="https://github.com/AlexZander-666/Lefty/blob/v1.3.1/docs/licenses/Voice.md" target="_blank" rel="noreferrer" data-en="Engines, sources and SHA-256 ↗">对应引擎、原站与校验值 ↗</a>
+    </details>
     <div id="route-status" role="status" style="overflow-wrap:anywhere;margin:10px 0"></div>
     <button hidden type="button" id="cancel-download" data-en="Cancel download">取消下载</button>
     <a hidden id="save-zip" data-en="Save verified ZIP">保存已校验的 ZIP</a>

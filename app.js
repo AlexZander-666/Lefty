@@ -19,7 +19,17 @@
   const support = $('#support');
   const english = () => document.documentElement.lang === 'en';
   const t = (zh, en) => english() ? en : zh;
-  let platform = /Mac/.test(navigator.userAgentData?.platform || navigator.platform) ? 'mac' : 'win';
+  const system = navigator.userAgentData?.platform || navigator.platform || '';
+  let desktop = /Mac/.test(system) && !(navigator.maxTouchPoints > 1) ? 'mac' :
+    /Win/.test(system) ? 'win' : 'other';
+  let platform = desktop === 'other' ? 'source' : desktop;
+  // A new Mac release can predate the hourly CNB sync. Pin the verified
+  // mirror by digest and keep newer builds on their official URL until checked.
+  const mirrorMac = 'sha256:08d4bee68fe08accec7888d5a1d475faa2128b71c39fe37f0ff64d087572fb26';
+  const packageUrl = file => file.name.endsWith('-macos-universal.zip') && file.digest !== mirrorMac
+    ? file.url : domestic(file);
+  const suspended = file => file?.digest === 'sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47' ||
+    file?.name === 'Lefty-native-v0.3.0-win-x64.zip';
   let timer, attempt = 0;
 
   function resetCopy() {
@@ -52,23 +62,38 @@
 
   function selectPlatform(os) {
     platform = os;
+    if (os !== 'source') desktop = os;
+    document.documentElement.dataset.desktop = desktop;
+    const mac = desktop === 'mac';
+    for (const node of [...all('[data-direct]'), ...links]) {
+      const key = node.dataset.direct || node.dataset.package;
+      node.hidden = !files[key] || (key !== 'source' && (desktop === 'other' || (key === 'mac') !== mac));
+    }
+    for (const node of all('[data-for]')) node.hidden = node.dataset.for !== desktop;
+    $('#mac-note').hidden = !mac || !!files.mac;
+    $('#lite-note').hidden = desktop !== 'win' || !!files.lite;
+    $('#watch span').textContent = mac ? t('Mac 指南','Mac guide') : t('视频教程','Tutorial');
+    $('#watch').setAttribute('aria-controls',mac ? 'reader' : 'tutorial');
     resetCopy();
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
-    const mac = os === 'mac' || (os === 'source' && /Mac/.test(navigator.platform));
     const file = files[os] || (os === 'win' && files.lite);
     const target = os === 'source' ? files.source?.url || github + '/releases/latest'
-      : file ? domestic(file) : 'https://cnb.cool/lefty-downloads/lefty/-/releases';
+      : file ? packageUrl(file) : 'https://cnb.cool/lefty-downloads/lefty/-/releases';
     command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + target + '"';
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
 
   function showPackages(items) {
     if (!items.source) return;
+    if (suspended(items.lite)) delete items.lite;
     files = items;
     for (const direct of all('[data-direct]')) {
       const file = files[direct.dataset.direct];
       direct.hidden = !file;
-      if (file) direct.href = domestic(file);
+      if (file) {
+        direct.href = packageUrl(file);
+        if (direct.dataset.direct === 'mac') direct.textContent = 'macOS ' + file.tag.replace(/^v/, '');
+      }
       else direct.removeAttribute('href');
     }
     for (const link of links) {
@@ -79,12 +104,10 @@
         link.removeAttribute('href');
         continue;
       }
-      link.href = key === 'source' ? file.url : domestic(file);
+      link.href = key === 'source' ? file.url : packageUrl(file);
       link.rel = 'noreferrer';
       link.querySelector('small').textContent = file.tag;
     }
-    $('#lite-note').hidden = !files.lite || files.lite.tag.startsWith('native-');
-    $('#mac-note').hidden = !!files.mac;
     selectPlatform(platform);
   }
   async function refreshRelease() {
@@ -109,7 +132,7 @@
   }
 
   async function start(file) {
-    if (active || !file) return;
+    if (active || !file || suspended(file)) return;
     const controller = new AbortController();
     active = controller;
     manual.hidden = false;
@@ -188,14 +211,14 @@
       "tag_name": "native-v0.3.0"
     },
     {
-      "tag_name": "v1.3",
-      "published_at": "2026-12-15T17:13:04Z",
+      "tag_name": "v1.3.1",
+      "published_at": "2026-12-16T13:19:23Z",
       "prerelease": false,
       "assets": [
         {
-          "digest": "sha256:e7e994afa4e6b408ed75993ee98f87b5364366b0b7035c9e80f64de5c0ce86f4",
-          "name": "Lefty-v1.3-macos-universal.zip",
-          "size": 3067882,
+          "digest": "sha256:08d4bee68fe08accec7888d5a1d475faa2128b71c39fe37f0ff64d087572fb26",
+          "name": "Lefty-v1.3.1-macos-universal.zip",
+          "size": 3149860,
           "state": "uploaded"
         }
       ]
@@ -263,6 +286,7 @@
   const tutorial = $('#tutorial');
   const video = $('#tutorial video');
   $('#watch').onclick = () => {
+    if (desktop === 'mac') { location.hash = '#features'; return; }
     tutorial.showModal();
     $('#tutorial a').hidden = true;
     video.play().catch(error => {
@@ -289,8 +313,8 @@
   function showPage(navigate = false) {
     const current = page();
     const home = current === 'home';
-    const preview = location.hash === '#preview';
-    $('#guide').hidden = preview;
+    const preview = desktop !== 'mac' && location.hash === '#preview';
+    $('#guide').hidden = preview || desktop === 'mac';
     $('#preview').hidden = !preview;
     for (const link of all('.editions a')) {
       if (link.hash === (preview ? '#preview' : '#features')) link.setAttribute('aria-current', 'page');
