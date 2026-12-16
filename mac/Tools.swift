@@ -682,6 +682,17 @@ final class DraftTools: NSView, NSTextFieldDelegate {
             button.isBordered = false
             button.alignment = .left
             button.cell?.lineBreakMode = .byTruncatingTail
+            if !editing {
+                button.wantsLayer = true
+                button.layer?.backgroundColor = desk.style.paper.cgColor
+                button.layer?.cornerRadius = 7
+                button.layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0
+                button.layer?.borderColor = desk.style.ink.cgColor
+                button.attributedTitle = NSAttributedString(string: "  " + candidate.label, attributes: [
+                    .foregroundColor: desk.style.ink, .font: NSFont.systemFont(ofSize: 13)
+                ])
+                button.setAccessibilityLabel(candidate.label)
+            }
             button.tag = i
             choices.addSubview(button)
         }
@@ -978,7 +989,13 @@ final class RegionSelection {
                     }
                 }
             }
-            let hint = gesture == nil ? status : ""
+            var hint = gesture == nil ? status : ""
+            if adjusting, let selection {
+                let scale = window?.backingScaleFactor ?? 1
+                let size = "\(Int(region.width * scale)) × \(Int(region.height * scale)) px"
+                let keys = selection.style.l("回车确认   Esc 取消", "Return to capture   Esc to cancel")
+                hint = [size, hint, keys].filter { !$0.isEmpty }.joined(separator: "    ")
+            }
             if !hint.isEmpty {
                 let text = hint as NSString
                 let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium),
@@ -1247,7 +1264,8 @@ final class CaptureSession {
                               completion: @escaping @MainActor @Sendable (CGImage?) -> Void) {
         // A main-actor task awaiting the nested modal loop can be delayed until
         // the dialog closes. Arm the delay directly in both AppKit modes.
-        let timer = Timer(timeInterval: area.delayed ? 3 : 0.12, repeats: false) { [weak self] _ in
+        let fireDate = Date(timeIntervalSinceNow: area.delayed ? 3 : 0.12)
+        let timer = Timer(fire: fireDate, interval: 0, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.still == id else { return }
                 self.delay = nil
@@ -1326,16 +1344,16 @@ private final class SnapshotPanel: NSPanel {
         text.textContainerInset = NSSize(width: 6, height: 6)
         text.isVerticallyResizable = true
         text.isHorizontallyResizable = false
-        text.maxSize = NSSize(width: .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        text.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: .greatestFiniteMagnitude)
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         text.textContainer?.widthTracksTextView = true
         text.autoresizingMask = [.width]
         scroll.documentView = text
         contentView?.addSubview(scroll)
         var right: CGFloat = 474
-        for action in [LeftyCommand.copyText, .copyImage, .pinCapture, .annotate] where desk.shortcuts.enabled(action) {
-            let button = StudioButton(frame: CGRect(x: right-108, y: 17, width: 108, height: 36))
-            right -= 116
+        for action in [LeftyCommand.copyText, .copyImage, .pinCapture, .annotate, .saveCapture] where desk.shortcuts.enabled(action) {
+            let button = StudioButton(frame: CGRect(x: right-86, y: 17, width: 86, height: 36))
+            right -= 93
             button.style = style
             button.isBordered = false
             button.primary = action == .copyImage
@@ -1380,9 +1398,16 @@ private final class SnapshotPanel: NSPanel {
         case .copyText:
             let range = text.selectedRange()
             item = (range.length == 0 ? text.string : (text.string as NSString).substring(with: range)) as NSString
+        case .saveCapture:
+            guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            do { try CaptureEditor.savePNG(source) }
+            catch { status.stringValue = desk.style.l("存储失败。", "Save failed.") }
+            return
         case .annotate:
-            guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                  let edited = CaptureEditor(source, style: desk.style).run() else { return }
+            guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+            orderOut(nil)
+            defer { if dismissed != nil { makeKeyAndOrderFront(nil) } }
+            guard let edited = CaptureEditor(source, style: desk.style).run() else { return }
             displayImage(edited, scale: CGFloat(source.width)/image.size.width)
             return
         default: return
@@ -1395,8 +1420,11 @@ private final class SnapshotPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { close() }
     override func close() {
         generation = UUID()
+        text.string = ""
+        preview.image = nil
         super.close()
         dismissed?(self)
+        dismissed = nil
     }
 }
 

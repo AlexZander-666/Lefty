@@ -45,9 +45,12 @@ final class VoiceResultPanel: NSWindowController, NSWindowDelegate {
         scroll.backgroundColor = style.layer
         contents.frame = scroll.contentView.bounds
         contents.autoresizingMask = [.width]
+        contents.minSize = NSSize(width: 0, height: scroll.contentSize.height)
+        contents.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         contents.isEditable = false
         contents.isRichText = false
         contents.isVerticallyResizable = true
+        contents.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         contents.textContainer?.widthTracksTextView = true
         contents.textContainerInset = NSSize(width: 8, height: 10)
         contents.font = .systemFont(ofSize: 15)

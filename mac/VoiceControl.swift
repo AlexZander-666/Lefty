@@ -158,7 +158,8 @@ final class VoiceControl: NSObject {
             feedback(style.l("另一份草稿正在听写。", "Dictation is active in another draft."))
             return
         }
-        guard !editor.hasMarkedText(), editor.isEditable, editor.selectedRanges.count == 1 else { return }
+        guard !editor.hasMarkedText(), (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
+              editor.isEditable, editor.selectedRanges.count == 1 else { return }
         let selection = VoiceSelection.load()
         guard let engine = VoiceFile.engine, engine.present(in: selection.folder),
               VoiceFile.catalog.contains(where: { $0.id == selection.resolved && $0.present(in: selection.folder) })

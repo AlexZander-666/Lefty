@@ -246,8 +246,8 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
     private let color = NSPopUpButton(frame: .zero, pullsDown: false)
     private let actions = NSPopUpButton(frame: .zero, pullsDown: true)
     private let note = NSTextField(labelWithString: "")
-    private let undoButton = NSButton()
-    private let redoButton = NSButton()
+    private let undoButton = StudioButton(frame: .zero)
+    private let redoButton = StudioButton(frame: .zero)
     private var output: CGImage?
     private let inks: [NSColor] = [.systemRed, .systemOrange, .systemGreen, .systemBlue, .black, .white]
 
@@ -301,10 +301,15 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         scroll.minMagnification = 0.01
         scroll.maxMagnification = 8
         let l = style.l
-        func button(_ title: String, _ action: Selector, _ supplied: NSButton? = nil) -> NSButton {
-            let control = supplied ?? NSButton()
+        func button(_ title: String, _ action: Selector, _ supplied: StudioButton? = nil) -> StudioButton {
+            let control = supplied ?? StudioButton(frame: .zero)
             control.title = title
-            control.bezelStyle = .rounded
+            control.style = style
+            control.isBordered = false
+            control.setAccessibilityLabel(title)
+            let measured = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
+            control.widthAnchor.constraint(greaterThanOrEqualToConstant: max(30, ceil(measured.width) + 16)).isActive = true
+            control.heightAnchor.constraint(equalToConstant: 28).isActive = true
             control.target = self
             control.action = action
             return control
@@ -348,6 +353,7 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         foot.addArrangedSubview(button(l("存储…", "Save…"), #selector(saveImage)))
         foot.addArrangedSubview(button(l("取消  Esc", "Cancel  Esc"), #selector(cancelEdit)))
         let apply = button(l("应用并识别  ↩", "Apply & OCR  ↩"), #selector(apply))
+        apply.primary = true
         apply.keyEquivalent = "\r"
         foot.addArrangedSubview(apply)
         canvas.onChange = { [weak self] message in self?.refresh(message) }
