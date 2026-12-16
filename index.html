@@ -8,7 +8,8 @@
   <title>左助 · Léfty</title>
   <link rel="icon" href="mark.svg?v=bolt16">
   <link rel="stylesheet" href="style.css?v=bolt16">
-  <script defer src="app.js?v=bolt16-download1"></script>
+  <script defer src="downloads.js?v=mirror1"></script>
+  <script defer src="app.js?v=mirror1"></script>
   <script defer src="galaxy.js"></script>
 </head>
 <body>
@@ -43,7 +44,7 @@
         </div>
         <div class="command">
           <span aria-hidden="true">$</span>
-          <code id="command" tabindex="0">explorer.exe "https://github.com/AlexZander-666/Lefty/releases/download/v1.3/Lefty-v1.3-win-x64.zip"</code>
+          <code id="command" tabindex="0">explorer.exe "https://alexzander-666.github.io/Lefty/#download-win"</code>
           <button type="button" id="copy"><svg><use href="#copy-icon"/></svg><span aria-live="polite">复制</span></button>
         </div>
       </div>
@@ -164,14 +165,25 @@
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <h2 id="help-title" data-en="Direct downloads">直接下载</h2>
+    <small data-en="Auto-select · CNB / GH-Proxy · SHA-256 verification">自动选线 · CNB / GH-Proxy · 校验 SHA-256</small>
+    <a href="https://cnb.cool/lefty-downloads/lefty/-/releases" target="_blank" rel="noreferrer" data-en="China mirror ↗">国内镜像站 ↗</a>
     <div class="downloads" aria-live="polite">
-      <a id="release-link" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest release on GitHub">在 GitHub 查看最新版</a>
-      <a hidden data-package="win-x64"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small></small></a>
-      <a hidden data-package="win-x64-lite"><span data-en="Windows 11 x64 · Lite">Windows 11 x64 · 轻量版</span><small></small></a>
-      <a hidden data-package="macos-universal"><span data-en="macOS 13+ · Universal">macOS 13+ · 通用版</span><small></small></a>
-      <a hidden data-package="source"><span data-en="Source code · ZIP">源码 · ZIP</span><small></small></a>
+      <a hidden data-package="win"><span data-en="Windows x64 · Full">Windows x64 · 完整版</span><small></small></a>
+      <a hidden data-package="lite"><span data-en="Windows x64 · Lite">Windows x64 · 轻量版</span><small></small></a>
+      <a hidden data-package="translation"><span data-en="Offline translation">独立翻译组件</span><small></small></a>
+      <a hidden data-package="mac"><span data-en="macOS · Universal">macOS · 通用版</span><small></small></a>
+      <a hidden data-package="source"><span data-en="Source code · GitHub">源码 · GitHub</span><small></small></a>
     </div>
-    <small hidden id="lite-note" data-en="Lite requires .NET 8 Desktop Runtime x64.">轻量版需 .NET 8 桌面运行时 x64。</small>
+    <small hidden id="lite-note" data-en="Lite requires .NET 8 Desktop Runtime x64.">精简版需 .NET 8 桌面运行时 x64。</small>
+    <small hidden id="mac-note" data-en="The macOS package has not been published yet.">Mac 安装包暂未发布。</small>
+    <div id="route-status" role="status" style="overflow-wrap:anywhere;margin:10px 0"></div>
+    <button hidden type="button" id="cancel-download" data-en="Cancel download">取消下载</button>
+    <a hidden id="save-zip" data-en="Save verified ZIP">保存已校验的 ZIP</a>
+    <div hidden id="manual" style="margin-top:12px">
+      <small data-en="Direct links (manual verification)">手动直链（需自行校验）</small>
+      <a id="domestic" target="_blank" rel="noreferrer">腾讯 CNB</a> ·
+      <a id="official" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
   </dialog>
 </body>
 </html>

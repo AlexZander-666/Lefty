@@ -5,10 +5,13 @@
   const description = $('meta[name="description"]');
   const chineseDescription = description.content;
   const github = 'https://github.com/' + repo;
-  const suffixes = { win: 'win-x64', mac: 'macos-universal', source: 'source' };
+  const {catalog, receive, domestic} = window.LeftyDownloads;
   const links = all('#download [data-package]');
-  const latest = github + '/releases/latest';
   const command = $('#command');
+  const note = $('#route-status');
+  const cancel = $('#cancel-download');
+  const manual = $('#manual');
+  let active, files = {}, generation = 0;
   const copy = $('#copy');
   const language = $('#language');
   const reader = $('#reader');
@@ -50,70 +53,126 @@
   function selectPlatform(os) {
     platform = os;
     resetCopy();
-    const link = [...links].find(a => !a.hidden && a.dataset.package === suffixes[os]);
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
     const mac = os === 'mac' || (os === 'source' && /Mac/.test(navigator.platform));
-    command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + (link?.href || latest) + '"';
+    const target = os === 'source' ? files.source?.url || github + '/releases/latest'
+      : 'https://alexzander-666.github.io/Lefty/#download-' + os;
+    command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + target + '"';
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
-  function showRelease(tag, assets) {
-    $('#lite-note').hidden = true;
-    const releaseNumber = tag.replace(/^v/, '');
-    let binaries = 0;
+
+  function showPackages(items) {
+    if (!items.source) return;
+    files = items;
     for (const link of links) {
-      const suffix = link.dataset.package;
-      link.hidden = true;
-      link.removeAttribute('href');
-      if (suffix === 'source') {
-        link.href = github + '/archive/refs/tags/' + tag + '.zip';
-      } else {
-        const matches = assets.filter(asset => asset.state === 'uploaded' && asset.size > 0 &&
-          ['Lefty', 'ZBW', 'Luobi'].some(name =>
-            asset.name === name + '-v' + releaseNumber + '-' + suffix + '.zip' ||
-            asset.name === name + '-' + releaseNumber + '-' + suffix + '.zip'));
-        if (matches.length !== 1) continue;
-        link.href = github + '/releases/download/' + tag + '/' + matches[0].name;
-        binaries++;
-        if (suffix === 'win-x64-lite') $('#lite-note').hidden = false;
+      const key = link.dataset.package;
+      const file = files[key];
+      link.hidden = !file;
+      if (!file) {
+        link.removeAttribute('href');
+        continue;
       }
-      link.querySelector('small').textContent = tag;
-      link.hidden = false;
+      link.href = file.url;
+      link.querySelector('small').textContent = file.tag;
     }
-    $('#release-link').hidden = binaries > 0;
+    $('#lite-note').hidden = !files.lite || files.lite.tag.startsWith('native-');
+    $('#mac-note').hidden = !!files.mac;
     selectPlatform(platform);
   }
-  // Keep a verified version available even when the release API is unreachable.
-  showRelease('v1.3', [{name: 'Lefty-v1.3-win-x64.zip', state: 'uploaded', size: 194853783}]);
-  $('#release-link').hidden = false;
-  let request;
   async function refreshRelease() {
-    request?.abort();
+    const id = ++generation;
     const controller = new AbortController();
-    request = controller;
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let newest = {date:Date.parse('2026-12-16T11:33:15Z'),index:-1};
+    await Promise.all(['downloads.json','https://api.github.com/repos/' + repo + '/releases?per_page=100'].map(async (url,index) => {
+      try {
+        const response = await fetch(url, {cache:'no-store', signal:controller.signal, credentials:'omit'});
+        if (!response.ok) return;
+        const rows = await response.json();
+        if (!Array.isArray(rows) || id !== generation) return;
+        const items = catalog(rows);
+        if (!items.source) return;
+        const date = Date.parse(rows.find(r => r.tag_name === items.source.tag).published_at);
+        if (date > newest.date || (date === newest.date && index > newest.index)) {
+          newest = {index,date};
+          showPackages(items);
+        }
+      } catch {
+        // The embedded release is usable without either metadata endpoint.
+      }
+    }));
+    clearTimeout(timer);
+  }
+
+  async function start(file) {
+    if (active || !file) return;
+    const controller = new AbortController();
+    active = controller;
+    manual.hidden = false;
+    $('#domestic').href = domestic(file);
+    $('#official').href = file.url;
+    cancel.hidden = false;
+    $('#save-zip').hidden = true;
     try {
-      const response = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
-        cache: 'no-store', signal: controller.signal
+      const bytes = await receive(file,controller.signal,(host,percent) => {
+        note.textContent = file.name + ' · ' + host + ' · ' +
+          (percent === 100 ? t('校验中…','Verifying…') : percent + '%');
       });
-      if (!response.ok) return;
-      const {tag_name: tag, assets, prerelease, draft} = await response.json();
-      if (controller.signal.aborted || prerelease || draft || !Array.isArray(assets) ||
-          !assets.every(a => a && typeof a.name === 'string') ||
-          typeof tag !== 'string' || !/^v?\d+(?:\.\d+){1,3}$/.test(tag)) return;
-      showRelease(tag, assets);
+      if (controller.signal.aborted) return;
+      const save = $('#save-zip');
+      const url = URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+      save.href = url;
+      save.download = file.name;
+      save.hidden = false;
+      note.textContent = file.name + t(' · SHA-256 校验通过',' · SHA-256 verified');
+      save.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+        if (save.href === url) save.hidden = true;
+      }, 120000);
     } catch {
-      // Keep the last known links.
+      note.textContent = controller.signal.aborted ? t('已取消下载','Download cancelled') :
+        t('自动下载未通过，请选择下方直链。','Automatic download failed. Choose a direct link below.');
     } finally {
-      clearTimeout(timeout);
+      active = null;
+      cancel.hidden = true;
     }
   }
+  cancel.onclick = () => active?.abort();
+  download.onclose = () => {
+    active?.abort();
+    manual.hidden = true;
+    note.textContent = '';
+    $('#save-zip').hidden = true;
+  };
+  for (const link of links) link.onclick = event => {
+    if (link.dataset.package === 'source' || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    start(files[link.dataset.package]);
+  };
   $('#version').onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     download.showModal();
-    return refreshRelease();
+    refreshRelease();
   };
-  refreshRelease();
+  showPackages(catalog([{"assets":[{"digest":"sha256:60c710ce6521e712aa843d932d6ab8b66440f0b23f8980a1d37b20d13aff8049","name":"Lefty-native-v0.3.0-win-x64-full.zip","size":125367035,"state":"uploaded"},{"digest":"sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47","name":"Lefty-native-v0.3.0-win-x64.zip","size":1976434,"state":"uploaded"},{"digest":"sha256:b88a97983af3a6b7ef1a941ef165ed68dc1e80ab77837ebc1ad292ebbc93d3dc","name":"Lefty-Translation-win-x64.zip","size":123389669,"state":"uploaded"}],"prerelease":false,"published_at":"2026-12-16T11:33:15Z","tag_name":"native-v0.3.0"}]));
+  const ready = refreshRelease();
+  async function requestedDownload() {
+    const key = location.hash.match(/^#download-(win|mac)$/)?.[1];
+    if (!key) return;
+    history.replaceState(null,'',location.pathname + location.search + '#home');
+    selectPlatform(key);
+    download.showModal();
+    note.textContent = t('正在查找版本…','Checking releases…');
+    await Promise.race([ready,new Promise(resolve => setTimeout(resolve,3000))]);
+    if (!download.open || active) return;
+    const file = files[key] || (key === 'win' && files.lite);
+    if (file) start(file);
+    else note.textContent = t('当前平台暂未发布安装包。','No package is published for this platform yet.');
+  }
+  window.addEventListener('hashchange', requestedDownload);
+  requestedDownload();
   const supportKey = 'lefty.support.v1';
   const status = $('#support-status');
   let vote = '', sending = false;
