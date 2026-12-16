@@ -55,8 +55,9 @@
     resetCopy();
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
     const mac = os === 'mac' || (os === 'source' && /Mac/.test(navigator.platform));
+    const file = files[os] || (os === 'win' && files.lite);
     const target = os === 'source' ? files.source?.url || github + '/releases/latest'
-      : 'https://alexzander-666.github.io/Lefty/#download-' + os;
+      : file ? domestic(file) : 'https://cnb.cool/lefty-downloads/lefty/-/releases';
     command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + target + '"';
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
@@ -72,7 +73,8 @@
         link.removeAttribute('href');
         continue;
       }
-      link.href = file.url;
+      link.href = key === 'source' ? file.url : domestic(file);
+      link.rel = 'noreferrer';
       link.querySelector('small').textContent = file.tag;
     }
     $('#lite-note').hidden = !files.lite || files.lite.tag.startsWith('native-');
@@ -83,20 +85,16 @@
     const id = ++generation;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
-    let newest = {date:Date.parse('2026-12-16T11:33:15Z'),index:-1};
+    const sources = [bundled];
     await Promise.all(['downloads.json','https://api.github.com/repos/' + repo + '/releases?per_page=100'].map(async (url,index) => {
       try {
         const response = await fetch(url, {cache:'no-store', signal:controller.signal, credentials:'omit'});
         if (!response.ok) return;
         const rows = await response.json();
         if (!Array.isArray(rows) || id !== generation) return;
-        const items = catalog(rows);
-        if (!items.source) return;
-        const date = Date.parse(rows.find(r => r.tag_name === items.source.tag).published_at);
-        if (date > newest.date || (date === newest.date && index > newest.index)) {
-          newest = {index,date};
-          showPackages(items);
-        }
+        // Merge per platform. Cached metadata may predate a later Mac upload.
+        sources[index + 1] = rows;
+        showPackages(catalog(sources.slice().reverse().flat()));
       } catch {
         // The embedded release is usable without either metadata endpoint.
       }
@@ -146,7 +144,8 @@
     $('#save-zip').hidden = true;
   };
   for (const link of links) link.onclick = event => {
-    if (link.dataset.package === 'source' || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!$('#auto-route').checked || link.dataset.package === 'source' ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     start(files[link.dataset.package]);
   };
@@ -156,7 +155,47 @@
     download.showModal();
     refreshRelease();
   };
-  showPackages(catalog([{"assets":[{"digest":"sha256:60c710ce6521e712aa843d932d6ab8b66440f0b23f8980a1d37b20d13aff8049","name":"Lefty-native-v0.3.0-win-x64-full.zip","size":125367035,"state":"uploaded"},{"digest":"sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47","name":"Lefty-native-v0.3.0-win-x64.zip","size":1976434,"state":"uploaded"},{"digest":"sha256:b88a97983af3a6b7ef1a941ef165ed68dc1e80ab77837ebc1ad292ebbc93d3dc","name":"Lefty-Translation-win-x64.zip","size":123389669,"state":"uploaded"}],"prerelease":false,"published_at":"2026-12-16T11:33:15Z","tag_name":"native-v0.3.0"}]));
+  const bundled = [
+    {
+      "assets": [
+        {
+          "digest": "sha256:60c710ce6521e712aa843d932d6ab8b66440f0b23f8980a1d37b20d13aff8049",
+          "name": "Lefty-native-v0.3.0-win-x64-full.zip",
+          "size": 125367035,
+          "state": "uploaded"
+        },
+        {
+          "digest": "sha256:3a9672b898cf61daacc3c8c1132dc546b69cd47a4fd1fccf8b192e75d7840a47",
+          "name": "Lefty-native-v0.3.0-win-x64.zip",
+          "size": 1976434,
+          "state": "uploaded"
+        },
+        {
+          "digest": "sha256:b88a97983af3a6b7ef1a941ef165ed68dc1e80ab77837ebc1ad292ebbc93d3dc",
+          "name": "Lefty-Translation-win-x64.zip",
+          "size": 123389669,
+          "state": "uploaded"
+        }
+      ],
+      "prerelease": false,
+      "published_at": "2026-12-16T11:33:15Z",
+      "tag_name": "native-v0.3.0"
+    },
+    {
+      "tag_name": "v1.3",
+      "published_at": "2026-12-15T17:13:04Z",
+      "prerelease": false,
+      "assets": [
+        {
+          "digest": "sha256:e7e994afa4e6b408ed75993ee98f87b5364366b0b7035c9e80f64de5c0ce86f4",
+          "name": "Lefty-v1.3-macos-universal.zip",
+          "size": 3067882,
+          "state": "uploaded"
+        }
+      ]
+    }
+  ];
+  showPackages(catalog(bundled));
   const ready = refreshRelease();
   async function requestedDownload() {
     const key = location.hash.match(/^#download-(win|mac)$/)?.[1];
