@@ -5,7 +5,9 @@
   const description = $('meta[name="description"]');
   const chineseDescription = description.content;
   const github = 'https://github.com/' + repo;
-  const patterns = { win: '*-win-x64.zip', mac: '*-macos-universal.zip' };
+  const suffixes = { win: 'win-x64', mac: 'macos-universal', source: 'source' };
+  const links = all('#download [data-package]');
+  const latest = github + '/releases/latest';
   const command = $('#command');
   const copy = $('#copy');
   const language = $('#language');
@@ -48,27 +50,46 @@
   function selectPlatform(os) {
     platform = os;
     resetCopy();
-    const pattern = patterns[os];
+    const link = [...links].find(a => !a.hidden && a.dataset.package === suffixes[os]);
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
-    command.textContent = 'gh release download -R ' + repo +
-      (pattern ? ' -p "' + pattern + '"' : ' --archive zip');
+    const mac = os === 'mac' || (os === 'source' && /Mac/.test(navigator.platform));
+    command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + (link?.href || latest) + '"';
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
+  function showRelease(tag, assets) {
+    $('#lite-note').hidden = true;
+    const releaseNumber = tag.replace(/^v/, '');
+    let binaries = 0;
+    for (const link of links) {
+      const suffix = link.dataset.package;
+      link.hidden = true;
+      link.removeAttribute('href');
+      if (suffix === 'source') {
+        link.href = github + '/archive/refs/tags/' + tag + '.zip';
+      } else {
+        const matches = assets.filter(asset => asset.state === 'uploaded' && asset.size > 0 &&
+          ['Lefty', 'ZBW', 'Luobi'].some(name =>
+            asset.name === name + '-v' + releaseNumber + '-' + suffix + '.zip' ||
+            asset.name === name + '-' + releaseNumber + '-' + suffix + '.zip'));
+        if (matches.length !== 1) continue;
+        link.href = github + '/releases/download/' + tag + '/' + matches[0].name;
+        binaries++;
+        if (suffix === 'win-x64-lite') $('#lite-note').hidden = false;
+      }
+      link.querySelector('small').textContent = tag;
+      link.hidden = false;
+    }
+    $('#release-link').hidden = binaries > 0;
+    selectPlatform(platform);
+  }
+  // Keep a verified version available even when the release API is unreachable.
+  showRelease('v1.3', [{name: 'Lefty-v1.3-win-x64.zip', state: 'uploaded', size: 194853783}]);
+  $('#release-link').hidden = false;
   let request;
-  $('#version').onclick = async event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
+  async function refreshRelease() {
     request?.abort();
     const controller = new AbortController();
     request = controller;
-    const links = all('#download [data-package]');
-    for (const link of links) {
-      link.hidden = true;
-      link.removeAttribute('href');
-    }
-    $('#release-link').hidden = false;
-    $('#lite-note').hidden = true;
-    download.showModal();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
@@ -77,33 +98,22 @@
       if (!response.ok) return;
       const {tag_name: tag, assets, prerelease, draft} = await response.json();
       if (controller.signal.aborted || prerelease || draft || !Array.isArray(assets) ||
-          !/^v?\d+(?:\.\d+){1,3}$/.test(tag)) return;
-      const releaseNumber = tag.replace(/^v/, '');
-      let binaries = 0;
-      for (const link of links) {
-        const suffix = link.dataset.package;
-        if (suffix === 'source') {
-          link.href = github + '/archive/refs/tags/' + tag + '.zip';
-        } else {
-          const matches = assets.filter(asset => asset.state === 'uploaded' && asset.size > 0 &&
-            ['Lefty', 'ZBW', 'Luobi'].some(name =>
-              asset.name === name + '-v' + releaseNumber + '-' + suffix + '.zip' ||
-              asset.name === name + '-' + releaseNumber + '-' + suffix + '.zip'));
-          if (matches.length !== 1) continue;
-          link.href = github + '/releases/download/' + tag + '/' + matches[0].name;
-          binaries++;
-          if (suffix === 'win-x64-lite') $('#lite-note').hidden = false;
-        }
-        link.querySelector('small').textContent = tag;
-        link.hidden = false;
-      }
-      $('#release-link').hidden = binaries > 0;
+          !assets.every(a => a && typeof a.name === 'string') ||
+          typeof tag !== 'string' || !/^v?\d+(?:\.\d+){1,3}$/.test(tag)) return;
+      showRelease(tag, assets);
     } catch {
-      // Keep the latest release link visible if the API is unreachable or rate-limited.
+      // Keep the last known links.
     } finally {
       clearTimeout(timeout);
     }
+  }
+  $('#version').onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    download.showModal();
+    return refreshRelease();
   };
+  refreshRelease();
   const supportKey = 'lefty.support.v1';
   const status = $('#support-status');
   let vote = '', sending = false;

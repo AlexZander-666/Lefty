@@ -8,7 +8,7 @@
   <title>左助 · Léfty</title>
   <link rel="icon" href="mark.svg?v=bolt16">
   <link rel="stylesheet" href="style.css?v=bolt16">
-  <script defer src="app.js?v=bolt16"></script>
+  <script defer src="app.js?v=bolt16-download1"></script>
   <script defer src="galaxy.js"></script>
 </head>
 <body>
@@ -43,12 +43,12 @@
         </div>
         <div class="command">
           <span aria-hidden="true">$</span>
-          <code id="command" tabindex="0">gh release download -R AlexZander-666/Lefty -p "*-win-x64.zip"</code>
+          <code id="command" tabindex="0">explorer.exe "https://github.com/AlexZander-666/Lefty/releases/download/v1.3/Lefty-v1.3-win-x64.zip"</code>
           <button type="button" id="copy"><svg><use href="#copy-icon"/></svg><span aria-live="polite">复制</span></button>
         </div>
       </div>
       <div class="access">
-        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" aria-haspopup="dialog"><span data-en="Download latest">下载最新版</span> ↓</a>
+        <a id="version" href="https://github.com/AlexZander-666/Lefty/releases/latest" aria-haspopup="dialog"><span data-en="Direct downloads">直接下载</span> ↓</a>
         <button type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
@@ -163,7 +163,7 @@
   </dialog>
   <dialog id="download" aria-labelledby="help-title">
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
-    <h2 id="help-title" data-en="Download latest">下载最新版</h2>
+    <h2 id="help-title" data-en="Direct downloads">直接下载</h2>
     <div class="downloads" aria-live="polite">
       <a id="release-link" href="https://github.com/AlexZander-666/Lefty/releases/latest" target="_blank" rel="noopener noreferrer" data-en="Latest release on GitHub">在 GitHub 查看最新版</a>
       <a hidden data-package="win-x64"><span data-en="Windows 11 x64 · Standard">Windows 11 x64 · 标准版</span><small></small></a>
