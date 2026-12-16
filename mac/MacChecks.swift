@@ -177,6 +177,12 @@ func macChecks(arguments: [String]) throws {
               "editor tracks panel width")
     try snapshot("start")
     let adaptive = Desk(style: .standard)
+    guard let backing = adaptive.panel.contentView?.subviews.compactMap({ $0 as? PaperGlass }).first else {
+        throw OutlineError.invalid
+    }
+    try check(backing.isHidden == !PaperGlass.allowed && backing.hitTest(.zero) == nil &&
+              backing.blendingMode == .behindWindow && (backing.layer?.cornerRadius ?? 0) > 16,
+              "rounded workspace material respects contrast, transparency and pointer hit testing")
     let originalFrame = adaptive.panel.frame
     let manyLines = String(repeating: "一段文字。 A wrapped line.\n", count: 48)
     adaptive.insert(manyLines)
@@ -353,6 +359,12 @@ func macChecks(arguments: [String]) throws {
     invalidKeys.favorites = [.voice, .voice]
     try check(invalidKeys.problem(.standard) != nil, "reject duplicate favorites")
     let catalog = VoiceFile.catalog
+    try check(catalog.allSatisfy { file in
+        if ["qwen", "nano8"].contains(file.id) {
+            return file.mirrorURL?.host == "hf-mirror.com" && file.mirrorURL?.path == file.url.path
+        }
+        return file.mirrorURL == nil
+    }, "voice mirrors keep pinned GGUF revisions and do not redirect engines")
     try check(Set(catalog.map(\.id)).isSuperset(of: ["arm", "intel", "qwen", "nano8"]) &&
               VoiceSelection.models == ["qwen", "nano8", "dual"] &&
               catalog.allSatisfy { $0.sha256.count == 64 && $0.url.scheme == "https" && $0.size > 0 },
@@ -698,7 +710,11 @@ func macChecks(arguments: [String]) throws {
                               button.attributedTitle.string == names[index] + "   ·   " + style.l("下载此模型", "Download model") &&
                               button.isEnabled && voiceView.bounds.contains(button.frame)
                       }, "plain speech model names with direct in-app downloads")
-            try check(packs.window?.backgroundColor == style.paper && packs.window?.isVisible == false &&
+            try check([voiceView, updateView].allSatisfy { view in
+                          view.subviews.compactMap { $0 as? PaperGlass }.contains {
+                              $0.isHidden == !PaperGlass.allowed && $0.frame == view.bounds
+                          }
+                      } && packs.window?.backgroundColor == style.paper && packs.window?.isVisible == false &&
                       packActions.count == 6 && packActions.filter(\.isEnabled).count == 3 &&
                       voiceView.subviews.compactMap({ $0 as? NSTextField }).allSatisfy {
                           !$0.stringValue.contains(" MB") && !$0.stringValue.contains("/Luobi/Voice")
@@ -974,8 +990,11 @@ func macChecks(arguments: [String]) throws {
         try check(Bundle.main.url(forResource: "Lefty", withExtension: "icns").flatMap { NSImage(contentsOf: $0) } != nil,
                   "the application bundle contains a readable Lefty icon")
     }
-    try check(!quick.hasDraft && !quick.panel.isVisible && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
-              "Quick Note stays hidden until requested")
+    let quickGlass = quick.panel.contentView as? NSVisualEffectView
+    try check(!quick.hasDraft && !quick.panel.isVisible && quick.mode == .write &&
+              quickGlass?.layer?.cornerRadius == 21 &&
+              quickGlass?.blendingMode == (PaperGlass.allowed ? .behindWindow : .withinWindow),
+              "Quick Note stays hidden until requested and respects system transparency settings")
     let leftScreen = CGRect(x: -1600, y: 140, width: 1600, height: 900)
     let placement = LaunchMark.placement(on: leftScreen)
     try check(LaunchMark.make(on: leftScreen, reduceMotion: true) == nil,

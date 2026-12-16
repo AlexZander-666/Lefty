@@ -46,14 +46,25 @@ final class DraftPanel: NSPanel {
 }
 
 private final class PaperView: NSView {
+    private let glass = PaperGlass(frame: .zero)
     private(set) var contour = NSBezierPath()
     private var contourShape: DraftShape?
     private var contourBounds = CGRect.null
-    var paper = NSColor.windowBackgroundColor
+    var paper = NSColor.windowBackgroundColor {
+        didSet { glass.configure(paper, enabled: contourShape == .round) }
+    }
     var edge = NSColor.separatorColor
 
     func updateContour(_ shape: DraftShape) {
         guard contourBounds != bounds || contourShape != shape else { return }
+        if glass.superview == nil { addSubview(glass, positioned: .below, relativeTo: nil) }
+        // Use the same circular arc as the hit path. A custom outline must
+        // never acquire a rectangular backdrop outside the user's drawing.
+        glass.configure(paper, enabled: shape == .round)
+        if shape == .round {
+            glass.frame = bounds.insetBy(dx: 1, dy: 1)
+            glass.layer?.cornerRadius = max(0, min(25, (bounds.height - 1) * 0.13) - 0.5)
+        }
         contourBounds = bounds
         contourShape = shape
         contour = shape.path(in: bounds.insetBy(dx: 0.5, dy: 0.5))
@@ -65,6 +76,7 @@ private final class PaperView: NSView {
         paper.setFill()
         contour.fill()
         edge.setStroke()
+        contour.lineJoinStyle = .round
         contour.lineWidth = 1
         contour.stroke()
     }

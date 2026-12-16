@@ -146,10 +146,7 @@ final class Quick: NSObject, NSTextViewDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.contentView = glass
         glass.material = .popover
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = 16
-        glass.layer?.cornerCurve = .continuous
-        glass.layer?.masksToBounds = true
+        glass.roundSurface(21, clip: true)
         glass.layer?.borderWidth = 1
         tint.wantsLayer = true
         tint.autoresizingMask = [.width, .height]
@@ -188,6 +185,8 @@ final class Quick: NSObject, NSTextViewDelegate {
         feedback.font = .systemFont(ofSize: 12)
         feedback.alignment = .center
         for child in [scroll, hint, feedback] as [NSView] { glass.addSubview(child) }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateGlass(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         apply(style)
     }
 
@@ -196,9 +195,6 @@ final class Quick: NSObject, NSTextViewDelegate {
         window.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         window.title = style.l("左助 · ", "Lefty · ") + LeftyCommand.write.name(style)
         mark.image = LuobiMark.image(21, label: style.l("左助", "Lefty"))
-        glass.layer?.borderColor = style.edge.withAlphaComponent(0.72).cgColor
-        highlight.colors = [NSColor.white.withAlphaComponent(style.dark ? 0.075 : 0.16).cgColor,
-                            NSColor.white.withAlphaComponent(0).cgColor]
         editor.textColor = style.ink
         editor.insertionPointColor = style.ink
         editor.setAccessibilityLabel(window.title)
@@ -231,20 +227,28 @@ final class Quick: NSObject, NSTextViewDelegate {
 
     @objc private func saveNote() { submit() }
 
+    // Change the compositor material on a mode or system preference change,
+    // never while measuring characters or drawing the insertion point.
+    @objc private func updateGlass(_ note: Notification? = nil) {
+        let frosted = PaperGlass.allowed
+        let blending: NSVisualEffectView.BlendingMode = frosted ? .behindWindow : .withinWindow
+        if glass.blendingMode != blending { glass.blendingMode = blending }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glass.layer?.borderColor = (frosted ? style.edge.withAlphaComponent(0.78) : style.secondary).cgColor
+        highlight.isHidden = !frosted
+        highlight.colors = [NSColor.white.withAlphaComponent(style.dark ? 0.075 : 0.16).cgColor,
+                            NSColor.white.withAlphaComponent(0).cgColor]
+        tint.layer?.backgroundColor = style.paper.withAlphaComponent(frosted ? (mode == .write ? 0.86 : 0.72) : 1).cgColor
+        CATransaction.commit()
+    }
+
     func prepare(_ next: Mode, refresh: Bool = false) {
         simulatedTyping.cancel()
         closeRevision(relayout: false)
         if mode != next { voice.leaveEditor() }
         mode = next
-        // Keep the live typing surface independent of the pixels behind it.
-        // Recent notes retain their translucent popover appearance.
-        let solid = mode == .write || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let blending: NSVisualEffectView.BlendingMode = solid ? .withinWindow : .behindWindow
-        if glass.blendingMode != blending { glass.blendingMode = blending }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        tint.layer?.backgroundColor = style.paper.withAlphaComponent(solid ? 1 : 0.60).cgColor
-        CATransaction.commit()
+        updateGlass()
         if !refresh || mode != .recent || !history.indices.contains(selected) { selected = 0 }
         wheelDelta = 0
         if !voice.active || mode == .recent { feedback.stringValue = "" }
@@ -522,8 +526,7 @@ final class Quick: NSObject, NSTextViewDelegate {
                 button.toolTip = copyHelp
                 button.setAccessibilityHelp(copyHelp)
             }
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 11
+            button.roundSurface(14)
             button.alignment = .left
             button.cell?.lineBreakMode = .byTruncatingTail
             button.frame = NSRect(x: 12, y: top - 46 - CGFloat(slot * 42), width: width - 24, height: 39)

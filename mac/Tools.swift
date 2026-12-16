@@ -171,8 +171,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         self.desk = desk
         self.quick = quick
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 12
+        roundSurface(16)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         closeButton.title = ""
         closeButton.target = self
@@ -182,8 +181,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
         for index in 0..<4 {
             let button = NSButton(title: "", target: self, action: #selector(operation(_:)))
             button.tag = index
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 8
+            button.roundSurface(11)
             button.isBordered = false
             operations.append(button)
             addSubview(button)
@@ -685,7 +683,7 @@ final class DraftTools: NSView, NSTextFieldDelegate {
             if !editing {
                 button.wantsLayer = true
                 button.layer?.backgroundColor = desk.style.paper.cgColor
-                button.layer?.cornerRadius = 7
+                button.roundSurface(10)
                 button.layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0
                 button.layer?.borderColor = desk.style.ink.cgColor
                 button.attributedTitle = NSAttributedString(string: "  " + candidate.label, attributes: [
@@ -794,7 +792,7 @@ final class CaptureControls: NSView {
         appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         wantsLayer = true
         layer?.backgroundColor = style.paper.cgColor
-        layer?.cornerRadius = 10
+        roundSurface(15)
         layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
         layer?.borderColor = (NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? style.ink : style.edge).cgColor
         let l = style.l
@@ -1005,7 +1003,7 @@ final class RegionSelection {
                 let origin = CGPoint(x: bounds.midX - size.width / 2, y: y)
                 NSColor.black.withAlphaComponent(0.8).setFill()
                 NSBezierPath(roundedRect: CGRect(origin: origin, size: size).insetBy(dx: -12, dy: -7),
-                             xRadius: 9, yRadius: 9).fill()
+                             xRadius: 13, yRadius: 13).fill()
                 text.draw(at: origin, withAttributes: attributes)
             }
         }
@@ -1321,17 +1319,19 @@ private final class SnapshotPanel: NSPanel {
         level = NSApp.modalWindow == nil ? .floating : .modalPanel
         appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         backgroundColor = style.paper
+        contentView = StudioPaper(frame: CGRect(x: 0, y: 0, width: 490, height: 246))
         preview.frame = CGRect(x: 16, y: 71, width: 176, height: 135)
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.wantsLayer = true
         preview.layer?.backgroundColor = style.layer.cgColor
-        preview.layer?.cornerRadius = 8
+        preview.roundSurface(13)
         contentView?.addSubview(preview)
         status.frame = CGRect(x: 16, y: 214, width: 458, height: 20)
         status.font = .systemFont(ofSize: 13, weight: .medium)
         status.textColor = style.secondary
         contentView?.addSubview(status)
         let scroll = NSScrollView(frame: CGRect(x: 204, y: 71, width: 270, height: 135))
+        scroll.roundSurface(13, clip: true)
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.backgroundColor = style.layer

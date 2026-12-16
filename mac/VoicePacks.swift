@@ -11,6 +11,13 @@ struct VoiceFile: Decodable {
     let size: Int64
     let sha256: String
 
+    var mirrorURL: URL? {
+        guard ["qwen", "nano8"].contains(id), url.scheme == "https", url.host == "huggingface.co",
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.host = "hf-mirror.com"
+        return parts.url
+    }
+
     static let catalog: [VoiceFile] = {
         guard let resource = Bundle.main.url(forResource: "voice", withExtension: "json"),
               let data = try? Data(contentsOf: resource),
@@ -147,7 +154,7 @@ final class VoiceModelButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         (cell?.isHighlighted == true ? style.edge : style.layer).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 13, yRadius: 13).fill()
         (model as NSString).draw(at: NSPoint(x: 12, y: 24), withAttributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: isEnabled ? style.ink : style.secondary
@@ -253,8 +260,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         icon.contentTintColor = style.ink
         add(icon, 24, 391, 30, 32)
         label(style.l("本机听写", "Offline dictation"), 65, 402, 463, title: true)
-        label(style.l("语音包来自 GitHub 和 Hugging Face，录音仅在本机处理。",
-                      "Packs come from GitHub and Hugging Face. Audio stays on this Mac."), 65, 381, 463)
+        label(style.l("模型优先从 HF Mirror 下载，录音仅在本机处理。",
+                      "Models use HF Mirror first. Audio stays on this Mac."), 65, 381, 463)
         rule(367)
         label(style.l("语音模型", "Speech model"), 24, 335, 300)
         label(style.l("识别语言", "Language"), 359, 335, 169)
@@ -382,7 +389,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         fetch(missing.isEmpty ? files : missing)
     }
 
-    private func fetch(_ files: [VoiceFile]) {
+    private func fetch(_ files: [VoiceFile], original: Bool = false) {
         guard let first = files.first else {
             progress.doubleValue = 1
             refresh(style.l("校验通过。", "Verified."))
@@ -391,7 +398,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         let generation = request
         progress.doubleValue = 0
         let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let job = transport.downloadTask(with: first.url) { [weak self] url, response, _ in
+        let mirror = original ? nil : first.mirrorURL
+        let job = transport.downloadTask(with: mirror ?? first.url) { [weak self] url, response, _ in
             let valid = (response as? HTTPURLResponse)?.statusCode == 200 && response?.url?.scheme == "https"
             var moved = false
             if valid, let url { do { try FileManager.default.moveItem(at: url, to: saved); moved = true } catch {} }
@@ -401,10 +409,11 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
                 self.timer?.invalidate()
                 self.task = nil
                 guard ok else {
+                    if mirror != nil { self.fetch(files, original: true); return }
                     self.refresh(self.style.l("下载失败，请重试或导入本地文件。", "Download failed. Retry or import a local file."))
                     return
                 }
-                self.verify(first, saved, temporary: true, next: Array(files.dropFirst()))
+                self.verify(first, saved, temporary: true, next: Array(files.dropFirst()), mirrored: mirror != nil)
             }
         }
         task = job
@@ -423,7 +432,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         RunLoop.main.add(watch, forMode: .common)
     }
 
-    private func verify(_ file: VoiceFile, _ source: URL, temporary: Bool, next: [VoiceFile]) {
+    private func verify(_ file: VoiceFile, _ source: URL, temporary: Bool, next: [VoiceFile], mirrored: Bool = false) {
         let generation = request
         let folder = selection.folder
         let operation = Task.detached(priority: .utility) {
@@ -438,6 +447,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             verification = nil
             switch result {
             case .success: fetch(next)
+            case .failure(VoiceError.invalidFile) where mirrored: fetch([file] + next, original: true)
             case .failure: refresh(style.l("校验或安装失败。请检查文件版本和磁盘空间。", "Could not verify or install. Check the file version and disk space."))
             }
         }

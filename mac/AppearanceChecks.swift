@@ -185,7 +185,7 @@ func appearanceChecks() throws {
         return light - dark > 0.45
     }
     let editor = AppearanceStudio(style: restored) { _ in }
-    guard let controls = editor.window?.contentView?.subviews,
+    guard let controls = editor.window?.contentView?.subviews.filter({ !($0 is PaperGlass) }),
           let apply = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title == "应用" }),
           let lang = controls.compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.label(forSegment: 0) == "中文" }) else {
         throw OutlineError.invalid

@@ -272,7 +272,7 @@ final class FavoriteButton: NSButton {
         guard let region, let context = NSGraphicsContext.current?.cgContext else {
             if pressed || draggingTool || dropTarget {
                 style.ink.withAlphaComponent(dropTarget ? 0.25 : draggingTool ? 0.18 : 0.08).setFill()
-                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10).fill()
             }
             super.draw(dirtyRect)
             return

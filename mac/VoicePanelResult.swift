@@ -43,6 +43,7 @@ final class VoiceResultPanel: NSWindowController, NSWindowDelegate {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.backgroundColor = style.layer
+        scroll.roundSurface(13, clip: true)
         contents.frame = scroll.contentView.bounds
         contents.autoresizingMask = [.width]
         contents.minSize = NSSize(width: 0, height: scroll.contentSize.height)

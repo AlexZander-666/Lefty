@@ -1,6 +1,8 @@
 # 左助 1.3 可选语音组件 · Optional voice packs
 
-普通输入、取词、截图均无需语音包。通过应用下载或导入下表所列原始文件，不要改名、解压或混用不同版本。安装一份对应平台的引擎和所需模型即可。下载只向 GitHub 或 Hugging Face 及其文件分发服务请求安装文件，录音不会随请求发送。
+普通输入、取词、截图均无需语音包。通过应用下载或导入下表所列原始文件，不要改名、解压或混用不同版本。安装一份对应平台的引擎和所需模型即可。模型优先使用 HF Mirror 国内镜像，原站为 Hugging Face，引擎来自 GitHub。录音不会随请求发送。
+
+国内模型镜像 · [Qwen3-ASR 0.6B Q4](https://hf-mirror.com/cstr/qwen3-asr-0.6b-GGUF/resolve/9583ae4cc0f74c1d1fa0e82f85657dbf876deb30/qwen3-asr-0.6b-q4_k.gguf) · [Transcribe 2 Nano Q8](https://hf-mirror.com/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf)。与原站使用相同的版本、文件长度和 SHA-256。
 
 Choose the engine for your platform and one or more model files. Import the original archive without unpacking it. Lefty verifies the file size and SHA-256 at installation and before recognition. Audio is sent to a disposable local process through a pipe.
 

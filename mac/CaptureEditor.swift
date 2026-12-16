@@ -268,7 +268,8 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         panel.minSize = NSSize(width: 690, height: 330)
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.backgroundColor = style.paper
-        let root = panel.contentView!
+        let root = StudioPaper(frame: CGRect(origin: .zero, size: area.size))
+        panel.contentView = root
         let top = NSStackView(), foot = NSStackView()
         for stack in [top, foot] {
             stack.orientation = .horizontal

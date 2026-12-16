@@ -1,10 +1,75 @@
 import AppKit
 
-// A macOS 26 offscreen capture can omit the sheet backing and the text in
-// glass controls. Draw the same opaque surfaces for live and cached views.
-final class StudioPaper: NSView {
+// Keep the backdrop below the labels and controls so AppKit does not apply
+// vibrancy to text or sampled images. The opaque parent is the print fallback.
+final class PaperGlass: NSVisualEffectView {
+    private let tint = NSView()
+    private var color: NSColor?
+    private var enabled = true
+    static var allowed: Bool {
+        !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency &&
+            !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        material = .popover
+        blendingMode = .behindWindow
+        state = .active
+        wantsLayer = true
+        layer?.masksToBounds = true
+        tint.frame = bounds
+        tint.autoresizingMask = [.width, .height]
+        tint.wantsLayer = true
+        addSubview(tint)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refresh(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func configure(_ paper: NSColor, enabled: Bool = true) {
+        guard color != paper || self.enabled != enabled else { return }
+        color = paper
+        self.enabled = enabled
+        refresh()
+    }
+
+    @objc private func refresh(_ notification: Notification? = nil) {
+        isHidden = !enabled || !Self.allowed
+        tint.layer?.backgroundColor = color?.withAlphaComponent(0.82).cgColor
+    }
+}
+
+extension NSView {
+    func roundSurface(_ radius: CGFloat, clip: Bool = false) {
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = radius
+        if clip { layer?.masksToBounds = true }
+    }
+}
+
+class StudioPaper: NSView {
+    private let glass = PaperGlass(frame: .zero)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        glass.frame = bounds
+        glass.autoresizingMask = [.width, .height]
+        addSubview(glass)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.isOpaque = false
+        glass.configure(window?.backgroundColor ?? .windowBackgroundColor)
+    }
     override func draw(_ dirtyRect: NSRect) {
-        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+        let paper = window?.backgroundColor ?? .windowBackgroundColor
+        glass.configure(paper)
+        paper.setFill()
         dirtyRect.fill()
     }
 }
@@ -24,7 +89,7 @@ final class StudioButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let color = primary && isEnabled ? style.ink : style.layer
         (cell?.isHighlighted == true ? style.edge : color).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11).fill()
         let ink = primary && isEnabled && cell?.isHighlighted != true ? style.paper : style.ink
         drawStudioLabel(title, in: bounds, ink: isEnabled ? ink : style.secondary)
     }
@@ -36,13 +101,13 @@ private final class StudioSegments: NSSegmentedControl {
     override func draw(_ dirtyRect: NSRect) {
         guard segmentCount > 0 else { return }
         style.layer.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
         let w = bounds.width / CGFloat(segmentCount)
         for i in 0..<segmentCount {
             let box = CGRect(x: CGFloat(i) * w, y: 0, width: w, height: bounds.height)
             if selectedSegment == i {
                 style.paper.setFill()
-                NSBezierPath(roundedRect: box.insetBy(dx: 2, dy: 2), xRadius: 7, yRadius: 7).fill()
+                NSBezierPath(roundedRect: box.insetBy(dx: 2, dy: 2), xRadius: 10, yRadius: 10).fill()
             }
             drawStudioLabel(label(forSegment: i) ?? "", in: box, ink: isEnabled ? style.ink : style.secondary)
         }

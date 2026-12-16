@@ -1,6 +1,8 @@
-# 左助 · Lefty 1.3.1 · macOS 通用版
+# 左助 · Lefty 1.3.2 · macOS 通用版
 
-[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.1)
+[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.2)
+
+1.3.2 使用更圆润的控件和轻度毛玻璃背景。开启系统「减少透明度」或「增强对比度」后使用实色。语音模型优先从 HF Mirror 获取，网络失败或校验不通过时尝试原站。手动下载地址和完整校验值见应用资源内的 Voice.md。
 
 右击菜单栏图标，在「设置」中管理快捷键、外观和离线听写。主图标和动图倒计时分别保存位置。快写按行高调整大小，换行时优先保持顶边不动。设置或听写期间仍可按 ⌃4 截图，截取静态图片与录制动图各有独立任务。系统视频录制由 macOS「截屏」管理。
 

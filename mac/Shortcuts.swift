@@ -543,12 +543,7 @@ struct RegisteredKeys<Handle> {
 
 // Draw both the live and offscreen surfaces. On macOS 26 the native glass
 // controls can depend on a window-server backdrop absent from cached views.
-private final class ShortcutPaper: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
-        dirtyRect.fill()
-    }
-
+private final class ShortcutPaper: StudioPaper {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if point.y >= bounds.maxY - 48 { window?.performDrag(with: event) }
@@ -579,7 +574,7 @@ private final class ModifierGroup: NSSegmentedControl {
             let box = CGRect(x: CGFloat(i) * width, y: 0, width: width, height: bounds.height).insetBy(dx: 2, dy: 0)
             let selected = isSelected(forSegment: i)
             (selected ? style.ink : style.layer).setFill()
-            NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill()
+            NSBezierPath(roundedRect: box, xRadius: 10, yRadius: 10).fill()
             drawKeyLabel(label(forSegment: i) ?? "", box: box, ink: selected ? style.paper : style.ink)
         }
     }
@@ -589,7 +584,7 @@ private final class KeyMenu: NSPopUpButton {
     var style = Appearance.standard
     override func draw(_ dirtyRect: NSRect) {
         style.layer.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
         drawKeyLabel(titleOfSelectedItem ?? "", box: bounds.offsetBy(dx: -9, dy: 0), ink: style.ink)
         drawKeyLabel("⌄", box: bounds.offsetBy(dx: 20, dy: -1), ink: style.secondary)
     }
@@ -764,8 +759,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             button.tag = i
             button.isBordered = false
             button.alignment = .left
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 7
+            button.roundSurface(10)
             let active = selected == action
             button.layer?.backgroundColor = active ? style.layer.cgColor : NSColor.clear.cgColor
             let prefix = draft.favorites.firstIndex(of: action).map { "\($0 + 1) · " } ?? ""

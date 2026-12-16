@@ -78,7 +78,7 @@ final class SimulatedTyping: NSObject {
         startButton.isBordered = false
         startButton.wantsLayer = true
         startButton.layer?.backgroundColor = style.accent.cgColor
-        startButton.layer?.cornerRadius = 12
+        startButton.roundSurface(15)
         startButton.attributedTitle = NSAttributedString(string: startButton.title,
             attributes: [.foregroundColor: style.onAccent, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
         startButton.alphaValue = 1
