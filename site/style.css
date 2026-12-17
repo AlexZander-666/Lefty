@@ -64,8 +64,7 @@ svg:not([fill]) { fill: none; stroke: currentColor; stroke-width: 1.8; }
 #support { text-align: center; width: min(390px, 92vw); }
 #support form button { position: absolute; right: 12px; top: 12px; }
 #support a { min-height: 46px; padding: 0 18px; background: #caebfa; color: #071721; border-radius: 12px; font-weight: 600; }
-#support small { display: block; margin-top: 12px; color: var(--muted); }
-#support-status { margin: 10px 0 24px; color: #ffe2b3; }
+#support-title { margin-bottom: 18px; }
 .spark { position: relative; font-size: 48px; color: #ffdf9e; text-shadow: 0 0 24px #ffbd61; }
 @media (prefers-reduced-motion: no-preference) {
   #support[open] .spark::before {

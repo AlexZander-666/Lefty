@@ -223,43 +223,9 @@
   }
   window.addEventListener('hashchange', requestedDownload);
   requestedDownload();
-  const supportKey = 'lefty.support.v1';
-  const status = $('#support-status');
-  let vote = '', sending = false;
   for (const star of all('.support-star')) {
-    star.onclick = async () => {
+    star.onclick = () => {
       if (!support.open) support.showModal();
-      if (sending) return;
-      sending = true;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000);
-      try {
-        if (vote !== 'done') {
-          try { vote = localStorage.getItem(supportKey) || vote; } catch {}
-        }
-        const recorded = vote === 'done';
-        status.textContent = t('正在获取支持数…', 'Checking website support…');
-        if (!vote) vote = crypto.randomUUID();
-        if (!recorded) {
-          try { localStorage.setItem(supportKey, vote); } catch {}
-        }
-        const response = await fetch('https://lefty-support-az666.pure-lucky666.chatgpt.site/support', {
-          method: recorded ? 'GET' : 'POST',
-          body: recorded ? undefined : vote,
-          credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
-        });
-        if (!response.ok) throw new Error();
-        const {count} = await response.json();
-        if (!Number.isSafeInteger(count) || count < 1) throw new Error();
-        vote = 'done';
-        try { localStorage.setItem(supportKey, vote); } catch {}
-        status.textContent = t('已支持 · 网站支持数 ', 'Supported · Website total ') + count.toLocaleString();
-      } catch {
-        status.textContent = t('暂时无法确认支持数，请稍后再试。', 'Could not confirm the count. Try again later.');
-      } finally {
-        clearTimeout(timeout);
-        sending = false;
-      }
     };
   }
   reader.onclose = () => {
