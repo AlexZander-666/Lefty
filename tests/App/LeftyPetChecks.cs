@@ -41,6 +41,31 @@ internal static partial class Checks
         Expect(total == 5194 && Convert.ToHexString(hash.GetHashAndReset()) ==
             "4706CA363D9035B04BBA37A259BA573D42753DB77C72ACF3991F9EED9BC7A369",
             "all 3,200 clip midpoints, offsets, durations and frame counts match the shared source");
+        var idle = archive.Clips[0];
+        Span<int> shown = stackalloc int[LeftyPet.Width * LeftyPet.Height];
+        int ticks = 0, step = idle.Duration / idle.Count;
+        for (int ms = 0; ms < idle.Duration;)
+        {
+            int delay = archive.IdleFrameDelay(ms, long.MaxValue);
+            int first = ms / step;
+            if (delay <= 0 || ms + delay > idle.Duration || delay % step != 0 ||
+                archive.IdleFrameDelay(ms + 1, long.MaxValue) != delay - 1 ||
+                archive.IdleFrameDelay(ms, 17) != 17 || archive.IdleFrameDelay(ms, 0) != step)
+                throw new InvalidDataException("Idle frame scheduling lost an animation boundary.");
+            for (int skin = 0; skin < LeftyPet.Skins; skin++)
+            {
+                archive.Draw(idle, first, skin, shown);
+                for (int i = first + 1; i < (ms + delay) / step; i++)
+                {
+                    archive.Draw(idle, i, skin, pixels);
+                    if (!pixels.SequenceEqual(shown) || archive.Position(idle, first) != archive.Position(idle, i))
+                        throw new InvalidDataException("Skipped a changed idle frame.");
+                }
+            }
+            ticks++;
+            ms += delay;
+        }
+        Expect(ticks == 13 && idle.Count == 32, "13 idle updates preserve all 32 frames and the automatic action deadline");
         var packed = File.ReadAllBytes(LeftyPet.Path);
         packed[8] ^= 1;
         using var damaged = new MemoryStream(packed);

@@ -15,6 +15,8 @@ internal sealed class LocalTranslation : IDisposable
     private Translator? engine;
     private bool english;
     private bool disposed;
+    // Includes a cold load in progress. Reading this must not block the UI on inference.
+    internal bool HasSession => current != null;
 
     private void ReleaseIfCurrent(object? request)
     {
@@ -34,6 +36,13 @@ internal sealed class LocalTranslation : IDisposable
                 token.ThrowIfCancellationRequested();
                 idle?.Dispose();
                 var request = current = new object();
+                // A concurrent dismissal may have queued Release for the previous
+                // request just before publication. Do not renew that model's lease.
+                if (token.IsCancellationRequested)
+                {
+                    Clear();
+                    token.ThrowIfCancellationRequested();
+                }
                 try
                 {
                     if (engine == null || english != targetEnglish)
@@ -61,11 +70,11 @@ internal sealed class LocalTranslation : IDisposable
 
     private void Clear()
     {
-        current = null;
         idle?.Dispose();
         idle = null;
         engine?.Dispose();
         engine = null;
+        current = null;
     }
 
     public void Dispose()

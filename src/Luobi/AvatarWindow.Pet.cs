@@ -236,7 +236,10 @@ internal sealed partial class AvatarWindow
         }
         pet.Paint(clip, index, PetSkin, petScaleX < 0);
         if (still) return;
-        petTimer.Interval = TimeSpan.FromMilliseconds(interval - ms % interval);
+        int delay = petAction == 0
+            ? pet.Archive.IdleFrameDelay(ms, options.Still ? long.MaxValue : petIdleDue - now)
+            : interval - ms % interval;
+        petTimer.Interval = TimeSpan.FromMilliseconds(delay);
         petTimer.Start();
     }
 }

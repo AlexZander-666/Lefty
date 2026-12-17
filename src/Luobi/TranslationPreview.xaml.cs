@@ -22,6 +22,9 @@ internal partial class TranslationPreview : UserControl
     private Stage stage;
 
     internal event Action? Dismissed;
+    // Includes the debounce interval, before the card is shown.
+    internal bool HasSource => targetEnglish != null;
+    internal event Action? SourceAvailabilityChanged;
 
     public TranslationPreview()
     {
@@ -91,6 +94,7 @@ internal partial class TranslationPreview : UserControl
         Output.Clear();
         Visibility = Visibility.Collapsed;
         stage = Stage.Waiting;
+        SourceAvailabilityChanged?.Invoke();
     }
 
     private void Schedule()
@@ -108,6 +112,7 @@ internal partial class TranslationPreview : UserControl
         else if (!mixed) targetEnglish = true;
         mixed = chinese && latin;
         pause.Start();
+        if (oldTarget == null) SourceAvailabilityChanged?.Invoke();
         // Avoid relabelling and re-binding an unchanged card on every keystroke.
         bool refresh = stage != Stage.Waiting || mixed != wasMixed || targetEnglish != oldTarget;
         stage = Stage.Waiting;

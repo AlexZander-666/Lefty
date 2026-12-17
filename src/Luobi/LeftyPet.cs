@@ -110,6 +110,21 @@ internal sealed class LeftyPet
         return true;
     }
 
+    // Compare the complete idle record (position and shared row indices).
+    // Stop at the loop boundary and keep the normal retry cadence if a menu
+    // or a gesture temporarily blocks an already due action.
+    internal int IdleFrameDelay(int ms, long untilAction)
+    {
+        var clip = Clips[0];
+        int step = clip.Duration / clip.Count;
+        if (untilAction <= 0) return step - ms % step;
+        int index = ms / step, next = index + 1;
+        var frame = data.AsSpan(clip.Offset + index * FrameSize, FrameSize);
+        while (next < clip.Count && frame.SequenceEqual(data.AsSpan(clip.Offset + next * FrameSize, FrameSize)))
+            next++;
+        return (int)Math.Min(next * step - ms, untilAction);
+    }
+
     internal (int X, int Y) Position(Clip clip, int index)
     {
         int offset = clip.Offset + index * FrameSize;

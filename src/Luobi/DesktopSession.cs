@@ -18,6 +18,8 @@ internal sealed class DesktopSession : IDisposable
     private readonly ShortcutWindow shortcuts;
 #if !LEFTY_LITE
     private readonly LocalTranslation translator = new();
+    private System.Windows.Threading.DispatcherTimer? releaseTranslation;
+    internal bool HasTranslationModel => translator.HasSession;
 #endif
     private readonly Action<string> copy, saveNote;
     private readonly Dictionary<int, (Feature Action, Chord Hotkey)> keys = new();
@@ -78,6 +80,7 @@ internal sealed class DesktopSession : IDisposable
         window.FeatureEditRequested += (f, command) => EditFeature(window, f, command);
 #if !LEFTY_LITE
         window.Translation.Attach(window.Entry, translator.TranslateAsync, copy);
+        window.Translation.SourceAvailabilityChanged += TranslationSourceChanged;
         window.Translation.Dismissed += () => { SetTranslation(false); window.Entry.Focus(); };
         window.Translation.Configure(profile.AutoTranslate && Map.Enabled(Feature.Translate), profile.Current.English);
 #endif
@@ -558,6 +561,7 @@ internal sealed class DesktopSession : IDisposable
         window.Editor.PreviewKeyDown += EditorKeyDown;
 #if !LEFTY_LITE
         window.Translation.Attach(window.Editor, translator.TranslateAsync, copy);
+        window.Translation.SourceAvailabilityChanged += TranslationSourceChanged;
         window.Translation.Dismissed += () => { SetTranslation(false); window.Editor.Focus(); };
 #endif
         window.CommandRequested += Command;
@@ -581,12 +585,36 @@ internal sealed class DesktopSession : IDisposable
     }
 
 #if !LEFTY_LITE
+    private bool NeedsTranslation => desk?.Translation.HasSource == true || quick?.Translation.HasSource == true;
+
+    // A quick switch between editors should not pay for another cold model load.
+    // Keep the 30-second idle timeout while either editor has translatable input.
+    private void TranslationSourceChanged()
+    {
+        releaseTranslation?.Stop();
+        if (disposed || NeedsTranslation || !HasTranslationModel) return;
+        if (releaseTranslation == null)
+        {
+            releaseTranslation = new() { Interval = TimeSpan.FromSeconds(3) };
+            releaseTranslation.Tick += (_, _) =>
+            {
+                releaseTranslation.Stop();
+                if (!disposed && !NeedsTranslation) translator.Release();
+            };
+        }
+        releaseTranslation.Start();
+    }
+
     private void RefreshTranslation()
     {
         bool enabled = profile.AutoTranslate && Map.Enabled(Feature.Translate);
         quick?.Translation.Configure(enabled, profile.Current.English);
         desk?.ConfigureTranslation(enabled, profile.Current.English);
-        if (!enabled) translator.Release();
+        if (!enabled)
+        {
+            releaseTranslation?.Stop();
+            translator.Release();
+        }
     }
 
     private void SetTranslation(bool enabled)
@@ -849,6 +877,7 @@ internal sealed class DesktopSession : IDisposable
         // Cancel before releasing the native sessions. Otherwise closing the
         // app could wait for every remaining paragraph in a long draft.
 #if !LEFTY_LITE
+        releaseTranslation?.Stop();
         desk?.Translation.Configure(false, profile.Current.English);
         quick?.Translation.Configure(false, profile.Current.English);
         translator.Dispose();

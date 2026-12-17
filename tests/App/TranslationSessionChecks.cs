@@ -93,6 +93,10 @@ internal static partial class Checks
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Expect(preview.IsVisible && preview.Output.IsVisible && preview.Copy.IsEnabled, "offline model produces a preview");
         }
+        async Task WaitForRelease()
+        {
+            for (int i = 0; i < 180 && session.HasTranslationModel; i++) await Task.Delay(30);
+        }
         try
         {
             session.ShowDesk();
@@ -141,10 +145,28 @@ internal static partial class Checks
             Expect(quick.Translation.Output.Text.Contains("早"), "real offline English to Chinese in quick entry");
             Expect(quick.Entry.Text == "Good morning", "quick translation preserves the draft");
             CheckFocus(quick, quick.Entry, "quick translation keeps focus");
+            desk.Fold();
+            await Task.Delay(3400);
+            Expect(session.HasTranslationModel && quick.Translation.Output.Text.Contains("早"),
+                "folding the workspace keeps a visible quick translation warm");
             session.ShowRecent();
             Expect(!quick.Translation.IsVisible && quick.Translation.Output.Text.Length == 0,
                 "recent notes never display a draft translation");
+            await Task.Delay(200);
+            Expect(session.HasTranslationModel, "brief editor switches do not cause a model reload");
+            await WaitForRelease();
+            Expect(!session.HasTranslationModel && quick.Entry.Text == "Good morning" && desk.Editor.Text == "Hello 明天见",
+                "hiding both editors releases the shared model without losing either draft");
             session.ShowDesk();
+            await Ready(desk.Translation);
+            Expect(session.HasTranslationModel && desk.Translation.Output.Text.StartsWith("Hello "),
+                "reopening the workspace reloads translation for the same mixed draft");
+            desk.Editor.Clear();
+            await WaitForRelease();
+            Expect(!session.HasTranslationModel && desk.Editor.IsVisible && !desk.Translation.IsVisible,
+                "an empty visible editor does not keep the model resident");
+            desk.Editor.Text = "Good morning";
+            await Ready(desk.Translation);
             desk.Editor.Text = string.Concat(Enumerable.Range(1, 200).Select(i => $"I would like to translate sentence {i}.\r\n"));
             for (int i = 0; i < 100 && !desk.Translation.Status.IsVisible; i++) await Task.Delay(20);
             await Task.Delay(550);
