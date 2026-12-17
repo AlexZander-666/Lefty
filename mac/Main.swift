@@ -69,11 +69,13 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         desk.runGlobal = { [weak self] action in self?.run(action) }
-        desk.reordered = { [weak self] source, target in
+        desk.reordered = { [weak self] _, _ in
             guard let self else { return }
             self.shortcuts = self.desk.shortcuts
             self.shortcuts.persist()
-            self.configuration?.reordered(source, to: target)
+            self.quick?.shortcuts = self.shortcuts
+            self.configuration?.syncLayout(self.shortcuts)
+            self.tutorial?.configure(shortcuts: self.shortcuts, active: Set(self.registry.active.keys))
         }
         desk.movedFavorite = { [weak self] action, point in
             guard let self else { return }
@@ -167,13 +169,20 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
                     .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
                 item.target = self
             }
+            if desk.recordingActive {
+                let stop = menu.addItem(withTitle: style.l("停止并保存录屏", "Stop and save recording"),
+                                        action: #selector(recordScreen), keyEquivalent: "")
+                stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: stop.title)
+                stop.target = self
+                menu.addItem(.separator())
+            }
             add(.write, to: menu)
             add(.recent, to: menu)
             add(.workspace, to: menu)
             add(.scan, to: menu)
             let images = compact(style.l("拍点啥", "Screen Grabs"))
             for action in LeftyCommand.captureTools {
-                add(action, to: images)
+                if action != .recordScreen || !desk.recordingActive { add(action, to: images) }
             }
             if !images.items.isEmpty { menu.addItem(withTitle: images.title, action: nil, keyEquivalent: "").submenu = images }
             menu.addItem(.separator())
@@ -282,19 +291,7 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func recordGIF() { desk.chooseCapture(animation: .gif) }
     @objc private func recordAPNG() { desk.chooseCapture(animation: .apng) }
-    @objc private func recordScreen() {
-        guard desk.selection == nil else { return }
-        let utility = URL(fileURLWithPath: "/System/Applications/Utilities/Screenshot.app")
-        NSWorkspace.shared.openApplication(at: utility, configuration: .init()) { [weak self] _, error in
-            guard error != nil else { return }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.desk.show()
-                self.desk.inform(self.style.l("无法启动录屏工具。请手动打开 macOS「截屏」。",
-                                              "Could not start recording controls. Open the macOS Screenshot app manually."))
-            }
-        }
-    }
+    @objc private func recordScreen() { desk.chooseRecording() }
     @objc private func customize() { tutorial?.close(); quick?.hide(); desk.customize() }
     @objc private func restore() { tutorial?.close(); quick?.hide(); desk.restore() }
     @objc private func checkUpdates() {
@@ -315,9 +312,12 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func run(_ action: LeftyCommand) {
+        if action == .recordScreen && desk.recordingActive { recordScreen(); return }
         guard shortcuts.enabled(action), MenuBarItem.accepts(action, configuring: false,
             modal: NSApp.modalWindow != nil || desk.panel.attachedSheet != nil) else { return }
-        quick?.simulatedTyping.cancel()
+        if ![LeftyCommand.scan, .recordScreen, .recordGIF, .recordAPNG].contains(action) {
+            quick?.simulatedTyping.cancel()
+        }
         switch action {
         case .write: showQuick()
         case .recent: showRecent()
@@ -346,12 +346,13 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
     @objc private func hidePet() { pet.stopPlayback() }
 
     private func shortcut(_ id: UInt32) {
+        if desk.selection == nil && SimulatedTyping.handleConfirmation(id) { return }
         if id == Self.petID, petKey != nil {
             shufflePet()
             return
         }
         guard registry.active[id] != nil, let action = shortcuts.globalCommand(id),
-              MenuBarItem.accepts(action, configuring: configuration?.window?.isVisible == true, modal: false) else { return }
+              (action == .recordScreen && desk.recordingActive) || MenuBarItem.accepts(action, configuring: configuration?.window?.isVisible == true, modal: false) else { return }
         desk.cancelLaunch()
         run(action)
     }

@@ -1,4 +1,4 @@
 "CFBundleName" = "左助";
 "CFBundleDisplayName" = "左助";
-"NSScreenCaptureUsageDescription" = "仅识别你主动框选区域中的文字。";
+"NSScreenCaptureUsageDescription" = "仅在你主动选择区域后，在本机截图、识别文字或录屏。";
 "NSMicrophoneUsageDescription" = "只在你开启听写时录音。语音在本机转写，不保存或上传。";

@@ -66,7 +66,7 @@ final class VoiceResultPanel: NSWindowController, NSWindowDelegate {
             button.style = style
             button.primary = primary
             button.isBordered = false
-            button.title = primary ? style.l("复制", "Copy") : style.l("关闭", "Close")
+            button.setSymbol(primary ? "doc.on.doc" : "xmark", label: primary ? style.l("复制", "Copy") : style.l("关闭", "Close"))
             button.target = self
             button.action = primary ? #selector(copyText) : #selector(dismiss)
             button.keyEquivalent = primary ? "\r" : "\u{1b}"

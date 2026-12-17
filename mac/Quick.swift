@@ -407,7 +407,8 @@ final class Quick: NSObject, NSTextViewDelegate {
             tools.begin(lines: [])
         case .simulate:
             voice.cancel()
-            simulatedTyping.start(text: editor.string, style: style, owner: window) { [weak self] in self?.inform($0) }
+            simulatedTyping.start(text: editor.string, style: style, owner: window,
+                                  confirmationKey: shortcuts.typingConfirmation) { [weak self] in self?.inform($0) }
         case .guide, .restore:
             openWorkspace?()
             workspace?.runShortcut(action)

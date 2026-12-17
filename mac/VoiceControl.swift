@@ -160,7 +160,14 @@ final class VoiceControl: NSObject {
         }
         guard !editor.hasMarkedText(), (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
               editor.isEditable, editor.selectedRanges.count == 1 else { return }
-        let selection = VoiceSelection.load()
+        var choice = VoiceSelection.load()
+        if choice.model == "dual" {
+            let available = choice.modelsToInstall.filter { $0.present(in: choice.folder) }
+            if !available.contains(where: { $0.id == "qwen" }) && available.contains(where: { $0.id == "nano8" }) {
+                choice.model = "nano8"
+            }
+        }
+        let selection = choice
         guard let engine = VoiceFile.engine, engine.present(in: selection.folder),
               VoiceFile.catalog.contains(where: { $0.id == selection.resolved && $0.present(in: selection.folder) })
         else { VoicePacks.present(style); return }
@@ -191,7 +198,7 @@ final class VoiceControl: NSObject {
     private func start(_ selection: VoiceSelection) {
         guard editor?.window?.isKeyWindow == true else { cancel(); return }
         let capture = VoicePCM()
-        do { try capture.start() }
+        do { try capture.start(seconds: selection.seconds) }
         catch { finish(style.l("麦克风不可用，请检查输入设备。", "Microphone unavailable. Check the input device.")); return }
         selected = selection
         recorder = capture
@@ -202,9 +209,10 @@ final class VoiceControl: NSObject {
             DispatchQueue.main.async {
                 guard let self, self.generation == token, let capture = self.recorder else { return }
                 let elapsed = Int(ProcessInfo.processInfo.systemUptime - started)
-                if elapsed >= VoicePCM.limit { self.transcribe(); return }
+                if elapsed >= selection.seconds { self.transcribe(); return }
                 let meter = String(repeating: "▮", count: capture.level())
-                self.feedback(self.style.l("录音中", "Recording") + String(format: "  00:%02d / 01:00   ", elapsed)
+                self.feedback(self.style.l("录音中", "Recording") + String(format: "  %02d:%02d / %02d:%02d   ",
+                              elapsed / 60, elapsed % 60, selection.seconds / 60, selection.seconds % 60)
                               + meter)
             }
         }

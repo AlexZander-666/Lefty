@@ -1,4 +1,4 @@
 "CFBundleName" = "Lefty";
 "CFBundleDisplayName" = "Lefty";
-"NSScreenCaptureUsageDescription" = "Recognize text only in the screen area you select.";
+"NSScreenCaptureUsageDescription" = "Capture an area you select for screenshots, text recognition or recording on this Mac.";
 "NSMicrophoneUsageDescription" = "Record only when you start dictation. Audio is transcribed on your Mac and never saved or uploaded.";

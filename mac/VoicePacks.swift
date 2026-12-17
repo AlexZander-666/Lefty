@@ -18,6 +18,13 @@ struct VoiceFile: Decodable {
         return parts.url
     }
 
+    func downloadURL(domestic: Bool) -> URL? {
+        guard domestic else { return url }
+        if let mirrorURL { return mirrorURL }
+        guard ["arm","intel"].contains(id), url.scheme == "https", url.host == "github.com" else { return nil }
+        return URL(string: "https://gh-proxy.com/" + url.absoluteString)
+    }
+
     static let catalog: [VoiceFile] = {
         guard let resource = Bundle.main.url(forResource: "voice", withExtension: "json"),
               let data = try? Data(contentsOf: resource),
@@ -86,6 +93,8 @@ struct VoiceFile: Decodable {
 }
 
 struct VoiceSelection {
+    static let durations = [30,60,120,300]
+    var seconds = 60
     static let models = ["qwen", "nano8", "dual"]
     static let languages = ["auto", "zh", "en"]
     static let defaultFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -115,8 +124,9 @@ struct VoiceSelection {
     static func load() -> Self {
         let prefs = UserDefaults.standard
         let selected = prefs.string(forKey: "Luobi.voice.model") ?? ""
-        let language = prefs.string(forKey: "Luobi.voice.language") ?? ""
-        var settings = Self(model: selected, language: language)
+        var settings = Self(model: selected, language: "auto")
+        let seconds = prefs.integer(forKey: "Luobi.voice.seconds")
+        if durations.contains(seconds) { settings.seconds = seconds }
         settings.folder = savedFolder(prefs.url(forKey: "Luobi.voice.folder"))
         return settings
     }
@@ -124,7 +134,8 @@ struct VoiceSelection {
     func save() {
         let prefs = UserDefaults.standard
         prefs.set(model, forKey: "Luobi.voice.model")
-        prefs.set(language, forKey: "Luobi.voice.language")
+        prefs.set("auto", forKey: "Luobi.voice.language")
+        prefs.set(seconds, forKey: "Luobi.voice.seconds")
         prefs.set(folder == Self.defaultFolder ? nil : folder, forKey: "Luobi.voice.folder")
     }
 }
@@ -189,7 +200,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     private let style: Appearance
     private var selection: VoiceSelection
     private let models = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let languages = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var domestic = false
+    private let durations = NSPopUpButton(frame: .zero, pullsDown: false)
     private let installed = NSPopUpButton(frame: .zero, pullsDown: false)
     private let status = NSTextField(wrappingLabelWithString: "")
     private let progress = NSProgressIndicator()
@@ -218,6 +230,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.title = LeftyCommand.voicePacks.name(style)
+        panel.titleVisibility = .hidden
         panel.delegate = self
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
@@ -233,7 +246,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         }
         func button(_ title: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ action: Selector, primary: Bool = false) -> NSButton {
             let b = StudioButton(frame: .zero)
-            b.title = title
+            b.setSymbol(action == #selector(deleteFile) ? "trash" : action == #selector(importFile) ? "square.and.arrow.down" : "checkmark", label: title)
             b.style = style
             b.primary = primary
             b.target = self
@@ -259,12 +272,13 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             .withSymbolConfiguration(.init(pointSize: 26, weight: .medium))
         icon.contentTintColor = style.ink
         add(icon, 24, 391, 30, 32)
-        label(style.l("本机听写", "Offline dictation"), 65, 402, 463, title: true)
-        label(style.l("模型优先从 HF Mirror 下载，录音仅在本机处理。",
-                      "Models use HF Mirror first. Audio stays on this Mac."), 65, 381, 463)
+        icon.toolTip = panel.title
+        icon.setAccessibilityLabel(panel.title)
+        label(style.l("自动识别语言，音频仅在本机处理。",
+                      "Automatic language detection. Audio stays on this Mac."), 65, 397, 463)
         rule(367)
         label(style.l("语音模型", "Speech model"), 24, 335, 300)
-        label(style.l("识别语言", "Language"), 359, 335, 169)
+        label(style.l("最长录音", "Time limit"), 359, 335, 169)
         label(style.l("单独下载模型", "Individual model downloads"), 24, 192, 504)
         let titles = ["Qwen3-ASR 0.6B Q4", "Transcribe 2 Nano Q8"]
         for (index, title) in titles.enumerated() {
@@ -276,14 +290,14 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             locked.append(model)
         }
         models.addItems(withTitles: titles + [style.l("双模型", "Dual models")])
-        languages.addItems(withTitles: [style.l("自动识别", "Automatic"), style.l("中文", "Chinese"), style.l("英语", "English")])
+        durations.addItems(withTitles: VoiceSelection.durations.map { style.l("\($0) 秒", "\($0) s") })
         models.selectItem(at: VoiceSelection.models.firstIndex(of: selection.model) ?? 0)
-        languages.selectItem(at: VoiceSelection.languages.firstIndex(of: selection.language) ?? 0)
+        durations.selectItem(at: VoiceSelection.durations.firstIndex(of: selection.seconds) ?? 1)
         models.setAccessibilityLabel(style.l("语音模型", "Speech model"))
-        languages.setAccessibilityLabel(style.l("识别语言", "Speech language"))
-        for pop in [models, languages] { pop.target = self; pop.action = #selector(selectPack) }
+        durations.setAccessibilityLabel(style.l("最长录音", "Time limit"))
+        for pop in [models, durations] { pop.target = self; pop.action = #selector(selectPack) }
         add(models, 20, 303, 324, 30)
-        add(languages, 355, 303, 177, 30)
+        add(durations, 355, 303, 177, 30)
         download = button(style.l("下载并校验", "Download & Verify"), 19, 260, 171, #selector(install), primary: true)
         let imported = button(style.l("导入文件…", "Import File…"), 190, 260, 130, #selector(importFile))
         pause = button(style.l("暂停", "Pause"), 337, 260, 98, #selector(togglePause))
@@ -302,8 +316,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         rule(56)
         let done = button(style.l("完成", "Done"), 416, 12, 117, #selector(dismiss))
         done.keyEquivalent = "\r"
-        label(style.l("模型和语言选择会自动保存。", "Model and language are saved automatically."), 24, 18, 380)
-        locked += [models, languages, installed, imported]
+        label(style.l("模型和录音时长自动保存。", "Model and time limit are saved automatically."), 24, 18, 380)
+        locked += [models, durations, installed, imported]
         refresh(fixture: fixture)
     }
 
@@ -312,7 +326,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
     @objc private func downloadModel(_ sender: VoiceModelButton) {
         guard task == nil, verification == nil, sender.isEnabled else { return }
         progress.doubleValue = 0
-        fetch([sender.file])
+        guard let engine = VoiceFile.engine else { return }
+        chooseSource(engine.present(in: selection.folder) ? [sender.file] : [engine, sender.file])
     }
 
     private func refresh(_ feedback: String = "", fixture: Bool = false) {
@@ -333,9 +348,10 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         installed.isEnabled = idle && !activeFiles.isEmpty
         remove.isEnabled = idle && !activeFiles.isEmpty
         download.isEnabled = idle && !available.isEmpty && !selection.modelsToInstall.isEmpty
-        download.title = missing.isEmpty ? style.l("重新下载", "Reinstall") : style.l("下载并校验", "Download & Verify")
+        (download as? StudioButton)?.setSymbol(missing.isEmpty ? "arrow.clockwise" : "arrow.down.to.line", label: missing.isEmpty ? style.l("重新下载", "Reinstall") : style.l("下载并校验", "Download & Verify"))
         pause.isEnabled = task != nil
-        pause.title = task?.state == .suspended ? style.l("继续", "Resume") : style.l("暂停", "Pause")
+        (pause as? StudioButton)?.setSymbol(task?.state == .suspended ? "play.fill" : "pause.fill", label: task?.state == .suspended ? style.l("继续", "Resume") : style.l("暂停", "Pause"))
+        (stop as? StudioButton)?.setSymbol("xmark", label: style.l("取消", "Cancel"))
         stop.isEnabled = !idle
         if available.isEmpty {
             status.stringValue = style.l("此架构尚无可用的本地引擎。", "No verified local engine for this Mac architecture.")
@@ -348,7 +364,8 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
 
     @objc private func selectPack() {
         selection.model = VoiceSelection.models[models.indexOfSelectedItem]
-        selection.language = VoiceSelection.languages[languages.indexOfSelectedItem]
+        selection.language = "auto"
+        selection.seconds = VoiceSelection.durations[durations.indexOfSelectedItem]
         selection.save()
         progress.doubleValue = 0
         refresh()
@@ -386,10 +403,24 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         guard let engine = VoiceFile.engine else { return }
         let files = [engine] + selection.modelsToInstall
         let missing = files.filter { !$0.present(in: selection.folder) }
-        fetch(missing.isEmpty ? files : missing)
+        chooseSource(missing.isEmpty ? files : missing)
     }
 
-    private func fetch(_ files: [VoiceFile], original: Bool = false) {
+    private func chooseSource(_ files: [VoiceFile]) {
+        guard task == nil, verification == nil, !files.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = style.l("选择下载来源", "Choose download source")
+        alert.informativeText = files.map(\.name).joined(separator: "\n")
+        alert.addButton(withTitle: style.l("国内链接", "China mirror"))
+        alert.addButton(withTitle: style.l("国外链接", "Original source"))
+        alert.addButton(withTitle: style.l("取消", "Cancel"))
+        let choice = alert.runModal()
+        guard choice == .alertFirstButtonReturn || choice == .alertSecondButtonReturn else { return }
+        domestic = choice == .alertFirstButtonReturn
+        fetch(files)
+    }
+
+    private func fetch(_ files: [VoiceFile]) {
         guard let first = files.first else {
             progress.doubleValue = 1
             refresh(style.l("校验通过。", "Verified."))
@@ -398,8 +429,11 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         let generation = request
         progress.doubleValue = 0
         let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let mirror = original ? nil : first.mirrorURL
-        let job = transport.downloadTask(with: mirror ?? first.url) { [weak self] url, response, _ in
+        guard let url = first.downloadURL(domestic: domestic) else {
+            refresh(style.l("该来源不可用。", "Source unavailable."))
+            return
+        }
+        let job = transport.downloadTask(with: url) { [weak self] url, response, _ in
             let valid = (response as? HTTPURLResponse)?.statusCode == 200 && response?.url?.scheme == "https"
             var moved = false
             if valid, let url { do { try FileManager.default.moveItem(at: url, to: saved); moved = true } catch {} }
@@ -409,11 +443,10 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
                 self.timer?.invalidate()
                 self.task = nil
                 guard ok else {
-                    if mirror != nil { self.fetch(files, original: true); return }
                     self.refresh(self.style.l("下载失败，请重试或导入本地文件。", "Download failed. Retry or import a local file."))
                     return
                 }
-                self.verify(first, saved, temporary: true, next: Array(files.dropFirst()), mirrored: mirror != nil)
+                self.verify(first, saved, temporary: true, next: Array(files.dropFirst()))
             }
         }
         task = job
@@ -432,7 +465,7 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
         RunLoop.main.add(watch, forMode: .common)
     }
 
-    private func verify(_ file: VoiceFile, _ source: URL, temporary: Bool, next: [VoiceFile], mirrored: Bool = false) {
+    private func verify(_ file: VoiceFile, _ source: URL, temporary: Bool, next: [VoiceFile]) {
         let generation = request
         let folder = selection.folder
         let operation = Task.detached(priority: .utility) {
@@ -447,7 +480,6 @@ final class VoicePacks: NSWindowController, NSWindowDelegate {
             verification = nil
             switch result {
             case .success: fetch(next)
-            case .failure(VoiceError.invalidFile) where mirrored: fetch([file] + next, original: true)
             case .failure: refresh(style.l("校验或安装失败。请检查文件版本和磁盘空间。", "Could not verify or install. Check the file version and disk space."))
             }
         }

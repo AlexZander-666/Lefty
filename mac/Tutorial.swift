@@ -7,11 +7,12 @@ private enum Lesson: Int, CaseIterable {
 @MainActor
 final class Tutorial: NSPanel {
     private var style: Appearance
-    private let shortcuts: Shortcuts
-    private let active: Set<UInt32>
+    private var shortcuts: Shortcuts
+    private var active: Set<UInt32>
     private var dismissed: (() -> Void)?
     private weak var previousWindow: NSWindow?
     private let counter = NSTextField(labelWithString: "")
+    private let topicIcon = NSImageView(frame: .zero)
     let command = NSTextField(labelWithString: "")
     private let heading = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
@@ -39,6 +40,7 @@ final class Tutorial: NSPanel {
         isReleasedWhenClosed = false
         isRestorable = false
         titlebarAppearsTransparent = true
+        titleVisibility = .hidden
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         func label(_ field: NSTextField, _ frame: NSRect, _ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) {
             field.frame = frame
@@ -46,13 +48,13 @@ final class Tutorial: NSPanel {
             field.textColor = color
             contentView?.addSubview(field)
         }
-        label(counter, NSRect(x: 24, y: 394, width: 100, height: 20), 13, .semibold, style.secondary)
-        label(command, NSRect(x: 124, y: 394, width: 388, height: 20), 13, .medium, style.secondary)
+        topicIcon.frame = NSRect(x: 24, y: 391, width: 25, height: 26)
+        contentView?.addSubview(topicIcon)
+        label(counter, NSRect(x: 56, y: 394, width: 96, height: 20), 13, .semibold, style.secondary)
+        label(command, NSRect(x: 152, y: 394, width: 360, height: 20), 13, .medium, style.secondary)
         command.alignment = .right
         label(heading, NSRect(x: 23, y: 348, width: 490, height: 34), 24, .semibold, style.ink)
         demo.style = style
-        demo.shortcuts = shortcuts
-        demo.reviseHint = shortcuts.hint(.revise)
         contentView?.addSubview(demo)
         label(detail, NSRect(x: 24, y: 70, width: 488, height: 78), 15, .regular, style.ink)
         func button(_ control: StudioButton, _ x: CGFloat, _ width: CGFloat, _ action: Selector) {
@@ -63,12 +65,12 @@ final class Tutorial: NSPanel {
             control.action = action
             contentView?.addSubview(control)
         }
-        button(skip, 24, 65, #selector(skipTour))
+        button(skip, 24, 46, #selector(skipTour))
         skip.keyEquivalent = "\u{1b}"
-        button(replay, 97, 86, #selector(play))
-        button(languageButton, 191, 82, #selector(switchLanguage))
-        button(back, 315, 88, #selector(goBack))
-        button(forward, 411, 101, #selector(advance))
+        button(replay, 78, 46, #selector(play))
+        button(languageButton, 132, 46, #selector(switchLanguage))
+        button(back, 400, 46, #selector(goBack))
+        button(forward, 454, 58, #selector(advance))
         forward.primary = true
         forward.keyEquivalent = "\r"
         center()
@@ -76,6 +78,12 @@ final class Tutorial: NSPanel {
     }
 
     required init?(coder: NSCoder) { return nil }
+
+    func configure(shortcuts: Shortcuts, active: Set<UInt32>) {
+        self.shortcuts = shortcuts
+        self.active = active
+        refresh()
+    }
 
     func present() {
         if !isVisible { previousWindow = NSApp.keyWindow }
@@ -128,31 +136,42 @@ final class Tutorial: NSPanel {
     private func refresh() {
         let l = style.l
         title = l("左助 · ", "Lefty · ") + LeftyCommand.tutorial.name(style)
-        languageButton.title = l("English", "Chinese")
-        skip.title = l("跳过", "Skip")
-        replay.title = l("重播动画", "Replay")
-        back.title = l("上一步", "Back")
+        topicIcon.setStudioHeading(LeftyCommand.tutorial.symbol, label: LeftyCommand.tutorial.name(style), tint: style.ink)
+        languageButton.setSymbol("globe", label: l("用英文查看教程", "View tutorial in Chinese"))
+        skip.setSymbol("xmark", label: l("跳过教程", "Skip tour"))
+        replay.setSymbol("arrow.clockwise", label: l("重播动画", "Replay animation"))
+        back.setSymbol("arrow.left", label: l("上一步", "Back"))
         let count = Lesson.allCases.count
         counter.stringValue = l("第 \(stepIndex + 1) / \(count) 步", "Step \(stepIndex + 1) of \(count)")
         back.isEnabled = stepIndex > 0
-        forward.title = stepIndex + 1 == count ? l("完成", "Finish") : l("下一步", "Next")
+        let last = stepIndex + 1 == count
+        forward.setSymbol(last ? "checkmark" : "arrow.right", label: last ? l("完成", "Finish") : l("下一步", "Next"))
+        func key(_ action: LeftyCommand) -> String? {
+            guard shortcuts.enabled(action), let chord = shortcuts[action].first, chord.valid,
+                  action.scope != .global || active.contains(chord.id) else { return nil }
+            return chord.label
+        }
         func route(_ action: LeftyCommand, _ name: String) -> String {
             guard shortcuts.enabled(action) else { return LeftyCommand.settings.name(style) + " → " + name }
-            if let key = shortcuts[action].first(where: { active.contains($0.id) }) { return "\(name)    \(key.label)" }
+            if let chord = key(action) { return "\(name)    \(chord)" }
             return l("右击菜单栏图标 → ", "Right-click menu bar icon → ") + name
         }
         func tool(_ action: LeftyCommand) -> String {
-            let menu = shortcuts.enabled(action) ? l("还有呢", "More Goodies") : LeftyCommand.settings.name(style)
-            let hint = action.scope == .global ? "" : shortcuts.hint(action)
-            return menu + " → " + action.name(style) + hint
+            let name = action.name(style)
+            guard shortcuts.enabled(action) else { return LeftyCommand.settings.name(style) + " → " + name }
+            let menu = shortcuts.moreTools.contains(action) ? l("还有呢 → ", "More Goodies → ") : ""
+            return menu + name + (key(action).map { "  " + $0 } ?? "")
         }
-        demo.saveKey = shortcuts[.save].first?.label ?? LeftyCommand.save.name(style)
+        demo.shortcuts = shortcuts
+        demo.reviseHint = shortcuts.hint(.revise)
+        demo.saveKey = key(.save) ?? LeftyCommand.save.name(style)
+        demo.copyKey = key(.copyRecent) ?? "↩"
         demo.lesson = Lesson.allCases[stepIndex]
         switch demo.lesson {
         case .write:
             command.stringValue = route(.write, LeftyCommand.write.name(style))
             heading.stringValue = l("记下第一个想法", "Jot down a thought")
-            let save = shortcuts[.save].first.map { l("按 \($0.label)", "press \($0.label)") } ??
+            let save = key(.save).map { l("按 \($0)", "press \($0)") } ??
                 l("点左侧图标", "click the left icon")
             detail.stringValue = l("输入文字后\(save)，原文会存到最近记录并复制到剪贴板。快写收起，工作台保留草稿。在目标框按 ⌘V 粘贴。Esc 只收起快写。",
                                    "In Quick Note, \(save) to save and copy your text. Quick Note closes. The workspace keeps its draft. Press ⌘V to paste. Esc hides an unfinished note.")
@@ -164,14 +183,19 @@ final class Tutorial: NSPanel {
         case .recent:
             command.stringValue = route(.recent, LeftyCommand.recent.name(style))
             heading.stringValue = l("找回刚才的记录", "Find a recent note")
-            detail.stringValue = l("用 ↑ ↓ 或滚轮选择一条记录，按回车复制。最多暂存最近 50 条。记录和工作台草稿只保存在内存，退出前请把重要文字另存。",
-                                   "Use ↑ ↓ or scroll to select a note. Press Return to copy it. The latest 50 notes and your workspace draft stay in memory only. Save important text elsewhere before quitting.")
+            let copy = key(.copyRecent).map { l("回车或 \($0)", "Return or \($0)") } ?? l("回车", "Return")
+            detail.stringValue = l("用 ↑ ↓ 或滚轮选择记录，按\(copy)复制。最多暂存 50 条，退出前请把重要文字另存。",
+                                   "Use ↑ ↓ or scroll to select a note. Press \(copy) to copy. The latest 50 notes and your draft stay in memory only. Save important text before quitting.")
+            if !shortcuts.enabled(.copyRecent) {
+                demo.copyKey = ""
+                detail.stringValue = l("在「好喜欢 · 一键搞定」中恢复「复制所选」。", "Restore Copy Selected in My Faves & Hotkeys.")
+            }
         case .workspace:
             command.stringValue = shortcuts.enabled(.workspace) ? route(.workspace, LeftyCommand.workspace.name(style))
                 : l("单击菜单栏图标打开工作台", "Click the menu bar icon to open the workspace")
             heading.stringValue = l("熟悉工作台布局", "Explore the workspace")
-            detail.stringValue = l("点标志旁的齿轮打开「好喜欢 · 一键搞定」。长按图标，拖到同一区域的另一图标上松开即可排序。拖动右下角箭头调整大小，双击恢复自动调整。",
-                                   "Use the gear beside the logo for My Faves & Hotkeys. Hold an icon and drag it onto another in the same group to reorder. Drag the corner arrow to resize or double-click to reset.")
+            detail.stringValue = l("点齿轮打开「好喜欢 · 一键搞定」。标星放到首页，拖回 … 取消星标。⌘ 或 Ctrl 跳选，Shift 连选，再拖整组。单击退出多选。拖右下角缩放，双击复原。",
+                                   "Use the gear for My Faves & Hotkeys. Star tools to pin or drag back to … to unstar. ⌘ or Ctrl toggles items. Shift selects a range. Drag the group or click to clear. Drag the corner to resize.")
         case .revise:
             command.stringValue = tool(.revise)
             heading.stringValue = l("在工作台里修改草稿", "Revise a draft")
@@ -183,11 +207,11 @@ final class Tutorial: NSPanel {
             heading.stringValue = l("下载模型，开始离线听写", "Set up offline dictation")
             let mic = shortcuts.localVoice.map { l("点麦克风或按 \($0.label)", "click the mic or press \($0.label)") }
                 ?? l("点麦克风", "click the mic")
-            detail.stringValue = l("选模型后点「下载并校验」安装引擎和模型。已有本地包可点「导入文件…」。\(mic)，允许访问。再点一次结束并在本机转写。Esc 取消。",
-                                   "Download & Verify installs the engine and model. Use Import File for local packs. Then \(mic) and allow access. Click again to transcribe locally. Esc cancels.")
+            detail.stringValue = l("选模型和下载来源，下载并校验后自动导入。\(mic)，允许访问，再点一次结束并在本机转写。自动识别语言，Esc 取消。",
+                                   "Pick a model and source. Download & Verify imports it automatically. Then \(mic) and allow access. Click again for offline transcription. Language is automatic. Esc cancels.")
             if !shortcuts.enabled(.voice) {
-                detail.stringValue = l("选模型后点「下载并校验」安装引擎和模型。听写已移除，请在「好喜欢 · 一键搞定」选「听我说」，点「重新添加」后再使用麦克风。",
-                                       "Download & Verify installs the engine and model. To restore the mic, open My Faves & Hotkeys, select Talk to Type and click Reinstall Tool.")
+                detail.stringValue = l("在「好喜欢 · 一键搞定」中恢复「听我说」。选模型和来源，下载并校验后自动导入。",
+                                       "Restore Talk to Type in My Faves & Hotkeys. Choose a model and source. Download & Verify imports it automatically.")
             }
         case .toolbar:
             demo.restoreCapture = [LeftyCommand.scan, .recordScreen].first { !shortcuts.enabled($0) }
@@ -198,37 +222,49 @@ final class Tutorial: NSPanel {
                                        "In My Faves & Hotkeys, select the removed tool and click Reinstall Tool. Restore Snap It and Roll Camera to access macOS recording.")
                 break
             }
+            let recordingKey = key(.recordScreen)
+            heading.stringValue = l("框选录屏区域", "Record a screen area")
             command.stringValue = route(.scan, LeftyCommand.scan.name(style))
-            heading.stringValue = l("在截图工具栏切换模式", "Choose a capture mode")
-            // Copy labels only. The detached controls never receive a capture or recording callback.
             let controls = CaptureControls(style: style, shortcuts: shortcuts, recording: false)
-            demo.captureButtons = controls.buttons.map { ($0.identifier?.rawValue ?? "", $0.title) }
+            demo.captureButtons = controls.buttons.map { ($0.identifier?.rawValue ?? "", $0.title, $0.symbolName) }
             let formats = [LeftyCommand.recordGIF, .recordAPNG].filter(shortcuts.enabled)
-                .map { $0 == .recordGIF ? "GIF" : "APNG" }.joined(separator: l(" 或 ", " or "))
-            let tools = formats.isEmpty ? "" : l("「工具」里可录 \(formats)。", "Tools offers \(formats). ")
-            detail.stringValue = l("框选前，在右下角切换截图模式。\(tools)点「开录」或按 R 打开 macOS 录屏控件，在「选项」核对麦克风和存储位置，再点「录制」。",
-                                   "Before dragging, choose a mode at bottom right. \(tools)Click Roll Camera or press R for macOS controls. Check the microphone and save location in Options before recording.")
+                .map { $0 == .recordGIF ? "GIF" : "APNG" }.joined(separator: "/")
+            let extra = formats.isEmpty ? "" : l("工具还可录 \(formats)。", "Tools also offers \(formats).")
+            let shortcut = recordingKey.map { l("或按 \($0)", " or \($0)") } ?? ""
+            let stop = recordingKey.map { l("或再按 \($0)", " or press \($0) again") } ?? ""
+            detail.stringValue = l("截图时按 R\(shortcut)进入录屏。框选后按回车录制无声 MP4，点 … 打开 macOS 设置。点菜单栏\(stop)停止，文件存到「影片/Lefty」。\(extra)",
+                                   "Use R\(shortcut) for video. Select an area. Return records a silent MP4 in Movies/Lefty. Click … for macOS settings. Stop in the menu bar\(stop). \(extra)")
         case .capture:
             command.stringValue = route(.scan, LeftyCommand.scan.name(style))
-            heading.stringValue = l("把屏幕上的文字放进草稿", "Capture text from the screen")
-            detail.stringValue = l("首次取词需允许屏幕录制。按 A 框选，拖动选区移动，拖动边角缩放，回车确认。在结果面板按 O 搜索，点选词句插入草稿。按 C 复制图片、P 贴图、E 标注。",
-                                   "Allow Screen Recording for local OCR. Press A and drag. Move or resize the box and press Return. Press O to search and click text to insert it. C copies the image, P pins it and E annotates it.")
-            if shortcuts.favoritesOnly {
-                detail.stringValue = l("取词需允许屏幕录制。启用截图后，按 A 框选，调整范围后按回车确认。在结果面板按 O 搜索，点选词句插入草稿。可在「好喜欢 · 一键搞定」恢复更多截图工具。",
-                                       "Allow Screen Recording for local OCR. With Capture enabled, press A, drag and press Return. Press O to search and click text to insert it. Restore more tools in My Faves & Hotkeys.")
+            heading.stringValue = l("截图、取词与彩色标注", "Capture, read and annotate")
+            let edit = shortcuts.enabled(.annotate) ? l("按 E\(shortcuts.hint(.annotate)) 标注，选颜色画箭头、写字。",
+                "Use E\(shortcuts.hint(.annotate)) to annotate. Pick a color for arrows and text.") : ""
+            let copy = shortcuts.enabled(.copyImage) ? l("C 复制图片。", "C copies. ") : ""
+            let pin = shortcuts.enabled(.pinCapture) ? l("P 贴图。", "P pins. ") : ""
+            detail.stringValue = l("取词需允许屏幕录制。按 A 框选，拖动边角缩放，回车确认。按 O 搜索，点词句插入草稿。\(copy)\(pin)\(edit)",
+                                   "Allow Screen Recording for OCR. Press A, drag and press Return. O searches. Click a phrase to insert it. \(copy)\(pin)\(edit)")
+            if !shortcuts.enabled(.scan) {
+                detail.stringValue = l("在「好喜欢 · 一键搞定」恢复截图和标注。", "Restore capture and annotation in My Faves & Hotkeys.")
             }
         case .delivery:
             command.stringValue = tool(.simulate)
             heading.stringValue = l("核对目标再输入", "Check the destination first")
-            detail.stringValue = l("「不让粘贴？」只支持单行，需辅助功能权限。先选中其他应用的普通可编辑文本框，再点「确认输入」。切换焦点可中止，请核对已输入的文字。",
-                                   "For single-line typing, allow Accessibility access. Choose Type for Me, click an editable field in another app, then click Confirm typing. Change focus to stop and check the result.")
+            if !shortcuts.enabled(.simulate) {
+                detail.stringValue = l("在「好喜欢 · 一键搞定」恢复「不让粘贴？」。每次输入都需要核对目标并确认。",
+                                       "Restore Type for Me in My Faves & Hotkeys. Check and confirm the destination each time.")
+                break
+            }
+            let confirm = shortcuts.typingConfirmation.map { l("或按 \($0.label)", " or press \($0.label)") } ?? ""
+            detail.stringValue = l("只支持单行，需辅助功能权限。先选中其他应用的普通可编辑文本框，再点「确认输入」\(confirm)。切换焦点可中止，请核对已输入的文字。",
+                                   "Allow Accessibility for single-line typing. Select an editable field in another app. Click Confirm typing\(confirm). Change focus to stop and check the result.")
         case .appearance:
-            command.stringValue = shortcuts.enabled(.appearance)
-                ? LeftyCommand.appearance.name(style) + shortcuts.hint(.appearance) : tool(.appearance)
+            command.stringValue = tool(.appearance)
             heading.stringValue = l("让工作台更合心意", "Make the workspace yours")
-            detail.stringValue = l("点标志旁的「皮肤」。画出轮廓或导入素描，拖动圆点调整后点「应用」。按住 Option 拖动轮廓上的图标可调整位置。右击菜单栏图标，选择「动画教程」即可重看。",
-                                   "Draw a shape or import a sketch. Drag the dots, then click Apply. Option-drag icons on the outline to move them. To replay, right-click the menu bar icon and choose Animated Tour.")
+            detail.stringValue = l("在「皮肤」选明亮、暗黑或浅灰。画轮廓或导入素描，拖圆点调整，点 ✓ 应用。按住 Option 拖动轮廓上的图标。右击菜单栏图标可重看教程。",
+                                   "Choose Light, Dark or Gray. Draw or import a sketch, drag the dots, then click ✓. Option-drag icons on the outline. Replay from the menu bar.")
         }
+        detail.setAccessibilityLabel(detail.stringValue)
+        command.setAccessibilityLabel(command.stringValue)
         forward.setAccessibilityHelp(counter.stringValue + "   " + heading.stringValue)
         play()
     }
@@ -258,6 +294,24 @@ final class Tutorial: NSPanel {
             demo.progress = progress
             guard let image = demo.bitmapImageRepForCachingDisplay(in: demo.bounds) else { throw OutlineError.invalid }
             demo.cacheDisplay(in: demo.bounds, to: image)
+            if demo.lesson == .capture && shortcuts.enabled(.scan) && progress >= 0.5 {
+                // Test the rendered ink, not just the palette constants. The
+                // crop edge and toolbar remain monochrome in all three themes.
+                let scale = CGFloat(image.pixelsWide) / demo.bounds.width
+                var red = 0, blue = 0
+                for y in stride(from: 0, to: image.pixelsHigh, by: 2) {
+                    for x in stride(from: 0, to: image.pixelsWide, by: 2) {
+                        guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.95 else { continue }
+                        let r = c.redComponent, g = c.greenComponent, b = c.blueComponent
+                        if max(r,g,b) - min(r,g,b) < 0.12 { continue }
+                        let px = CGFloat(x)/scale
+                        guard progress == 1, shortcuts.enabled(.annotate), px >= 110, px <= 418 else { throw OutlineError.invalid }
+                        if r > g+0.25 && r > b+0.25 { red += 1 }
+                        if b > r+0.25 && b > g+0.15 { blue += 1 }
+                    }
+                }
+                if progress == 1 && shortcuts.enabled(.annotate) && (red < 4 || blue < 4) { throw OutlineError.invalid }
+            }
             guard let data = image.representation(using: .png, properties: [:]) else { throw OutlineError.invalid }
             return data
         }
@@ -275,9 +329,10 @@ private final class TutorialDemo: NSView {
     var shortcuts = Shortcuts()
     var lesson = Lesson.write
     var saveKey = ""
+    var copyKey = ""
     var reviseHint = ""
     var restoreCapture: LeftyCommand?
-    var captureButtons: [(key: String, title: String)] = []
+    var captureButtons: [(key: String, title: String, symbol: String?)] = []
     var progress: CGFloat = 1 { didSet { needsDisplay = true } }
     private func phase(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
         let t = min(1, max(0, (progress - from) / (to - from)))
@@ -316,7 +371,8 @@ private final class TutorialDemo: NSView {
     private func icon(_ name: String, _ x: CGFloat, _ y: CGFloat, active: Bool = false) {
         if active { box(x - 14, y - 14, 28, 28, style.accent, 8) }
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [active ? style.onAccent : style.ink]))
+            .applying(NSImage.SymbolConfiguration(paletteColors: [name == "heart.fill" ? Appearance.tipRed :
+                (active ? style.onAccent : style.ink)]))
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return }
         image.draw(in: NSRect(x: x - image.size.width / 2, y: y - image.size.height / 2,
                               width: image.size.width, height: image.size.height))
@@ -336,8 +392,12 @@ private final class TutorialDemo: NSView {
                 mark.draw(in: CGRect(x: 62, y: 85 + rise, width: 20, height: 20))
             }
             type(note, 96, 95 + rise, phase(0.03, 0.61))
-            let label = saved ? l("✓ 已保存并复制", "✓ Saved & Copied") : saveKey
-            chip(saveKey.isEmpty ? l("保存已移除", "Save removed") : label, 244, 36, 148, active: !saveKey.isEmpty)
+            if !saved && shortcuts.enabled(.save) && shortcuts[.save].isEmpty {
+                icon(LeftyCommand.save.symbol, 244, 36, active: true)
+            } else {
+                let label = saved ? l("✓ 已保存并复制", "✓ Saved & Copied") : saveKey
+                chip(saveKey.isEmpty ? l("保存已移除", "Save removed") : label, 244, 36, 148, active: !saveKey.isEmpty)
+            }
         case .recent:
             box(74, 18, 340, 132, style.paper, 14)
             text(LeftyCommand.recent.name(style) + "    3 / 50", 92, 132, 13, style.secondary, weight: .medium)
@@ -346,19 +406,22 @@ private final class TutorialDemo: NSView {
             for (index, entry) in [note, l("展厅入口", "Gallery entrance"), time].enumerated() {
                 text(entry, 96, 100 - CGFloat(index) * 30, 14, style.ink)
             }
-            if progress > 0.7 { chip(l("✓ 已复制", "✓ Copied"), 348, 70, 94, active: true) }
+            if !copyKey.isEmpty {
+                chip(progress > 0.7 ? l("✓ 已复制", "✓ Copied") : copyKey, 348, 70, 94, active: progress > 0.7)
+            }
         case .workspace:
             let resize = phase(0.58, 0.90)
             let right = 376 + 70 * resize
             let bottom = 36 - 20 * resize
             box(42, bottom, right - 42, 152 - bottom, style.paper, 14)
             LuobiMark.image(18, label: l("左助", "Lefty"))?.draw(in: NSRect(x: 58, y: 120, width: 18, height: 18))
-            for (index, action) in shortcuts.header.filter(shortcuts.enabled).enumerated() {
+            for (index, action) in shortcuts.header.filter(shortcuts.enabled).prefix(5).enumerated() {
                 icon(action == .pin ? "pin" : action.symbol, 102 + CGFloat(index) * 34, 129,
                      active: action == .settings && progress < 0.58)
             }
-            if LeftyCommand.allCases.contains(where: { $0.inMore && shortcuts.enabled($0) }) { icon("ellipsis", right - 58, 129) }
-            icon("minus", right - 24, 129)
+            icon("ellipsis", right - 90, 129)
+            icon("minus", right - 58, 129)
+            icon("heart.fill", right - 24, 129)
             type(note, 60, 91, phase(0.04, 0.48))
             let favorites = shortcuts.toolbar
             for (index, action) in favorites.prefix(6).enumerated() {
@@ -376,7 +439,8 @@ private final class TutorialDemo: NSView {
             text(changed ? later : time, x, 94, 17, style.ink)
             text(time + "   →", 68, 50, 16, style.secondary)
             type(later, 175, 50, phase(0.30, 0.64))
-            chip(changed ? l("✓ 已替换", "✓ Replaced") : l("替换", "Replace"), 364, 50, 112, active: progress > 0.64)
+            if changed { chip(l("✓ 已替换", "✓ Replaced"), 364, 50, 112, active: true) }
+            else { icon("checkmark", 364, 50, active: progress > 0.64) }
         case .voice:
             box(26, 9, 436, 150, style.paper, 14)
             let models = ["Qwen3-ASR 0.6B Q4", "Transcribe 2 Nano Q8"]
@@ -385,24 +449,25 @@ private final class TutorialDemo: NSView {
                 let selected = progress > 0.08 && index == (style.english ? 1 : 0)
                 if selected { icon("checkmark", 48, y) }
                 text(model, 66, y, 13, style.ink, weight: selected ? .semibold : .regular)
-                text(l("下载此模型", "Download model"), 383, y, 12, style.ink, centered: true)
+                icon("arrow.down.circle", 412, y, active: selected)
             }
-            chip(l("下载并校验", "Download & Verify"), 130, 85, 156, active: progress >= 0.20)
-            chip(l("导入文件…", "Import File…"), 273, 85, 114, active: false)
-            chip(l("暂停", "Pause"), 388, 85, 96, active: false)
+            chip(l("国内链接", "China mirror"), 136, 85, 136, active: progress >= 0.20 && !style.english)
+            chip(l("国外链接", "Original source"), 282, 85, 138, active: progress >= 0.20 && style.english)
+            icon("folder", 382, 85)
+            icon("pause", 420, 85)
             box(52, 55, 384, 6, style.layer, 3)
             box(52, 55, 384 * phase(0.24, 0.80), 6, style.accent, 3)
             let verified = progress >= 0.86
             icon("mic", 66, 31, active: verified)
             text(verified ? l("✓ 校验通过", "✓ Verified") :
-                    l("语音包来自 GitHub 和 Hugging Face", "Speech files from GitHub and Hugging Face"),
+                    l("自动识别语言", "Automatic language detection"),
                  90, 31, 13, style.ink)
         case .toolbar:
             if let removed = restoreCapture {
                 box(36, 32, 416, 104, style.paper, 14)
                 text(LeftyCommand.settings.name(style), 56, 111, 15, style.ink, weight: .medium)
                 chip(removed.name(style), 149, 70, 192, active: progress >= 0.25)
-                chip(l("重新添加", "Reinstall Tool"), 360, 70, 140, active: progress >= 0.65)
+                icon("arrow.counterclockwise", 360, 70, active: progress >= 0.65)
                 break
             }
             let record = progress >= 0.62
@@ -411,11 +476,21 @@ private final class TutorialDemo: NSView {
             let key = record ? "R" : (window ? "W" : "A")
             box(20, 88, 448, 64, style.paper, 12)
             icon(record ? "record.circle" : "macwindow", 52, 120, active: record)
-            let mode = record ? l("macOS 录屏", "macOS Recording") : (captureButtons.first { $0.key == key }?.title ?? "")
+            let mode = record ? l("录制无声 MP4", "Silent MP4") : (captureButtons.first { $0.key == key }?.title ?? "")
             text(mode, 82, 120, 16, style.ink, weight: .medium)
             if record || delay {
-                text(record ? l("选项 → 录制", "Options → Record") : l("延时 3 秒", "3s delay"),
+                text(record ? l("…  macOS 设置", "…  macOS settings") : l("延时 3 秒", "3s delay"),
                      370, 120, 14, style.secondary, centered: true)
+            }
+            if record {
+                let selection = NSBezierPath(rect: NSRect(x: 95, y: 20, width: 132 * phase(0.62, 0.77), height: 48))
+                style.ink.setStroke()
+                selection.lineWidth = 1.5
+                selection.stroke()
+                icon("ellipsis", 251, 44)
+                chip("Return", 331, 44, 102, active: progress >= 0.80)
+                if progress >= 0.9 { icon("stop.fill", 414, 44, active: true) }
+                break
             }
             let width = CGFloat(captureButtons.count) * 64 + 8
             let left = bounds.midX - width / 2
@@ -424,29 +499,77 @@ private final class TutorialDemo: NSView {
                 let x = left + 36 + CGFloat(index) * 64
                 let selected = button.key == key || (delay && button.key == "D")
                 text(button.key == "tools" ? "" : button.key, x, 71, 12, style.secondary, centered: true, weight: .medium)
-                chip(["S": l("长图", "Scroll"), "R": l("开录", "Record")][button.key] ?? button.title, x, 33, 60, active: selected)
+                icon(button.symbol ?? "ellipsis", x, 33, active: selected)
             }
         case .capture:
+            if !shortcuts.enabled(.scan) {
+                box(60, 40, 368, 92, style.paper)
+                icon(LeftyCommand.settings.symbol, 123, 86, active: progress > 0.25)
+                text(LeftyCommand.scan.name(style), 240, 86, 16, style.ink, centered: true)
+                icon("star", 354, 86, active: progress > 0.65)
+                break
+            }
             let region = l("南门入口", "South entrance")
-            box(54, 70, 380, 76, style.paper, 12)
-            text(region, 244, 108, 21, style.ink, centered: true, weight: .medium)
-            let amount = phase(0.03, 0.53)
-            let crop = CGRect(x: 132, y: 132 - 48 * amount, width: 224 * amount, height: 48 * amount)
-            style.ink.setStroke()
+            box(40, 59, 408, 96, .white, 12)
+            text(region, 178, 108, 20, .black, centered: true, weight: .medium)
+            let amount = phase(0.03, 0.40)
+            let crop = CGRect(x: 58, y: 143 - 72 * amount, width: 372 * amount, height: 72 * amount)
             let frame = NSBezierPath(rect: crop)
-            frame.lineWidth = 1.5
+            NSColor.black.setStroke()
+            frame.lineWidth = 3
             frame.stroke()
-            box(crop.maxX - 3, crop.minY - 3, 6, 6, style.ink, 2)
-            if progress > 0.56 {
-                chip(region + "    " + l("插入", "Insert"), 244, 29 + phase(0.55, 0.72) * 8, 224, active: progress > 0.75)
+            NSColor.white.setStroke()
+            frame.lineWidth = 1
+            frame.stroke()
+            for x in [crop.minX, crop.maxX] {
+                for y in [crop.minY, crop.maxY] {
+                    let grip = NSBezierPath(ovalIn: CGRect(x: x-3.5, y: y-3.5, width: 7, height: 7))
+                    NSColor.black.setFill()
+                    grip.fill()
+                    grip.stroke()
+                }
+            }
+            if progress > 0.42 {
+                chip(region + "    " + l("插入", "Insert"), 178, 27 + phase(0.42, 0.56) * 5, 218, active: progress > 0.53)
+            }
+            if shortcuts.enabled(.annotate) && progress > 0.56 {
+                icon(LeftyCommand.annotate.symbol, 336, 32, active: true)
+                text("E", 370, 32, 14, style.ink, centered: true)
+                // Only marks on the sample document use the editor's ink palette.
+                let amount = phase(0.58, 0.77)
+                if amount > 0 {
+                    let end = CGPoint(x: 310 - 46 * amount, y: 87 + 21 * amount)
+                    let arrow = NSBezierPath()
+                    arrow.move(to: CGPoint(x: 310, y: 87))
+                    arrow.line(to: end)
+                    arrow.line(to: CGPoint(x: end.x + 8 * amount, y: end.y - 11 * amount))
+                    arrow.move(to: end)
+                    arrow.line(to: CGPoint(x: end.x + 13 * amount, y: end.y + 2 * amount))
+                    arrow.lineCapStyle = .round
+                    arrow.lineJoinStyle = .round
+                    arrow.lineWidth = 3
+                    MarkupInk.red.color.setStroke()
+                    arrow.stroke()
+                }
+                let label = l("在此见", "Meet here")
+                let visible = Int(CGFloat(label.count) * phase(0.75, 0.94))
+                text(String(label.prefix(visible)), 363, 109, 17, MarkupInk.blue.color, centered: true, weight: .semibold)
+                box(116, 89, 124 * phase(0.82, 0.98), 3, MarkupInk.yellow.color, 1)
             }
         case .delivery:
             box(54, 18, 380, 132, style.paper, 14)
+            if !shortcuts.enabled(.simulate) {
+                icon(LeftyCommand.settings.symbol, 138, 84, active: progress >= 0.25)
+                text(LeftyCommand.simulate.name(style), 244, 84, 16, style.ink, centered: true)
+                icon("star", 350, 84, active: progress >= 0.7)
+                break
+            }
             text(l("普通文本框", "Editable field"), 74, 129, 13, style.secondary, weight: .medium)
             box(72, 76, 344, 36, style.layer, 8)
             if progress > 0.12 { type(note, 84, 94, phase(0.42, 0.95)) }
             let done = progress >= 0.95
-            let action = progress < 0.42 ? l("确认输入", "Confirm typing") : l("停止", "Stop")
+            let confirm = shortcuts.typingConfirmation?.label ?? l("确认输入", "Confirm typing")
+            let action = progress < 0.42 ? confirm : l("停止", "Stop")
             chip(done ? l("✓ 请核对", "✓ Check text") : action, 341, 46, 150, active: progress > 0.25)
         case .appearance:
             let selected = progress > 0.28
@@ -456,16 +579,17 @@ private final class TutorialDemo: NSView {
             LuobiMark.image(16, label: l("左助", "Lefty"))?.draw(in: NSRect(x: 64, y: 109, width: 16, height: 16))
             icon(LeftyCommand.appearance.symbol, 100, 117)
             icon("pin", 129, 117)
-            icon("ellipsis", 222, 117)
-            icon("minus", 251, 117)
+            icon("ellipsis", 193, 117)
+            icon("minus", 222, 117)
+            icon("heart.fill", 251, 117)
             text(l("此刻的想法…", "A thought…"), 64, 91, 14, style.secondary)
             icon(LeftyCommand.voice.symbol, 72, 62)
             icon(LeftyCommand.scan.symbol, 100, 62)
             icon(LeftyCommand.revise.symbol, 129, 62)
             icon("arrow.up.left.and.arrow.down.right", 251, 62)
             text(l("外形", "Shape"), 372, 124, 13, style.secondary, centered: true, weight: .medium)
-            chip(selected ? l("对话框", "Bubble") : l("圆角", "Rounded"), 372, 91, 106, active: selected)
-            chip(progress > 0.78 ? l("✓ 已应用", "✓ Applied") : l("应用", "Apply"), 372, 45, 106, active: progress > 0.58)
+            icon(selected ? "bubble.left" : "rectangle", 372, 91, active: selected)
+            icon("checkmark", 372, 45, active: progress > 0.58)
         }
     }
 }

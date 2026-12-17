@@ -51,15 +51,14 @@ struct Appearance: Codable {
                 blue: CGFloat(color & 255) / 255, alpha: 1)
     }
 
-    var paper: NSColor { rgb(dark ? 0x232323 : ivory ? 0xF7F3E8 : 0xFFFFFF) }
-    var layer: NSColor { rgb(dark ? 0x363636 : ivory ? 0xECE6D7 : 0xF1F1F1) }
-    var ink: NSColor { rgb(dark ? 0xF4F4F4 : ivory ? 0x302D26 : 0x202020) }
-    var secondary: NSColor { rgb(dark ? 0xBDBDBD : ivory ? 0x665F52 : 0x636363) }
-    var edge: NSColor { rgb(dark ? 0x464646 : ivory ? 0xD5CDBB : 0xE0E0E0) }
-    var accent: NSColor {
-        if current.hex == "202020" { return dark ? rgb(0xF1F1F1) : ink }
-        return rgb(UInt32(current.hex, radix: 16) ?? 0x202020)
-    }
+    // Preserve the previous theme flag and stored tint for profile compatibility.
+    static var tipRed: NSColor { NSColor(srgbRed: 242.0/255, green: 56.0/255, blue: 79.0/255, alpha: 1) }
+    var paper: NSColor { rgb(dark ? 0x232323 : ivory ? 0xEBEBEB : 0xFFFFFF) }
+    var layer: NSColor { rgb(dark ? 0x363636 : ivory ? 0xDBDBDB : 0xF1F1F1) }
+    var ink: NSColor { rgb(dark ? 0xF4F4F4 : 0x202020) }
+    var secondary: NSColor { rgb(dark ? 0xBDBDBD : ivory ? 0x535353 : 0x636363) }
+    var edge: NSColor { rgb(dark ? 0x464646 : ivory ? 0xBDBDBD : 0xE0E0E0) }
+    var accent: NSColor { dark ? rgb(0xF1F1F1) : ink }
     var onAccent: NSColor {
         func linear(_ c: CGFloat) -> CGFloat { c < 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
         let color = accent

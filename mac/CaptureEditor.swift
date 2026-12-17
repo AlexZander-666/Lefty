@@ -2,6 +2,41 @@ import AppKit
 import CoreImage
 import UniformTypeIdentifiers
 
+// These are document colors, independent of the window's appearance and
+// the current system accent. Resolve them to sRGB before recording a mark.
+enum MarkupInk: Int, CaseIterable {
+    case red, orange, yellow, green, seaGreen, skyBlue, blue, purple, pink
+    case black, dimGray, gray, lightGray, silver, smoke, white
+
+    var color: NSColor {
+        let palette: [UInt32] = [0xEE4240, 0xFF8C00, 0xFFD700, 0x00FF7F, 0x2E8B57, 0x00BFFF, 0x1E90FF,
+                                 0x9370DB, 0xFF69B4, 0x000000, 0x696969, 0x808080, 0xA9A9A9, 0xC0C0C0,
+                                 0xDCDCDC, 0xFFFFFF]
+        let rgb = palette[rawValue]
+        return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
+    func title(_ style: Appearance) -> String {
+        let zh = ["红色", "橙色", "黄色", "绿色", "海绿", "天蓝", "蓝色", "紫色", "粉色",
+                  "黑色", "深灰", "灰色", "浅灰", "银灰", "雾白", "白色"]
+        let en = ["Red", "Orange", "Yellow", "Green", "Sea green", "Sky blue", "Blue", "Purple", "Pink",
+                  "Black", "Dim gray", "Gray", "Light gray", "Silver", "Smoke", "White"]
+        return style.l(zh[rawValue], en[rawValue])
+    }
+
+    static func swatch(_ ink: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            let dot = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+            ink.setFill()
+            dot.fill()
+            NSColor.gray.setStroke()
+            dot.stroke()
+            return true
+        }
+    }
+}
+
 // Store only vector commands until the user requests a flattened image.
 private final class MarkupCanvas: NSView {
     enum Tool: Int, CaseIterable {
@@ -35,7 +70,7 @@ private final class MarkupCanvas: NSView {
     let original: CGImage
     let style: Appearance
     var tool: Tool = .arrow
-    var color = NSColor.systemRed
+    var color = MarkupInk.red.color
     var thickness: CGFloat = 4
     var onChange: (String?) -> Void = { _ in }
     var onPick: (NSColor, String) -> Void = { _, _ in }
@@ -65,7 +100,7 @@ private final class MarkupCanvas: NSView {
         window?.makeFirstResponder(self)
         let p = position(event)
         if tool == .sample {
-            if let (ink, hex) = CapturePixels.color(original, point: p) { onPick(ink, hex) }
+            if let (ink, hex) = sample(at: p) { onPick(ink, hex) }
             return
         }
         var mark = Mark(tool: tool, color: color, thickness: thickness, points: [p])
@@ -144,12 +179,28 @@ private final class MarkupCanvas: NSView {
         for mark in marks where mark.tool == .cover { drawMark(mark, cg, editing: false) }
     }
 
+    // Sample the visible composite, including redactions, in original image
+    // coordinates. A pending crop must not shift the sample origin.
+    func sample(at p: CGPoint) -> (NSColor, String)? {
+        guard bounds.contains(p) else { return nil }
+        if marks.isEmpty { return CapturePixels.color(original, point: p) }
+        guard let target = CapturePixels.context(1, 1) else { return nil }
+        target.translateBy(x: -floor(p.x), y: -floor(p.y))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: target, flipped: false)
+        paint(target)
+        guard let image = target.makeImage() else { return nil }
+        return CapturePixels.color(image, point: .zero)
+    }
+
     private func drawMark(_ mark: Mark, _ cg: CGContext, editing: Bool) {
         let a = mark.points[0], b = mark.points.last ?? a
         let rect = mark.area, width = mark.thickness
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
-        mark.color.set()
+        let guide = editing && [.crop, .blur, .mosaic].contains(mark.tool)
+        (guide ? NSColor.white : mark.color).set()
         var path = NSBezierPath()
         switch mark.tool {
         case .pen:
@@ -210,7 +261,13 @@ private final class MarkupCanvas: NSView {
         }
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
-        path.lineWidth = width
+        if guide {
+            NSColor.black.setStroke()
+            path.lineWidth = 3
+            path.stroke()
+            NSColor.white.setStroke()
+        }
+        path.lineWidth = guide ? 1 : width
         path.stroke()
     }
 
@@ -249,7 +306,7 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
     private let undoButton = StudioButton(frame: .zero)
     private let redoButton = StudioButton(frame: .zero)
     private var output: CGImage?
-    private let inks: [NSColor] = [.systemRed, .systemOrange, .systemGreen, .systemBlue, .black, .white]
+    private let inks = MarkupInk.allCases
 
     init(_ image: CGImage, style: Appearance, board: Bool = false) {
         canvas = MarkupCanvas(image, style)
@@ -302,14 +359,12 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         scroll.minMagnification = 0.01
         scroll.maxMagnification = 8
         let l = style.l
-        func button(_ title: String, _ action: Selector, _ supplied: StudioButton? = nil) -> StudioButton {
+        func button(_ title: String, _ symbol: String, _ action: Selector, _ supplied: StudioButton? = nil) -> StudioButton {
             let control = supplied ?? StudioButton(frame: .zero)
-            control.title = title
+            control.setSymbol(symbol, label: title)
             control.style = style
             control.isBordered = false
-            control.setAccessibilityLabel(title)
-            let measured = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
-            control.widthAnchor.constraint(greaterThanOrEqualToConstant: max(30, ceil(measured.width) + 16)).isActive = true
+            control.widthAnchor.constraint(equalToConstant: 36).isActive = true
             control.heightAnchor.constraint(equalToConstant: 28).isActive = true
             control.target = self
             control.action = action
@@ -317,8 +372,11 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         }
         tools.addItems(withTitles: MarkupCanvas.Tool.allCases.map { $0.name(style) })
         tools.selectItem(at: board ? MarkupCanvas.Tool.pen.rawValue : 0)
-        color.addItems(withTitles: style.english ? ["Red", "Orange", "Green", "Blue", "Black", "White"] :
-            ["红色", "橙色", "绿色", "蓝色", "黑色", "白色"])
+        for ink in inks {
+            color.addItem(withTitle: ink.title(style))
+            color.item(at: ink.rawValue)?.image = MarkupInk.swatch(ink.color)
+        }
+        color.selectItem(at: MarkupInk.red.rawValue)
         width.addItems(withTitles: ["2 px", "4 px", "8 px", "12 px"])
         width.selectItem(at: 1)
         tools.setAccessibilityLabel(l("工具", "Tool"))
@@ -329,13 +387,13 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
             menu.action = #selector(configureTool)
             top.addArrangedSubview(menu)
         }
-        top.addArrangedSubview(button(l("撤销", "Undo"), #selector(undoEdit), undoButton))
-        top.addArrangedSubview(button(l("重做", "Redo"), #selector(redoEdit), redoButton))
+        top.addArrangedSubview(button(l("撤销", "Undo"), "arrow.uturn.backward", #selector(undoEdit), undoButton))
+        top.addArrangedSubview(button(l("重做", "Redo"), "arrow.uturn.forward", #selector(redoEdit), redoButton))
         undoButton.toolTip = undoButton.title + "  ⌘Z"
         redoButton.toolTip = redoButton.title + "  ⇧⌘Z"
-        top.addArrangedSubview(button("−", #selector(zoomOut)))
-        top.addArrangedSubview(button(l("适应", "Fit"), #selector(fit)))
-        top.addArrangedSubview(button("+", #selector(zoomIn)))
+        top.addArrangedSubview(button(l("缩小", "Zoom out"), "minus.magnifyingglass", #selector(zoomOut)))
+        top.addArrangedSubview(button(l("适应", "Fit"), "arrow.down.right.and.arrow.up.left", #selector(fit)))
+        top.addArrangedSubview(button(l("放大", "Zoom in"), "plus.magnifyingglass", #selector(zoomIn)))
         note.textColor = style.secondary
         note.lineBreakMode = .byTruncatingTail
         note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -350,10 +408,10 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
             item?.action = #selector(join(_:))
         }
         foot.addArrangedSubview(actions)
-        foot.addArrangedSubview(button(l("复制", "Copy"), #selector(copyImage)))
-        foot.addArrangedSubview(button(l("存储…", "Save…"), #selector(saveImage)))
-        foot.addArrangedSubview(button(l("取消  Esc", "Cancel  Esc"), #selector(cancelEdit)))
-        let apply = button(l("应用并识别  ↩", "Apply & OCR  ↩"), #selector(apply))
+        foot.addArrangedSubview(button(l("复制", "Copy"), "doc.on.doc", #selector(copyImage)))
+        foot.addArrangedSubview(button(l("存储…", "Save…"), "square.and.arrow.down", #selector(saveImage)))
+        foot.addArrangedSubview(button(l("取消  Esc", "Cancel  Esc"), "xmark", #selector(cancelEdit)))
+        let apply = button(l("应用并识别  ↩", "Apply & OCR  ↩"), "text.viewfinder", #selector(apply))
         apply.primary = true
         apply.keyEquivalent = "\r"
         foot.addArrangedSubview(apply)
@@ -362,6 +420,7 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             if self.color.numberOfItems > self.inks.count { self.color.removeItem(at: self.inks.count) }
             self.color.addItem(withTitle: hex)
+            self.color.item(at: self.inks.count)?.image = MarkupInk.swatch(ink)
             self.color.selectItem(at: self.inks.count)
             self.canvas.color = ink
             self.refresh(hex)
@@ -408,9 +467,11 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
         canvas.scroll(NSPoint(x: 0, y: max(0, canvas.bounds.height - canvas.visibleRect.height)))
     }
     @objc private func configureTool() {
-        canvas.tool = MarkupCanvas.Tool(rawValue: tools.indexOfSelectedItem) ?? .arrow
+        let next = MarkupCanvas.Tool(rawValue: tools.indexOfSelectedItem) ?? .arrow
+        if next == .highlight && canvas.tool != .highlight { color.selectItem(at: MarkupInk.yellow.rawValue) }
+        canvas.tool = next
         canvas.thickness = [2, 4, 8, 12][width.indexOfSelectedItem]
-        if inks.indices.contains(color.indexOfSelectedItem) { canvas.color = inks[color.indexOfSelectedItem] }
+        if inks.indices.contains(color.indexOfSelectedItem) { canvas.color = inks[color.indexOfSelectedItem].color }
         refresh(nil)
     }
     private func refresh(_ message: String?) {
@@ -483,10 +544,22 @@ final class CaptureEditor: NSWindowController, NSWindowDelegate {
 
     static func checkEdits(_ source: CGImage) -> Bool {
         let canvas = MarkupCanvas(source, .standard)
+        canvas.append(.init(tool: .pen, color: canvas.color, thickness: 4,
+                            points: [CGPoint(x: 1,y: 10), CGPoint(x: 25,y: 10)]))
+        canvas.append(.init(tool: .pen, color: MarkupInk.blue.color, thickness: 4,
+                            points: [CGPoint(x: 1,y: 20), CGPoint(x: 25,y: 20)]))
+        guard canvas.sample(at: CGPoint(x: 10,y: 10))?.1 == "#EE4240",
+              let colored = canvas.flattened(),
+              CapturePixels.color(colored, point: CGPoint(x: 10,y: 20))?.1 == "#1E90FF" else { return false }
+        canvas.step(back: true)
+        guard canvas.sample(at: CGPoint(x: 10,y: 20))?.1 != "#1E90FF" else { return false }
+        canvas.step(back: false)
+        guard canvas.sample(at: CGPoint(x: 10,y: 20))?.1 == "#1E90FF" else { return false }
         canvas.append(.init(tool: .cover, color: .red, thickness: 4, points: [.zero, CGPoint(x: 30, y: 30)]))
         canvas.append(.init(tool: .mosaic, color: .red, thickness: 4, points: [.zero, CGPoint(x: 28, y: 28)]))
         canvas.append(.init(tool: .crop, color: .red, thickness: 4, points: [.zero, CGPoint(x: 40, y: 40)]))
-        guard let image = canvas.flattened(), image.width == 40, image.height == 40,
+        guard canvas.sample(at: CGPoint(x: 10, y: 10))?.1 == "#000000",
+              let image = canvas.flattened(), image.width == 40, image.height == 40,
               CapturePixels.color(image, point: CGPoint(x: 10, y: 10))?.1 == "#000000" else { return false }
         canvas.step(back: true)
         guard canvas.canRedo, canvas.flattened()?.width == source.width else { return false }

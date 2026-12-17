@@ -12,6 +12,7 @@ func macChecks(arguments: [String]) throws {
     // Exercise offscreen sample views only. No microphone, downloads, status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
     try quickPerformanceChecks(check)
+    try checkHomePlacement(check)
     try check(verifyVoiceTarget(), "offline dictation is bound to its original editor and selection")
     try check(CaptureSession.checkIsolation(), "independent screenshot and animation lifetimes")
     try check(MenuBarItem.accepts(.scan, configuring: true, modal: true) &&
@@ -225,21 +226,19 @@ func macChecks(arguments: [String]) throws {
     everything.favorites = LeftyCommand.allCases.filter { $0.parent == nil }
     adaptive.shortcuts = everything
     let menuCommands: [LeftyCommand] = [.voicePacks, .tutorial, .updates, .restore]
-    let excluded: [LeftyCommand] = [.workspace, .save, .settings, .pin, .appearance]
+    let excluded: [LeftyCommand] = [.workspace, .hide, .settings, .pin, .appearance]
     let allMenu = adaptive.toolMenu().items.compactMap { $0.representedObject as? String }
-    try check(adaptive.favoriteButtons.count == everything.favorites.count - menuCommands.count - LeftyCommand.captureTools.count - excluded.count &&
+    try check(adaptive.favoriteButtons.count == everything.favorites.count - excluded.count &&
               excluded.allSatisfy { !everything.toolbar.contains($0) && !allMenu.contains($0.rawValue) } &&
               !adaptive.languageTheme.isHidden && !adaptive.pinWindow.isHidden && !adaptive.settings.isHidden &&
               adaptive.languageTheme.frame.maxX < adaptive.pinWindow.frame.minX &&
               adaptive.pinWindow.frame.maxX < adaptive.settings.frame.minX &&
-              everything.toolbar.filter(\.isCaptureEntry) == [.scan] &&
-              !allMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true } &&
-              menuCommands.allSatisfy { action in
-                  !everything.toolbar.contains(action) && allMenu.filter { $0 == action.rawValue }.count == 1
-              }, "menu-only favorites stay reachable without taking toolbar slots")
-    try check(adaptive.panel.frame.width == originalFrame.width &&
+              Set(everything.toolbar.filter(\.isCaptureEntry)) == Set([.scan] + LeftyCommand.captureTools) &&
+              allMenu.isEmpty && menuCommands.allSatisfy(everything.toolbar.contains),
+              "starred launchers occur only on Home, including capture and secondary tools")
+    try check(adaptive.panel.frame.width <= monitor.width && adaptive.panel.frame.width >= originalFrame.width &&
               adaptive.favoriteButtons.allSatisfy { $0.isHidden || !$0.frame.intersects(adaptive.resizeHandle.frame) },
-              "remaining favorites fit at the original width without covering resize controls")
+              "favorites fit the available screen without covering resize controls")
     try snapshot("adaptive-favorites", view: adaptive.panel.contentView)
     do {
         let home = Desk(style: .standard)
@@ -265,8 +264,7 @@ func macChecks(arguments: [String]) throws {
         capture.mouseUp(with: try event(.leftMouseUp, capture, 1.1))
         capture.mouseDown(with: try event(.leftMouseDown, capture, 1))
         capture.mouseUp(with: try event(.leftMouseUp, capture, 1.7))
-        try move(capture, home.settings)
-        try check(saves == 0 && dispatched == [.scan], "short click activates, long hold and cross-row drop cancel")
+        try check(saves == 0 && dispatched == [.scan], "a short click activates and a stationary hold never dispatches")
         try move(capture, home.favoriteButtons[2])
         try move(home.settings, home.languageTheme)
         let restored = Shortcuts.decode(try JSONEncoder().encode(home.shortcuts))
@@ -277,10 +275,10 @@ func macChecks(arguments: [String]) throws {
         var limited = Shortcuts()
         limited.favoritesOnly = true
         limited.favorites = [.voice, .recordGIF, .revise, .wrap]
-        limited.moveIcon(.scan, to: .revise)
-        try check(limited.toolbar == [.voice, .revise, .scan] && !limited.enabled(.scan) &&
-                  limited.favorites == [.voice, .recordGIF, .revise, .wrap],
-                  "moving grouped capture never enables removed commands or rearranges child actions")
+        limited.moveIcon(.recordGIF, to: .revise)
+        try check(limited.toolbar == [.voice, .revise, .recordGIF] && !limited.enabled(.scan) &&
+                  limited.favorites.contains(.wrap) && !limited.toolbar.contains(.wrap),
+                  "moving recording never enables removed commands or exposes child actions")
     }
     let defaults = Shortcuts()
     let priorFavorites = Shortcuts.decode(Data(#"""
@@ -359,6 +357,12 @@ func macChecks(arguments: [String]) throws {
     invalidKeys.favorites = [.voice, .voice]
     try check(invalidKeys.problem(.standard) != nil, "reject duplicate favorites")
     let catalog = VoiceFile.catalog
+    try check(VoiceSelection.durations == [30,60,120,300] && VoicePCM.limit == 300 &&
+              catalog.allSatisfy { $0.downloadURL(domestic: false) == $0.url } &&
+              VoiceFile.engine?.downloadURL(domestic: true)?.host == "gh-proxy.com" &&
+              catalog.filter { ["qwen","nano8"].contains($0.id) }.allSatisfy {
+                  $0.downloadURL(domestic: true)?.host == "hf-mirror.com"
+              }, "explicit speech source selection keeps separate model and engine routes")
     try check(catalog.allSatisfy { file in
         if ["qwen", "nano8"].contains(file.id) {
             return file.mirrorURL?.host == "hf-mirror.com" && file.mirrorURL?.path == file.url.path
@@ -465,7 +469,11 @@ func macChecks(arguments: [String]) throws {
         hints[.scan] = [KeyChord("4"), KeyChord("5")]
         let note = Quick(style: .standard, shortcuts: hints)
         let home = Desk(style: .standard, shortcuts: hints)
-        let menuItem = home.toolMenu().items.first { $0.representedObject as? String == "revise" }
+        var unstarred = hints
+        unstarred.toggleFavorite(.revise)
+        let menuItem = Desk(style: .standard, shortcuts: unstarred).toolMenu().items.first {
+            $0.representedObject as? String == "revise"
+        }
         try check(menuItem?.title == "改个字  ⌃G" && menuItem?.toolTip == "改个字  ⌃G" &&
                   menuItem?.keyEquivalent == "" && home.favoriteButtons.last?.toolTip == menuItem?.toolTip &&
                   home.voice.button.toolTip == "听我说  ⌃B" &&
@@ -483,7 +491,7 @@ func macChecks(arguments: [String]) throws {
         hints[.save] = []
         home.shortcuts = hints
         note.shortcuts = hints
-        try check(home.toolMenu().items.contains { $0.title == "改个字" } &&
+        try check(!home.toolMenu().items.contains { $0.title == "改个字" } &&
                   home.favoriteButtons.last?.toolTip == "改个字" && note.voice.button.toolTip == "听我说" &&
                   note.panel.contentView?.subviews.contains { $0.toolTip == "保存" } == true,
                   "clearing keys refreshes existing controls without stale hints")
@@ -496,15 +504,15 @@ func macChecks(arguments: [String]) throws {
     try check(workspaceKeys.mode == .draft && !workspaceKeys.panel.isVisible, "AppKit Control E closes revision offscreen")
     workspaceKeys.shortcuts = expanded
     try sendControl(KeyChord("U"), to: workspaceKeys.panel)
-    try check(workspaceKeys.mode == .correction && workspaceKeys.favoriteButtons.count == 2,
+    try check(workspaceKeys.mode == .correction && workspaceKeys.favoriteButtons.count == 3,
               "reassigned local key runs and custom toolbar replaces defaults")
     try sendControl(KeyChord("U"), to: workspaceKeys.panel)
     var minimal = expanded
     minimal.favorites = []
     workspaceKeys.shortcuts = minimal
     let minimalData = try JSONEncoder().encode(minimal)
-    try check(minimal.toolbar == [.scan] && workspaceKeys.voice.button.superview == nil &&
-              Shortcuts.decode(minimalData) == minimal, "empty favorites preserve a single enabled capture entry")
+    try check(minimal.toolbar.isEmpty && minimal.moreTools.contains(.scan) && workspaceKeys.voice.button.superview == nil &&
+              Shortcuts.decode(minimalData) == minimal, "empty favorites keep capture available in More")
     let regularHeight = workspaceKeys.panel.frame.height
     minimal.favoritesOnly = true
     workspaceKeys.shortcuts = minimal
@@ -513,9 +521,9 @@ func macChecks(arguments: [String]) throws {
     try check(Shortcuts.decode(stripped) == minimal && minimal.global == defaults[.settings] &&
               minimal.localVoice == nil && minimal.hint(.save).isEmpty &&
               !minimal.matches(.revise, UInt16(KeyChord("U").code), [.control]) &&
-              workspaceKeys.panel.frame.height < regularHeight && strippedMenu.items.isEmpty &&
-              workspaceKeys.more.isHidden && !workspaceKeys.settings.isHidden,
-              "only the recovery route remains, no empty toolbar or stale bindings")
+              workspaceKeys.panel.frame.height == regularHeight && strippedMenu.items.isEmpty &&
+              !workspaceKeys.more.isHidden && !workspaceKeys.settings.isHidden,
+              "recovery and the fixed drop target remain without a toolbar or stale bindings")
     var recovered = false
     workspaceKeys.runGlobal = { recovered = $0 == .settings }
     workspaceKeys.settings.performClick(nil)
@@ -523,10 +531,10 @@ func macChecks(arguments: [String]) throws {
     try check(recovered, "header settings still dispatches recovery when all optional commands are removed")
     minimal.favorites = [.voicePacks]
     workspaceKeys.shortcuts = minimal
-    try check(workspaceKeys.favoriteButtons.isEmpty && workspaceKeys.languageTheme.isHidden && workspaceKeys.pinWindow.isHidden &&
+    try check(workspaceKeys.favoriteButtons.count == 1 && workspaceKeys.languageTheme.isHidden && workspaceKeys.pinWindow.isHidden &&
               !workspaceKeys.more.isHidden &&
-              workspaceKeys.toolMenu().items.compactMap { $0.representedObject as? String } == ["voicePacks"],
-              "a menu-only favorite remains reachable after removing unused commands")
+              workspaceKeys.toolMenu().items.isEmpty && minimal.toolbar == [.voicePacks],
+              "a single restored favorite remains on Home after removing unused commands")
     minimal.favorites = []
     minimal.toggleFavorite(.showWorkspace)
     try check(minimal.enabled(.write) && minimal.enabled(.showWorkspace) && !minimal.enabled(.recent),
@@ -536,7 +544,8 @@ func macChecks(arguments: [String]) throws {
     workspaceKeys.shortcuts = defaults
     let toolsMenu = workspaceKeys.toolMenu()
     let defaultMenu = (toolsMenu.items + toolsMenu.items.flatMap { $0.submenu?.items ?? [] }).compactMap { $0.representedObject as? String }
-    try check(!defaultMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true }, "More excludes all capture commands")
+    try check(!defaultMenu.contains("scan") && LeftyCommand.captureTools.allSatisfy { defaultMenu.contains($0.rawValue) },
+              "More includes independent capture tools without repeating the starred snip")
     try check(excluded.allSatisfy { !defaultMenu.contains($0.rawValue) } &&
               !toolsMenu.items.contains { $0.title == LeftyCommand.settings.name(.standard) }, "More excludes header and shortcut-only actions")
     try check(menuCommands.allSatisfy { defaultMenu.contains($0.rawValue) }, "default More menu lists secondary tools directly")
@@ -565,7 +574,7 @@ func macChecks(arguments: [String]) throws {
         keys[.simulate] = []
         fixture.shortcuts = keys
         try check(LeftyCommand.simulate.matches(name) && LeftyCommand.simulate.matches(original) &&
-                  fixture.toolMenu().items.map(\.title) == [name] &&
+                  fixture.toolMenu().items.isEmpty &&
                   fixture.favoriteButtons.first?.toolTip == original,
                   "the single menu alias and original typing favorite stay searchable without a shortcut")
     }
@@ -616,7 +625,7 @@ func macChecks(arguments: [String]) throws {
     filtered.favoritesOnly = true
     workspaceKeys.shortcuts = filtered
     let retainedTools = workspaceKeys.captureToolMenu()
-    try check(filtered.toolbar == [.scan, .revise] && !filtered.enabled(.scan) &&
+    try check(filtered.toolbar == [.recordGIF, .revise, .whiteboard] && !filtered.enabled(.scan) &&
               retainedTools.items.compactMap { $0.representedObject as? String } == ["recordGIF", "whiteboard"],
               "one capture launcher keeps only enabled tools when screen capture is removed")
     var retainedAction: LeftyCommand?
@@ -663,7 +672,7 @@ func macChecks(arguments: [String]) throws {
             adaptive.setWorkspaceSize(CGSize(width: 352, height: 210))
             let tip = adaptive.tip
             let neighbors = adaptive.panel.contentView?.subviews.compactMap { $0 as? NSButton } ?? []
-            try check(tip.title == style.l("赏你了", "Tip") && !tip.isHidden && tip.action != nil &&
+            try check(tip.title == style.l("赏你了", "Tip") && tip.symbolName == "heart.fill" && !tip.isHidden && tip.action != nil &&
                       tip.frame.maxX == adaptive.panel.frame.width - 17 &&
                       neighbors.allSatisfy { $0 === tip || $0.isHidden || !$0.frame.intersects(tip.frame) },
                       "fixed tip button fits the narrow workspace and stays separate from reorderable tools")

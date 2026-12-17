@@ -3,7 +3,7 @@ import AppKit
 // Payment cards stay inside the signed app. Only decode them while this sheet is open.
 @MainActor
 final class TipSheet: NSPanel {
-    let method = NSSegmentedControl(frame: .zero)
+    let method = StudioSegments(frame: .zero)
     let picture = NSImageView()
     private let unavailable = NSTextField(labelWithString: "")
     private let cards: [NSImage?] = [("Alipay", "jpg"), ("WeChat", "png")].map { name, ext in
@@ -23,22 +23,28 @@ final class TipSheet: NSPanel {
         appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         backgroundColor = style.paper
         titlebarAppearsTransparent = true
+        titleVisibility = .hidden
         let root = StudioPaper(frame: bounds)
         contentView = root
-        method.frame = NSRect(x: 16, y: height - 40, width: width - 110, height: 28)
+        let heart = NSImageView(frame: NSRect(x: 16, y: height - 40, width: 26, height: 28))
+        heart.setStudioHeading("heart.fill", label: title, tint: Appearance.tipRed)
+        root.addSubview(heart)
+        method.style = style
+        method.frame = NSRect(x: 48, y: height - 40, width: width - 126, height: 28)
         method.segmentCount = 2
         method.trackingMode = .selectOne
         method.segmentDistribution = .fillEqually
         method.setLabel(style.l("支付宝", "Alipay"), forSegment: 0)
         method.setLabel(style.l("微信支付", "WeChat Pay"), forSegment: 1)
+        for index in 0..<2 { method.setToolTip(method.label(forSegment: index), forSegment: index) }
         method.setAccessibilityLabel(style.l("打赏方式", "Tip method"))
         method.target = self
         method.action = #selector(changeMethod)
         root.addSubview(method)
         initialFirstResponder = method
-        let done = StudioButton(frame: NSRect(x: width - 84, y: height - 40, width: 68, height: 28))
+        let done = StudioButton(frame: NSRect(x: width - 66, y: height - 40, width: 50, height: 28))
         done.style = style
-        done.title = style.l("关闭", "Close")
+        done.setSymbol("xmark", label: style.l("关闭", "Close"))
         done.toolTip = done.title + "  Esc"
         done.isBordered = false
         done.keyEquivalent = "\u{1b}"

@@ -4,21 +4,22 @@ import Foundation
 
 // The input tap never touches the UI or disk. Bound both duration and sample rate.
 final class VoicePCM {
-    static let limit = 60
+    static let limit = 300
     private let lock = NSLock()
     private var samples: [Float] = []
     private var peak: Float = 0
     private var rate: Double = 0
     private let engine = AVAudioEngine()
 
-    func start() throws {
+    func start(seconds: Int = 60) throws {
+        guard VoiceSelection.durations.contains(seconds) else { throw VoiceError.unavailable }
         guard AVCaptureDevice.default(for: .audio) != nil else { throw VoiceError.unavailable }
         let node = engine.inputNode
         let format = node.outputFormat(forBus: 0)
         guard format.channelCount > 0, (8000...192000).contains(format.sampleRate),
               format.commonFormat == .pcmFormatFloat32, !format.isInterleaved else { throw VoiceError.unavailable }
         rate = format.sampleRate
-        let maxSamples = Int(rate) * Self.limit
+        let maxSamples = Int(rate) * seconds
         samples.reserveCapacity(maxSamples)
         node.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0], buffer.format.sampleRate == self.rate else { return }

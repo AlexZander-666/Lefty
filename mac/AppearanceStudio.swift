@@ -82,21 +82,54 @@ private func drawStudioLabel(_ text: String, in rect: CGRect, ink: NSColor, scal
     label.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attrs)
 }
 
+@MainActor
+@discardableResult
+private func drawStudioSymbol(_ name: String, in rect: CGRect, ink: NSColor, size: CGFloat = 16) -> Bool {
+    let config = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
+        .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
+    guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return false }
+    image.draw(in: CGRect(x: rect.midX - image.size.width / 2, y: rect.midY - image.size.height / 2,
+                          width: image.size.width, height: image.size.height))
+    return true
+}
+
+extension NSImageView {
+    func setStudioHeading(_ name: String, label: String, tint: NSColor) {
+        image = NSImage(systemSymbolName: name, accessibilityDescription: label)
+        symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 19, weight: .medium)
+        contentTintColor = tint
+        toolTip = label
+        setAccessibilityLabel(label)
+    }
+}
+
 final class StudioButton: NSButton {
     var style = Appearance.standard { didSet { needsDisplay = true } }
     var primary = false { didSet { needsDisplay = true } }
+    var symbolName: String? { didSet { needsDisplay = true } }
+
+    func setSymbol(_ name: String, label: String) {
+        title = label
+        toolTip = label
+        setAccessibilityLabel(label)
+        symbolName = name
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let color = primary && isEnabled ? style.ink : style.layer
         (cell?.isHighlighted == true ? style.edge : color).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11).fill()
-        let ink = primary && isEnabled && cell?.isHighlighted != true ? style.paper : style.ink
-        drawStudioLabel(title, in: bounds, ink: isEnabled ? ink : style.secondary)
+        var ink = primary && isEnabled && cell?.isHighlighted != true ? style.paper : style.ink
+        if !isEnabled { ink = style.secondary }
+        if let symbolName, drawStudioSymbol(symbolName, in: bounds,
+            ink: symbolName == "heart.fill" && isEnabled ? Appearance.tipRed : ink) { return }
+        drawStudioLabel(title, in: bounds, ink: ink)
     }
 }
 
-private final class StudioSegments: NSSegmentedControl {
+final class StudioSegments: NSSegmentedControl {
     var style = Appearance.standard { didSet { needsDisplay = true } }
+    var symbols: [String] = []
 
     override func draw(_ dirtyRect: NSRect) {
         guard segmentCount > 0 else { return }
@@ -109,7 +142,9 @@ private final class StudioSegments: NSSegmentedControl {
                 style.paper.setFill()
                 NSBezierPath(roundedRect: box.insetBy(dx: 2, dy: 2), xRadius: 10, yRadius: 10).fill()
             }
-            drawStudioLabel(label(forSegment: i) ?? "", in: box, ink: isEnabled ? style.ink : style.secondary)
+            let ink = isEnabled ? style.ink : style.secondary
+            if symbols.indices.contains(i) && drawStudioSymbol(symbols[i], in: box, ink: ink) { continue }
+            drawStudioLabel(label(forSegment: i) ?? "", in: box, ink: ink)
         }
     }
 }
@@ -124,7 +159,7 @@ final class AppearanceStudio: NSWindowController {
     private let presets = StudioSegments(frame: .zero)
     private let theme = StudioSegments(frame: .zero)
     private let message = NSTextField(labelWithString: "")
-    private let heading = NSTextField(labelWithString: "")
+    private let heading = NSImageView(frame: .zero)
     private let undoButton = StudioButton(frame: .zero)
     private let sketch = StudioButton(frame: .zero)
     private let submit = StudioButton(frame: .zero)
@@ -142,6 +177,8 @@ final class AppearanceStudio: NSWindowController {
         canvas.shortcuts = shortcuts
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
         panel.center()
         let root = StudioPaper(frame: frame)
         panel.contentView = root
@@ -150,7 +187,8 @@ final class AppearanceStudio: NSWindowController {
             if let selector { control.target = self; control.action = selector }
             root.addSubview(control)
         }
-        heading.font = .systemFont(ofSize: 21, weight: .semibold)
+        presets.symbols = ["rectangle", "oval", "bubble.left"]
+        theme.symbols = ["sun.max", "moon", "circle.lefthalf.filled"]
         for group in [language, theme, presets] {
             group.segmentCount = group === language ? 2 : 3
             group.trackingMode = .selectOne
@@ -158,7 +196,7 @@ final class AppearanceStudio: NSWindowController {
         }
         submit.primary = true
         for button in [defaults, cancel, undoButton, sketch, submit] { button.isBordered = false }
-        place(heading, 22, 398, 152)
+        place(heading, 22, 398, 30)
         place(defaults, 386, 398, 146, #selector(resetLook))
         root.addSubview(canvas)
         canvas.registerForDraggedTypes([.fileURL])
@@ -186,21 +224,24 @@ final class AppearanceStudio: NSWindowController {
     private func localize() {
         let l = style.l
         window?.title = l("左助", "Lefty")
-        heading.stringValue = l("外观", "Appearance")
+        heading.setStudioHeading(LeftyCommand.appearance.symbol, label: LeftyCommand.appearance.name(style), tint: style.ink)
         func labels(_ control: NSSegmentedControl, _ text: [String], _ name: String) {
-            for (i, value) in text.enumerated() { control.setLabel(value, forSegment: i) }
+            for (i, value) in text.enumerated() {
+                control.setLabel(value, forSegment: i)
+                control.setToolTip(value, forSegment: i)
+            }
             control.setAccessibilityLabel(name)
         }
         labels(language, [l("中文", "Chinese"), "English"], l("界面语言", "Interface language"))
         labels(presets, [l("圆角", "Rounded"), l("椭圆", "Oval"), l("对话框", "Bubble")], l("外形", "Shape"))
-        labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))
-        undoButton.title = l("撤销", "Undo")
-        sketch.title = l("导入素描…", "Import Sketch…")
+        labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("浅灰", "Gray")], l("主题", "Theme"))
+        undoButton.setSymbol("arrow.uturn.backward", label: l("撤销", "Undo"))
+        sketch.setSymbol("square.and.arrow.down", label: l("导入素描…", "Import Sketch…"))
         canvas.setAccessibilityLabel(l("外形预览", "Shape preview"))
         canvas.setAccessibilityHelp(l("画出轮廓，拖动圆点捏形。", "Draw a shape and drag the dots to reshape it."))
-        defaults.title = l("恢复默认", "Restore Defaults")
-        cancel.title = l("取消", "Cancel")
-        submit.title = l("应用", "Apply")
+        defaults.setSymbol("arrow.counterclockwise", label: l("恢复默认", "Restore Defaults"))
+        cancel.setSymbol("xmark", label: l("取消", "Cancel"))
+        submit.setSymbol("checkmark", label: l("应用", "Apply"))
         message.stringValue = importing ? l("正在本机提取外形…", "Tracing the outline locally…") : ""
     }
 
@@ -211,7 +252,6 @@ final class AppearanceStudio: NSWindowController {
         window?.contentView?.needsDisplay = true
         for group in [language, theme, presets] { group.style = style }
         for button in [defaults, cancel, undoButton, sketch, submit] { button.style = style }
-        heading.textColor = style.ink
         message.textColor = style.secondary
         canvas.style = style
         canvas.enabled = !importing
@@ -377,25 +417,25 @@ private final class ShapeBoard: NSView {
                 .font: NSFont.systemFont(ofSize: size * scale), .foregroundColor: ink
             ])
         }
-        label("•••     —", 346, 187, 16, style.secondary)
+        label("•••     —", 338, 187, 16, style.secondary)
         let tip = CGRect(x: rect.minX + 411 * scale, y: rect.minY + 185 * scale,
                          width: 64 * scale, height: 30 * scale)
         style.layer.setFill()
         NSBezierPath(roundedRect: tip, xRadius: 8 * scale, yRadius: 8 * scale).fill()
-        drawStudioLabel(style.l("赏你了", "Tip"), in: tip, ink: style.ink, scale: scale)
+        drawStudioSymbol("heart.fill", in: tip, ink: Appearance.tipRed, size: 16 * scale)
         LuobiMark.image(18, label: style.l("左助", "Lefty"))?.draw(in:
             CGRect(x: rect.minX + 21 * scale, y: rect.minY + 187 * scale, width: 18 * scale, height: 18 * scale))
-        for (i, action) in [LeftyCommand.appearance, .pin].filter({ shortcuts.enabled($0) }).enumerated() {
-            let icon = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.name(style))
-            icon?.draw(in: CGRect(x: rect.minX + CGFloat(54 + 34 * i) * scale,
-                                  y: rect.minY + 187 * scale, width: 17 * scale, height: 17 * scale))
+        for (i, action) in shortcuts.header.filter(shortcuts.enabled).prefix(8).enumerated() {
+            drawStudioSymbol(action.symbol, in: CGRect(x: rect.minX + CGFloat(54 + 34 * i) * scale,
+                                  y: rect.minY + 187 * scale, width: 17 * scale, height: 17 * scale),
+                             ink: style.ink, size: 15 * scale)
         }
         label(style.l("写下此刻的想法…", "Write down a thought…"), 21, 138, 18, style.secondary)
         let tools = shortcuts.toolbar
         for (i, action) in tools.prefix(10).enumerated() {
-            let icon = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.name(style))
-            icon?.draw(in: CGRect(x: rect.minX + CGFloat(21 + 37 * i) * scale,
-                                  y: rect.minY + 20 * scale, width: 17 * scale, height: 17 * scale))
+            drawStudioSymbol(action.symbol, in: CGRect(x: rect.minX + CGFloat(21 + 37 * i) * scale,
+                                  y: rect.minY + 20 * scale, width: 17 * scale, height: 17 * scale),
+                             ink: style.ink, size: 15 * scale)
         }
     }
 

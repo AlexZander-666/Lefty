@@ -281,9 +281,9 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
 
     private func display(_ text: String, _ action: String, busy: Bool = false) {
         status.stringValue = text
-        actionButton.title = action
+        actionButton.setSymbol(busy ? "hourglass" : saved != nil ? "folder" : package != nil ? "arrow.down.to.line" : "arrow.clockwise", label: action)
         actionButton.isEnabled = !busy
-        dismissButton.title = busy ? style.l("取消", "Cancel") : style.l("关闭", "Close")
+        dismissButton.setSymbol("xmark", label: busy ? style.l("取消", "Cancel") : style.l("关闭", "Close"))
     }
 
     func offer(_ update: MacUpdate) {

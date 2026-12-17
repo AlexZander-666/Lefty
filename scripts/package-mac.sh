@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo 'Requires macOS and Xcode command line tools.' >&2; exit 1; }
 mkdir -p dist artifacts
 stage="$(mktemp -d "$PWD/artifacts/mac.XXXXXXXX")"
-name=Lefty-v1.3.2-macos-universal
+name=Lefty-v1.3.7-macos-universal
 app="$stage/Lefty.app"
 res="$app/Contents/Resources"
 bin="$app/Contents/MacOS/Lefty"
@@ -16,7 +16,9 @@ plutil -lint "$app/Contents/Info.plist"
 cp mac/README.md "$res/"
 cp assets/Mark.png "$res/"
 cp assets/Lefty-pet-mac.bin "$res/Lefty-pet.bin"
-cp assets/Tips/Alipay.jpg assets/Tips/WeChat.png "$res/"
+tips=assets/Tips
+if [[ ! -f "$tips/Alipay.jpg" ]]; then tips=src/Luobi/Tips; fi
+cp "$tips/Alipay.jpg" "$tips/WeChat.png" "$res/"
 cp assets/voice.json "$res/"
 cp docs/licenses/Voice.md "$res/"
 icons="$stage/Lefty.iconset"
