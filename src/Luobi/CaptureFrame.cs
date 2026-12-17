@@ -74,7 +74,7 @@ internal sealed class CaptureFrame : IDisposable
         var transform = source.CompositionTarget!.TransformFromDevice;
         dc.PushTransform(new MatrixTransform(transform));
         double w = bounds.Width, h = bounds.Height;
-        var accent = new SolidColorBrush(color);
+        var accent = new SolidColorBrush(PictureTools.FrameGray(color));
         // Strokes are centered, so inset by half their width in device pixels.
         dc.DrawRectangle(null, new Pen(Brushes.Black, Border),
             new Rect(1.5, 1.5, Math.Max(0, w - 3), Math.Max(0, h - 3)));
@@ -87,7 +87,7 @@ internal sealed class CaptureFrame : IDisposable
             double width = Math.Ceiling(text.Width) + 26, height = Math.Ceiling(text.Height) + 10;
             if (width + 16 <= w && height + 16 <= h)
             {
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(225, 23, 27, 35)), null,
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(225, 27, 27, 27)), null,
                     new Rect(8, 8, width, height), 6, 6);
                 dc.DrawEllipse(accent, null, new Point(17, 8 + height / 2), 3, 3);
                 dc.DrawText(text, new Point(25, 13));

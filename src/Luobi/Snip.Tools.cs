@@ -11,18 +11,19 @@ namespace Luobi;
 
 internal sealed partial class Snip
 {
-    private static readonly Brush Cyan = new SolidColorBrush(Color.FromRgb(79, 223, 255));
     private readonly Canvas drawing = new();
     private readonly TextBlock dimensions = new()
     {
-        Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(180, 24, 27, 33)),
+        Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(24, 24, 24)),
         FontSize = 13, Padding = new Thickness(7, 3, 7, 3), FontWeight = FontWeights.SemiBold,
         Visibility = Visibility.Hidden, IsHitTestVisible = false
     };
     private SnipMarkup? markup;
     internal SnipMarkup? ActiveMarkup => markup;
     private Button? undo, redo;
-    private Color ink = Color.FromRgb(238, 66, 64);
+    private Color regularInk = SnipMarkup.DefaultInk, highlightInk = SnipMarkup.HighlightInk;
+    private Color ActiveInk => markup?.Tool == MarkKind.Highlight ? highlightInk : regularInk;
+    private Path? inkSample;
     private double stroke = 4;
 
     private void SetDimensions(Rect r)
@@ -30,6 +31,8 @@ internal sealed partial class Snip
         var a = PointToScreen(r.TopLeft);
         var b = PointToScreen(r.BottomRight);
         dimensions.Text = $"{a.X:0},{a.Y:0}   {b.X-a.X:0} × {b.Y-a.Y:0} px";
+        if (mode == CaptureMode.Record)
+            dimensions.Text += L("   Enter 录制无声 MP4   … 设置", "   Enter to record silent MP4   … Options");
         PositionDimensions(r);
     }
 
@@ -63,7 +66,7 @@ internal sealed partial class Snip
     {
         var path = new Path
         {
-            Width = 24, Height = 24, Data = geometry, Stroke = active ? Cyan : Brushes.White,
+            Width = 24, Height = 24, Data = geometry, Stroke = active ? Brushes.Black : Brushes.White,
             StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round, LayoutTransform = new ScaleTransform(.88, .88)
         };
@@ -71,7 +74,7 @@ internal sealed partial class Snip
         {
             Content = path, Tag = tag, Cursor = Cursors.Hand,
             Template = CaptureButtonTemplate, Margin = new Thickness(1), Padding = new Thickness(6),
-            Background = active ? new SolidColorBrush(Color.FromRgb(45, 71, 86)) : Brushes.Transparent,
+            Background = active ? Brushes.White : Brushes.Transparent,
             ToolTip = key.Length == 0 ? title : $"{title}   {key}"
         };
         AutomationProperties.SetName(button, title);
@@ -115,17 +118,16 @@ internal sealed partial class Snip
         }
         else if (LiveMode)
         {
-            string label = mode == CaptureMode.Record ? L("录屏设置", "Recording options") : L("开始长截图", "Start scrolling capture");
-            var confirm = new Button
+            if (mode == CaptureMode.Record)
             {
-                Tag = Features.Capture(mode), Content = label + "  ↵", Foreground = Cyan,
-                Background = new SolidColorBrush(Color.FromRgb(43,85,101)), Padding = new Thickness(10,7,10,7),
-                Template = CaptureButtonTemplate, Cursor = Cursors.Hand, Margin = new Thickness(1)
-            };
-            AutomationProperties.SetName(confirm, label);
-            AutomationProperties.SetAcceleratorKey(confirm, "Enter");
-            confirm.Click += (_, _) => ChooseMode(mode);
-            options.Children.Add(confirm);
+                var start = AddIcon(Key.Enter, new EllipseGeometry(new Point(12,12), 7, 7),
+                    L("直接录制无声 MP4", "Start silent MP4 recording"), () => ConfirmRecording(true), "Enter", true);
+                ((Path)start.Content).Fill = Brushes.Black;
+                AddIcon(Feature.Record, FeatureIcons.For(Feature.More), L("录屏设置", "Recording options"),
+                    () => ConfirmRecording(false));
+            }
+            else AddIcon(Feature.Scroll, FeatureIcons.For(Feature.Scroll), L("开始长截图", "Start scrolling capture"),
+                () => ChooseMode(CaptureMode.Scroll), "Enter", true);
         }
         else
         {
@@ -133,6 +135,13 @@ internal sealed partial class Snip
             {
                 var b = AddIcon(kind, MarkIcon(kind), L(zh, en), () => SelectMark(kind), key);
                 if (kind == MarkKind.Mosaic) ((Path)b.Content).Fill = Brushes.White;
+                if (kind == MarkKind.Text)
+                {
+                    string hint = L("拖边框移动 · Shift+回车换行 · 回车放置 · Esc 取消",
+                        "Drag border to move · Shift+Enter for a new line · Enter to place · Esc to cancel");
+                    b.ToolTip = b.ToolTip + Environment.NewLine + hint;
+                    AutomationProperties.SetHelpText(b, hint);
+                }
             }
             Mark(MarkKind.Rectangle,"矩形","Rectangle");
             Mark(MarkKind.Ellipse,"椭圆","Ellipse");
@@ -161,7 +170,8 @@ internal sealed partial class Snip
             OutputIcon(Key.X, Feature.CopyFull);
             OutputIcon(Key.P, Feature.PinCapture);
             if (HasSelection)
-                AddIcon(Feature.SaveImage, FeatureIcons.For(Feature.SaveImage), L("保存 PNG…","Save PNG…"), () => SaveSelection(), "Ctrl+S");
+                AddIcon(Feature.SaveImage, FeatureIcons.For(Feature.SaveImage), L("保存 PNG…","Save PNG…"), () => SaveSelection(),
+                    CanSaveByKey(shortcuts) ? "Ctrl+S" : "");
             Divider();
         }
         AddIcon(Key.Escape, Geometry.Parse("M5 5L19 19M19 5L5 19"), L("取消","Cancel"), Close, "Esc");
@@ -172,12 +182,14 @@ internal sealed partial class Snip
     private void AddInkMenu()
     {
         var menu = new ContextMenu();
+        CaptureEditor.StyleMenu(menu, Appearance.Default);
         var palette = AddIcon(Key.I, Geometry.Parse("M18 11L21 14L24 11"), L("颜色和粗细","Color and size"),
             () => menu.IsOpen = true);
         var color = new EllipseGeometry(new Point(8,12),6,6);
-        var path = (Path)palette.Content;
+        var path = inkSample = (Path)palette.Content;
         path.Data = new GeometryGroup { Children = { color, path.Data } };
-        path.Fill = new SolidColorBrush(ink);
+        path.Fill = new SolidColorBrush(ActiveInk);
+        palette.ContextMenu = menu;
         path.StrokeThickness = 1.5;
         menu.PlacementTarget = palette;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
@@ -185,15 +197,19 @@ internal sealed partial class Snip
         {
             if (markup?.Label.IsVisible == true) markup.Label.Focus();
         };
-        foreach (var (value, zh, en) in new[] {
-            (Color.FromRgb(238,66,64), "红色","Red"), (Colors.Gold, "黄色","Yellow"),
-            (Colors.SpringGreen,"绿色","Green"), (Colors.DeepSkyBlue,"蓝色","Blue"),
-            (Colors.White,"白色","White"), (Colors.Black,"黑色","Black") })
+        for (int index = 0; index < SnipMarkup.InkPalette.Length; index++)
         {
+            var value = SnipMarkup.InkPalette[index];
             var brush = new SolidColorBrush(value);
-            var item = new MenuItem { Header = L(zh,en), Icon = new System.Windows.Shapes.Ellipse
+            var item = new MenuItem { Header = SnipMarkup.InkName(index, english), Icon = new System.Windows.Shapes.Ellipse
                 { Width = 13, Height = 13, Fill = brush, Stroke = Brushes.Gray } };
-            item.Click += (_,_) => { ink = value; path.Fill = brush; if (markup != null) markup.Ink = value; };
+            item.Click += (_,_) =>
+            {
+                if (markup?.Tool == MarkKind.Highlight) highlightInk = value;
+                else regularInk = value;
+                path.Fill = brush;
+                if (markup != null) markup.Ink = value;
+            };
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
@@ -221,9 +237,9 @@ internal sealed partial class Snip
             if (b.Tag is MarkKind kind)
             {
                 bool selected = markup?.Tool == kind;
-                b.Background = selected ? new SolidColorBrush(Color.FromRgb(43, 85, 101)) : Brushes.Transparent;
+                b.Background = selected ? Brushes.White : Brushes.Transparent;
                 var path = (Path)b.Content;
-                path.Stroke = selected ? Cyan : Brushes.White;
+                path.Stroke = selected ? Brushes.Black : Brushes.White;
                 if (kind == MarkKind.Mosaic) path.Fill = path.Stroke;
             }
             if (b.Tag is Feature.Scroll or Feature.Record)
@@ -243,13 +259,16 @@ internal sealed partial class Snip
                 var r = Local(area);
                 markup = new SnipMarkup(desktop.Crop(area), english, UpdateTools)
                 {
-                    Width = r.Width, Height = r.Height, Ink = ink, Stroke = stroke
+                    Width = r.Width, Height = r.Height, Ink = regularInk, Stroke = stroke
                 };
                 Canvas.SetLeft(markup, r.Left);
                 Canvas.SetTop(markup, r.Top);
                 drawing.Children.Add(markup);
             }
             markup.Select(markup.Tool == tool ? null : tool);
+            // Select commits any unfinished text with its original ink first.
+            markup.Ink = ActiveInk;
+            if (inkSample != null) inkSample.Fill = new SolidColorBrush(ActiveInk);
         }
         catch (Exception) { dimensions.Text = L("无法标注，请缩小选区。", "Select a smaller area to annotate."); }
     }

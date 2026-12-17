@@ -14,8 +14,14 @@ using System.Threading.Tasks;
 
 namespace Luobi;
 
-internal sealed record VoiceOptions(string Directory, string Model, string Language, bool Dual, string? InputId = null);
+internal sealed record VoiceOptions(string Directory, string Model, string Language, bool Dual, string? InputId = null)
+{
+    internal const int MaxSeconds = 300;
+    internal static ReadOnlySpan<int> Limits => [30, 60, 120, MaxSeconds];
+    public int Seconds { get; init; } = 60;
+}
 internal sealed record VoiceFile(string Id, string Name, string Url, long Size, string Sha256);
+internal enum VoiceDownloadRoute { Automatic, Domestic, International }
 
 internal static class VoiceStore
 {
@@ -50,16 +56,31 @@ internal static class VoiceStore
         return JsonSerializer.Deserialize<VoiceFile[]>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
     }
 
-    internal static VoiceFile Selected(VoiceOptions options) =>
-        Models.Single(m => m.Id == (options.Dual ? options.Language == "en" ? "nano8" : "qwen" : options.Model));
+    internal static VoiceFile Selected(VoiceOptions options, Func<VoiceFile,bool>? installed = null)
+    {
+        if (!options.Dual) return Models.Single(m => m.Id == options.Model);
+        var qwen = Models.Single(m => m.Id == "qwen");
+        var nano = Models.Single(m => m.Id == "nano8");
+        // Explicit languages are only used by the engine test harness.
+        // Automatic mode prefers Qwen and can still use an installed Nano
+        // when a dual-model update or repair is incomplete.
+        if (options.Language != "auto") return options.Language == "en" ? nano : qwen;
+        installed ??= file => Installed(options.Directory, file);
+        return !installed(qwen) && installed(nano) ? nano : qwen;
+    }
 
     private static bool Valid(VoiceOptions value) =>
+        VoiceOptions.Limits.Contains(value.Seconds) &&
         value.Language is "auto" or "zh" or "en" && Models.Any(m => m.Id == value.Model) &&
         !string.IsNullOrWhiteSpace(value.Directory) && Path.IsPathFullyQualified(value.Directory) &&
         IsVoiceFolder(value.Directory);
 
-    internal static VoiceOptions Migrate(VoiceOptions item) =>
-        item.Model is "nano5" or "full" ? item with { Model = "nano8" } : item;
+    internal static VoiceOptions Migrate(VoiceOptions item)
+    {
+        item = item with { Language = "auto" };
+        if (!VoiceOptions.Limits.Contains(item.Seconds)) item = item with { Seconds = 60 };
+        return item.Model is "nano5" or "full" ? item with { Model = "nano8" } : item;
+    }
 
     internal static VoiceOptions Defaults(string directory) => new(directory, "qwen", "auto", false);
 
@@ -80,6 +101,7 @@ internal static class VoiceStore
 
     internal static void Save(VoiceOptions options)
     {
+        options = options with { Language = "auto" };
         if (!Valid(options)) throw new InvalidDataException();
         Directory.CreateDirectory(Root);
         string temp = Preferences + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -126,7 +148,7 @@ internal static class VoiceStore
     // Only archives and weights enter this folder. Recordings never have a file path.
     internal static async Task InstallAsync(string directory, VoiceFile file, string? importPath,
         IProgress<double> progress, CancellationToken token, HttpMessageHandler? transport = null,
-        IProgress<string>? source = null)
+        IProgress<string>? source = null, VoiceDownloadRoute route = VoiceDownloadRoute.Automatic)
     {
         token.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
@@ -147,7 +169,7 @@ internal static class VoiceStore
         try
         {
             if (importPath == null)
-                await DownloadVerifiedAsync(file, temp, progress, token, transport, source).ConfigureAwait(false);
+                await DownloadVerifiedAsync(file, temp, progress, token, transport, source, route).ConfigureAwait(false);
             else
             {
                 await using var input = new FileStream(importPath, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -245,8 +267,12 @@ internal static class VoiceStore
     }
 
     private static async Task DownloadVerifiedAsync(VoiceFile file, string temp, IProgress<double> progress,
-        CancellationToken token, HttpMessageHandler? transport, IProgress<string>? source)
+        CancellationToken token, HttpMessageHandler? transport, IProgress<string>? source, VoiceDownloadRoute route)
     {
+        var mirrorUrl = Mirror(file);
+        if (route != VoiceDownloadRoute.Automatic && (mirrorUrl == null ||
+            route is not (VoiceDownloadRoute.Domestic or VoiceDownloadRoute.International)))
+            throw new InvalidOperationException("Unknown voice package or source.");
         if (File.Exists(temp) && File.GetAttributes(temp).HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
         await using var output = new FileStream(temp, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 65536, true);
         if (output.Length > file.Size) output.SetLength(0);
@@ -264,10 +290,17 @@ internal static class VoiceStore
             await VerifyAsync(output, file, token).ConfigureAwait(false);
         }
 
-        if (Mirror(file) is { } mirror)
+        // Manual choices are exclusive. Only the automatic path may change
+        // origins on transport failures, rejected ranges or bad digests.
+        if (route == VoiceDownloadRoute.Domestic)
+        {
+            await Fetch(mirrorUrl!, true).ConfigureAwait(false);
+            return;
+        }
+        if (route == VoiceDownloadRoute.Automatic && mirrorUrl != null)
         {
             long previous = output.Length;
-            try { await Fetch(mirror, true).ConfigureAwait(false); return; }
+            try { await Fetch(mirrorUrl, true).ConfigureAwait(false); return; }
             catch (InvalidDataException)
             {
                 // A rejected range header did not touch our earlier progress.

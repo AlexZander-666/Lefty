@@ -1,6 +1,7 @@
 #pragma once
 #include "pixels.h"
 #include "capture.h"
+#include "../ui/surface.h"
 #include <array>
 #include <windowsx.h>
 
@@ -18,7 +19,9 @@ inline void stroke(HDC dc,RECT r,COLORREF color) {
     SetDCBrushColor(dc,color);
     FrameRect(dc,&r,GetStockBrush(DC_BRUSH));
 }
-inline void box(HDC dc,RECT r,COLORREF color,int=0) {fill(dc,r,color);}
+inline void box(HDC dc,RECT r,COLORREF color,int radius) {
+    ::lefty::surface::roundBox(dc,r,radius,color);
+}
 class Font {
     HDC dc;
     HFONT handle;
@@ -90,7 +93,7 @@ inline void symbol(HDC dc,int id,POINT c,int size,COLORREF color) {
 }
 struct Bar {
     int dpi=96;
-    bool en{},visible=true,canToggle{},showOriginal{};
+    bool en{},visible=true,canToggle{},showOriginal{},contrast{};
     bool snap=true,scroll=true,record=true,pin=true,copy=true,full=true;
     int active{},hover{};
     RECT plate{},screen{};
@@ -208,28 +211,36 @@ struct Bar {
         int x=std::clamp(int(at.x)-(centered?w/2:0),4,std::max(4,int(screen.right)-w-4));
         int y=std::clamp(int(at.y),4,std::max(4,int(screen.bottom)-h-4));
         RECT boxRect{x,y,x+w,y+h};
-        box(dc,boxRect,surface,px(7));text(dc,boxRect,s.c_str());
+        box(dc,boxRect,contrast?GetSysColor(COLOR_WINDOW):surface,px(9));
+        if (contrast) ::lefty::surface::outline(dc,boxRect,px(9),GetSysColor(COLOR_WINDOWTEXT));
+        text(dc,boxRect,s.c_str(),contrast?GetSysColor(COLOR_WINDOWTEXT):ink);
     }
     void paintBar(HDC dc,COLORREF color) const {
         if (!visible) return;
-        auto shadow=plate;InflateRect(&shadow,px(2),px(2));
-        fill(dc,shadow,RGB(82,84,88));
-        fill(dc,plate,surface);
+        const auto face=contrast?GetSysColor(COLOR_WINDOW):RGB(38,43,53);
+        const auto front=contrast?GetSysColor(COLOR_WINDOWTEXT):ink;
+        const auto ring=contrast?front:RGB(102,111,126);
+        box(dc,plate,face,px(12));
+        ::lefty::surface::outline(dc,plate,px(12),ring);
         int previous=0;
         for (auto& b:buttons) {
             bool selected=b.id==active,over=b.id==hover;
-            COLORREF fg=!b.enabled?dim:selected?accent:ink;
+            COLORREF fg=!b.enabled?(contrast?GetSysColor(COLOR_GRAYTEXT):dim):
+                selected?(contrast?GetSysColor(COLOR_HIGHLIGHTTEXT):accent):front;
             auto r=b.bounds;InflateRect(&r,-1,-1);
             if (previous && b.bounds.left-previous>=px(5))
-                fill(dc,{previous+px(2),r.top+px(8),previous+px(2)+1,r.bottom-px(8)},RGB(97,100,108));
+                fill(dc,{previous+px(2),r.top+px(8),previous+px(2)+1,r.bottom-px(8)},ring);
             previous=b.bounds.right;
-            if (selected || over) fill(dc,r,selected?RGB(43,85,101):RGB(65,78,93));
+            if (selected) box(dc,r,contrast?GetSysColor(COLOR_HIGHLIGHT):RGB(43,85,101),px(8));
+            else if (over && !contrast) box(dc,r,RGB(65,78,93),px(8));
+            if (over && contrast) ::lefty::surface::outline(dc,r,px(8),front);
             POINT c{(r.left+r.right)/2,(r.top+r.bottom)/2};
             if (b.id==Ink) {
                 RECT swatch{c.x-px(9),c.y-px(7),c.x+px(5),c.y+px(7)};
-                fill(dc,swatch,color);stroke(dc,swatch,ink);
-                fill(dc,{c.x+px(7),c.y,c.x+px(12),c.y+px(2)},ink);
-                fill(dc,{c.x+px(8),c.y+px(2),c.x+px(11),c.y+px(4)},ink);
+                box(dc,swatch,color,px(5));
+                ::lefty::surface::outline(dc,swatch,px(5),front);
+                fill(dc,{c.x+px(7),c.y,c.x+px(12),c.y+px(2)},front);
+                fill(dc,{c.x+px(8),c.y+px(2),c.x+px(11),c.y+px(4)},front);
             } else symbol(dc,b.id,c,px(22),fg);
         }
         if (auto b=button(hover)) {

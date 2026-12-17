@@ -10,7 +10,7 @@ internal enum TrayOperation : uint { Add = 0, Modify = 1, Delete = 2 }
 
 // Explorer can announce a new taskbar before it accepts icons. It can also
 // announce one without dropping the old registration (e.g. a DPI change).
-internal sealed class TrayRegistration(Func<TrayOperation, bool> notify) : IDisposable
+internal sealed class TrayRegistration(Func<TrayOperation, bool> notify, Func<bool>? present = null) : IDisposable
 {
     private readonly DispatcherTimer retry = new();
     private bool stopped;
@@ -22,15 +22,22 @@ internal sealed class TrayRegistration(Func<TrayOperation, bool> notify) : IDisp
         if (stopped) return;
         retry.Stop();
         Registered = notify(TrayOperation.Modify) || notify(TrayOperation.Add);
-        if (Registered) { Delay = 0; return; }
-        Delay = Delay == 0 ? 250 : Math.Min(8000, Delay * 2);
-        retry.Interval = TimeSpan.FromMilliseconds(Delay);
+        Delay = Registered ? 0 : Delay == 0 ? 250 : Math.Min(8000, Delay * 2);
+        if (Registered && present == null) return;
+        retry.Interval = Registered ? TimeSpan.FromMinutes(1) : TimeSpan.FromMilliseconds(Delay);
         retry.Tick -= Retry;
         retry.Tick += Retry;
         retry.Start();
     }
 
-    private void Retry(object? sender, EventArgs e) => Refresh();
+    // Explorer can lose an icon without sending TaskbarCreated. A folded
+    // icon is still registered. Never delete it to change its placement.
+    internal void Check()
+    {
+        if (!stopped && (!Registered || present?.Invoke() == false)) Refresh();
+    }
+
+    private void Retry(object? sender, EventArgs e) => Check();
 
     public void Dispose()
     {
@@ -62,7 +69,7 @@ internal sealed class TrayIcon : Forms.NativeWindow, IDisposable
         icon = image;
         // A message-only hotkey window cannot receive shell broadcasts.
         CreateHandle(new Forms.CreateParams { Style = unchecked((int)0x80000000), ExStyle = 0x80 });
-        registration = new TrayRegistration(op => Notify(op));
+        registration = new TrayRegistration(op => Notify(op), () => InShell);
         Refresh();
     }
 
@@ -75,19 +82,43 @@ internal sealed class TrayIcon : Forms.NativeWindow, IDisposable
 
     internal void Refresh() => registration?.Refresh();
 
+    internal bool InShell
+    {
+        get
+        {
+            if (Handle == 0) return false;
+            var key = new IconIdentifier { Size = Marshal.SizeOf<IconIdentifier>(), Window = Handle, Id = 1 };
+            return Shell_NotifyIconGetRect(ref key, out _) >= 0;
+        }
+    }
+
+    internal void ShowMenu()
+    {
+        if (Handle == 0 || registration == null) return;
+        Refresh();
+        Native.SetForegroundWindow(Handle);
+        session.PrepareTrayMenu()?.Show(Forms.Cursor.Position);
+    }
+
     internal void Warn(string message)
     {
         if (!Registered || !Notify(TrayOperation.Modify, message)) session.InformTray(message);
     }
 
-    private bool Notify(TrayOperation op, string? warning = null)
+    internal void DownloadResult(string message)
+    {
+        if (Registered && !Program.Testing) Notify(TrayOperation.Modify, message, 1);
+    }
+
+    private bool Notify(TrayOperation op, string? warning = null, int infoFlags = 2)
     {
         var data = new IconData
         {
             Size = Marshal.SizeOf<IconData>(), Window = Handle, Id = 1,
-            Flags = warning == null ? 7 : 0x10, // NIF_MESSAGE | NIF_ICON | NIF_TIP, or NIF_INFO
+            Flags = warning == null ? 0x0F : 0x10, // message, icon, tip, state, or NIF_INFO
+            StateMask = 1, State = 0, // clear application NIS_HIDDEN, preserve the user's overflow choice
             Message = Callback, Icon = icon!.Handle, Tip = Text,
-            Info = warning ?? "", Title = Text, InfoFlags = 2
+            Info = warning ?? "", Title = Text, InfoFlags = infoFlags
         };
         return Shell_NotifyIconW(op, ref data);
     }
@@ -98,11 +129,7 @@ internal sealed class TrayIcon : Forms.NativeWindow, IDisposable
         else if (m.Msg == Callback && m.WParam == 1 && registration != null)
         {
             if (m.LParam == 0x0202) session.TrayClick(Forms.MouseButtons.Left);
-            else if (m.LParam == 0x0205)
-            {
-                Native.SetForegroundWindow(Handle);
-                session.PrepareTrayMenu()?.Show(Forms.Cursor.Position);
-            }
+            else if (m.LParam == 0x0205) ShowMenu();
         }
         else if (m.Msg != 0x0010) base.WndProc(ref m);
     }
@@ -117,6 +144,21 @@ internal sealed class TrayIcon : Forms.NativeWindow, IDisposable
         icon?.Dispose();
         icon = null;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IconIdentifier
+    {
+        public int Size;
+        public nint Window;
+        public int Id;
+        public Guid Guid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IconBounds { public int Left, Top, Right, Bottom; }
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern int Shell_NotifyIconGetRect(ref IconIdentifier key, out IconBounds bounds);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct IconData

@@ -78,6 +78,10 @@ internal static partial class Checks
             Expect(pin.Picture.ToolTip == null && pin.Grip.ToolTip == null &&
                 AutomationProperties.GetHelpText(pin.Picture).Contains("滚轮"),
                 "pin guidance is available without obscuring the picture");
+            Expect(pin.Toolbar.Children.OfType<Button>().All(button =>
+                button.ToolTip is string { Length: > 0 } && AutomationProperties.GetName(button).Length > 0) &&
+                (pin.CopyImage.ContentTemplate != null || pin.CopyImage.Content is not string caption || caption.Length <= 2),
+                "pinned capture keeps named and discoverable compact zoom, copy and close controls");
             pin.UpdateLayout();
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             var anchor = new Point(pin.Picture.ActualWidth / 2, pin.Picture.ActualHeight / 2);

@@ -23,7 +23,7 @@ internal sealed partial class AvatarWindow
             PauseChat();
             Say(L(zh,en), Environment.TickCount64, updateStatus:true);
         }
-        figure.InterruptIdle();
+        InterruptAvatar();
         Report("正在找新花样…","Checking for new looks…");
         try
         {
@@ -55,14 +55,14 @@ internal sealed partial class AvatarWindow
             var item = new MenuItem
             {
                 Header = L(clip.Zh,clip.En), Tag = clip.Id,
-                IsChecked = outfits && !options.Portrait && clip.Id == options.ExtraOutfit
+                IsChecked = pet == null && outfits && !options.Portrait && clip.Id == options.ExtraOutfit
             };
             item.Click += (_,_) =>
             {
                 menu.IsOpen = false;
                 PauseChat();
                 if (outfits) Change(options with { Portrait = false, Costume = TypingAvatar.Outfit.None, ExtraOutfit = clip.Id });
-                else figure.TryIdle(TypingAvatar.IdleMove.Extra, requested:true, clip:clip);
+                else PlayClassic(TypingAvatar.IdleMove.Extra, clip);
             };
             group.Items.Add(item);
         }

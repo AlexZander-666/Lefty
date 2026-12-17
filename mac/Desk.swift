@@ -6,6 +6,14 @@ extension NSScreen {
     }
 }
 
+extension NSWindow {
+    @MainActor func placeBeside(_ home: NSWindow, matchLevel: Bool = true) {
+        guard !isVisible, home.isVisible, let screen = home.screen else { return }
+        if matchLevel { level = home.level }
+        setFrameOrigin(ShortcutEditor.placement(frame.size, beside: home.frame, in: screen.visibleFrame).origin)
+    }
+}
+
 final class DraftPanel: NSPanel {
     weak var desk: Desk?
     override var canBecomeKey: Bool { true }
@@ -20,11 +28,18 @@ final class DraftPanel: NSPanel {
         if event.type == .keyDown || event.type == .leftMouseDown || event.type == .rightMouseDown {
             desk?.cancelLaunch()
         }
+        if event.type == .leftMouseDown, let desk, desk.hasSelectedTools,
+           !(contentView?.hitTest(event.locationInWindow) is FavoriteButton) {
+            let button = contentView?.hitTest(event.locationInWindow) is NSButton
+            desk.cancelIconMove()
+            if button { return }
+        }
         if event.type == .keyDown, attachedSheet == nil, let desk {
             if event.keyCode == 53 && desk.cancelIconMove() { return }
             if event.keyCode == 53 && desk.voice.cancel() { return }
             if desk.loadedTools?.captureKey(event) == true { return }
-            if !desk.editor.hasMarkedText(), (firstResponder as? NSTextView)?.hasMarkedText() != true,
+            if !event.modifierFlags.intersection([.control, .option, .command]).isEmpty,
+               !desk.editor.hasMarkedText(), (firstResponder as? NSTextView)?.hasMarkedText() != true,
                let action = LeftyCommand.allCases.first(where: {
                    desk.handles($0) && desk.shortcuts.matches($0, event.keyCode, event.modifierFlags)
                }) {
@@ -45,13 +60,37 @@ final class DraftPanel: NSPanel {
 }
 
 private final class PaperView: NSView {
-    var contour = NSBezierPath()
-    var paper = NSColor.windowBackgroundColor
+    private let glass = PaperGlass(frame: .zero)
+    private(set) var contour = NSBezierPath()
+    private var contourShape: DraftShape?
+    private var contourBounds = CGRect.null
+    var paper = NSColor.windowBackgroundColor {
+        didSet { glass.configure(paper, enabled: contourShape == .round) }
+    }
     var edge = NSColor.separatorColor
+
+    func updateContour(_ shape: DraftShape) {
+        guard contourBounds != bounds || contourShape != shape else { return }
+        if glass.superview == nil { addSubview(glass, positioned: .below, relativeTo: nil) }
+        // Use the same circular arc as the hit path. A custom outline must
+        // never acquire a rectangular backdrop outside the user's drawing.
+        glass.configure(paper, enabled: shape == .round)
+        if shape == .round {
+            glass.frame = bounds.insetBy(dx: 1, dy: 1)
+            glass.layer?.cornerRadius = max(0, min(25, (bounds.height - 1) * 0.13) - 0.5)
+        }
+        contourBounds = bounds
+        contourShape = shape
+        contour = shape.path(in: bounds.insetBy(dx: 0.5, dy: 0.5))
+        needsDisplay = true
+        window?.invalidateShadow()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         paper.setFill()
         contour.fill()
         edge.setStroke()
+        contour.lineJoinStyle = .round
         contour.lineWidth = 1
         contour.stroke()
     }
@@ -73,6 +112,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     let panel = DraftPanel(contentRect: NSRect(x: 0, y: 0, width: 492, height: 228),
                            styleMask: [.borderless], backing: .buffered, defer: false)
     private let paper = PaperView()
+    var paperContour: NSBezierPath { paper.contour }
     private var launch: LaunchMark?
     var launching: Bool { launch != nil }
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
@@ -85,14 +125,16 @@ final class Desk: NSObject, NSTextViewDelegate {
     let languageTheme = FavoriteButton()
     let pinWindow = FavoriteButton()
     let settings = FavoriteButton()
-    private var headerButtons: [LeftyCommand: FavoriteButton] {
-        [.appearance: languageTheme, .pin: pinWindow, .settings: settings]
-    }
+    private var headerButtons: [LeftyCommand: FavoriteButton] = [:]
+    private var selectedTools = ToolSelection()
+    private var toolPopover: NSPopover?
+    private(set) var downloadPanel: LinkDownloadPanel?
     private let fold = NSButton()
     let resizeHandle = WorkspaceResizeHandle()
     private var manualContentSize: CGSize?
     private var previousRequest = CGSize.zero
     private var previousWorkArea = CGRect.zero
+    private var pendingScreenCheck = false
     private var layingOut = false
     private(set) var favoriteButtons: [FavoriteButton] = []
     private var customLayout: FavoriteLayout?
@@ -104,9 +146,12 @@ final class Desk: NSObject, NSTextViewDelegate {
     var reordered: ((LeftyCommand, LeftyCommand) -> Void)?
     private let overflow = NSButton()
     private var studio: AppearanceStudio?
+    private var tipPanel: TipSheet?
+    private var guidePanel: NSPanel?
     private var notice: DispatchWorkItem?
     var appearanceChanged: ((Appearance) -> Void)?
     var runGlobal: ((LeftyCommand) -> Void)?
+    var editCommand: ((LeftyCommand, CommandEdit) -> Void)?
     private(set) var registeredKeys: Set<UInt32>?
     func updateShortcuts(_ value: Shortcuts, registered: Set<UInt32>) {
         let changed = registeredKeys != registered
@@ -139,12 +184,18 @@ final class Desk: NSObject, NSTextViewDelegate {
     let simulatedTyping = SimulatedTyping()
     var selection: RegionSelection?
     var scanGeneration = 0
+    let captureSession = CaptureSession()
     lazy var voice = VoiceControl(editor: editor) { [weak self] text in
-        guard let self else { return }
+        guard let self, self.message.stringValue != text else { return }
         self.notice?.cancel()
         self.message.stringValue = text
-        self.message.toolTip = text
-        self.layoutDesk()
+        self.message.toolTip = text.isEmpty ? nil : text
+        if self.panel.isVisible && self.needsVoiceLayout {
+            self.layoutDesk()
+        }
+    }
+    private var needsVoiceLayout: Bool {
+        message.isHidden == voice.strip.isHidden || message.frame.height != messageHeight(width: message.frame.width)
     }
     private(set) var loadedTools: DraftTools?
     var tools: DraftTools {
@@ -201,7 +252,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         tip.isBordered = false
         tip.target = self
         tip.action = #selector(showTip)
-        for item in [mark, scroll, hint, message] as [NSView] { paper.addSubview(item) }
+        for item in [mark, scroll, hint, message, voice.strip] as [NSView] { paper.addSubview(item) }
         for button in [languageTheme, pinWindow, settings, more, fold, tip, overflow, resizeHandle] { paper.addSubview(button) }
         applyAppearance(style)
         let center = NotificationCenter.default
@@ -211,23 +262,22 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     func applyAppearance(_ value: Appearance) {
-        voice.cancel()
         simulatedTyping.cancel()
         let changed = style.english != value.english
         style = value
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.title = style.l("左助", "Lefty")
-        mark.image = LuobiMark.image(18, label: panel.title)
+        mark.image = LuobiMark.brand(18, ink: style.ink, label: "Lefty")
         hint.stringValue = style.l("写下此刻的想法…", "Write down a thought…")
         for label in [hint, message] { label.textColor = style.secondary }
         paper.paper = style.paper
         paper.edge = style.edge
+        paper.needsDisplay = true
         editor.setAccessibilityLabel(style.l("草稿", "Draft"))
         editor.textColor = style.ink
         editor.insertionPointColor = style.ink
         tip.style = style
-        tip.title = style.l("赏你了", "Tip")
-        tip.toolTip = tip.title
+        tip.setSymbol("heart.fill", label: style.l("赏你了", "Tip"))
         tip.setAccessibilityHelp(style.l("使用支付宝或微信自愿打赏", "Leave a tip with Alipay or WeChat Pay"))
         icon(more, "ellipsis", style.l("还有呢", "More Goodies"), #selector(showMenu))
         resizeHandle.configure(style, owner: self)
@@ -244,6 +294,7 @@ final class Desk: NSObject, NSTextViewDelegate {
 
     private func icon(_ button: NSButton, _ symbol: String, _ label: String, _ action: Selector,
                       command: LeftyCommand? = nil) {
+        let label = command.flatMap { shortcuts.customName($0, style) } ?? label
         button.title = ""
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
             .applying(NSImage.SymbolConfiguration(paletteColors: [style.ink]))
@@ -259,28 +310,111 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     private var toolbar: [LeftyCommand] { shortcuts.toolbar }
+    func commandMenu(_ command: LeftyCommand) -> NSMenu {
+        CommandEdit.menu(for: command, style: style, keys: shortcuts, target: self, selector: #selector(customizeTool(_:)))
+    }
+
+    @objc private func customizeTool(_ item: NSMenuItem) {
+        guard let operation = CommandEdit(rawValue: item.tag), let id = item.representedObject as? String,
+              let command = LeftyCommand(rawValue: id) else { return }
+        toolPopover?.close()
+        cancelIconMove()
+        editCommand?(command, operation)
+    }
     @objc private func lostFocus(_ notification: Notification) { cancelIconMove() }
     @discardableResult
-    func cancelIconMove() -> Bool {
+    func cancelIconMove(clearSelection: Bool = true) -> Bool {
         let buttons = favoriteButtons + Array(headerButtons.values)
-        let pending = buttons.contains { $0.trackingIcon }
+        let pending = buttons.contains { $0.trackingIcon } || !selectedTools.items.isEmpty
         buttons.forEach { $0.cancelPress() }
+        if clearSelection {
+            selectedTools.clear()
+            buttons.forEach { $0.selectedTool = false }
+        }
+        clearDropTargets()
         if previewAnchors != nil { previewAnchors = nil; placeFavorites() }
         return pending
     }
 
-    func reorder(_ source: LeftyCommand, at point: CGPoint, final: Bool) {
-        let group = LeftyCommand.header.contains(source) ? headerButtons :
-            Dictionary(uniqueKeysWithValues: zip(toolbar, favoriteButtons))
-        var destination: LeftyCommand?
-        for (action, button) in group {
-            let hit = action != source && !button.isHidden && button.region == nil && button.frame.contains(point)
-            button.dropTarget = hit && !final
-            if hit { destination = action }
+    private var homeTools: [(LeftyCommand, FavoriteButton)] {
+        let top = shortcuts.header.compactMap { command in headerButtons[command].map { (command, $0) } }
+        return top + Array(zip(toolbar, favoriteButtons))
+    }
+    private var visibleTools: [LeftyCommand] {
+        homeTools.filter { !$0.1.isHidden && $0.1.isEnabled && $0.0.inMore }.map { $0.0 }
+    }
+    fileprivate var hasSelectedTools: Bool { !selectedTools.items.isEmpty }
+    private func homeTool(at point: CGPoint) -> (LeftyCommand, FavoriteButton)? {
+        homeTools.first { _, button in
+            !button.isHidden && button.isEnabled && (button.region?.contains(point) ?? button.frame.contains(point))
         }
-        guard final, let destination else { return }
-        shortcuts.moveIcon(source, to: destination)
-        reordered?(source, destination)
+    }
+    private func showToolSelection() {
+        for (tool, button) in homeTools { button.selectedTool = selectedTools.items.contains(tool) }
+    }
+    func selectTool(_ tool: LeftyCommand, flags: NSEvent.ModifierFlags) -> Bool {
+        if !tool.inMore && !selectedTools.items.isEmpty { cancelIconMove(); return true }
+        let consumed = selectedTools.select(tool, in: visibleTools, flags: flags)
+        showToolSelection()
+        return consumed
+    }
+    func sweepTools(from source: LeftyCommand, at point: CGPoint) {
+        let destination = homeTool(at: point)?.0
+        selectedTools.sweep(from: source, through: destination ?? source, in: visibleTools)
+        showToolSelection()
+    }
+    func clearDropTargets() {
+        for (_, button) in homeTools { button.dropTarget = false }
+        more.contentTintColor = style.ink
+        more.layer?.backgroundColor = NSColor.clear.cgColor
+    }
+    private func commitPlacement(_ value: Shortcuts, source: LeftyCommand, target: LeftyCommand?) {
+        guard value != shortcuts, value.problem(style) == nil,
+              LeftyCommand.allCases.allSatisfy({ value.enabled($0) == shortcuts.enabled($0) }) else { return }
+        shortcuts = value
+        reordered?(source, target ?? source)
+    }
+    func sortMenu(_ group: [LeftyCommand], before target: LeftyCommand?) {
+        let active = shortcuts.moreTools.filter(group.contains)
+        guard let first = active.first else { return }
+        var next = shortcuts
+        next.place(active, in: .more, before: target)
+        commitPlacement(next, source: first, target: target)
+    }
+    func dragFromMenu(_ commands: [LeftyCommand], screen: CGPoint, final: Bool) {
+        let point = paper.convert(panel.convertPoint(fromScreen: screen), from: nil)
+        let active = menuRows.filter(commands.contains)
+        dropTools(active, at: point, final: final, fromMenu: true)
+    }
+    func reorder(_ source: LeftyCommand, at point: CGPoint, final: Bool) {
+        let group = selectedTools.group(source, in: visibleTools)
+        dropTools(group, at: point, final: final, fromMenu: false)
+    }
+    private func dropTools(_ group: [LeftyCommand], at point: CGPoint, final: Bool, fromMenu: Bool) {
+        clearDropTargets()
+        guard let source = group.first, paper.bounds.contains(point), panel.attachedSheet == nil,
+              !tip.frame.contains(point), !fold.frame.contains(point), !mark.frame.contains(point) else { return }
+        var next = shortcuts
+        if more.frame.contains(point) {
+            guard !fromMenu, source != .settings else { return }
+            if !final { more.layer?.backgroundColor = style.layer.cgColor; return }
+            next.place(group, in: .more)
+            commitPlacement(next, source: source, target: nil)
+            return
+        }
+        let destination = homeTool(at: point)
+        guard !group.contains(where: { $0 == destination?.0 }) else { return }
+        let top = destination.map { shortcuts.header.contains($0.0) } ??
+            (point.y >= style.content(in: paper.bounds).midY)
+        if !top && source == .settings { return }
+        if !final { destination?.1.dropTarget = true; return }
+        let order = top ? shortcuts.header : toolbar
+        var before = destination?.0
+        if let item = before, let pos = order.firstIndex(of: item), order.prefix(pos).contains(where: group.contains) {
+            before = order.dropFirst(pos + 1).first { !group.contains($0) }
+        }
+        next.place(group, in: top ? .header : .toolbar, before: before)
+        commitPlacement(next, source: source, target: destination?.0)
     }
 
     @objc private func openSettings() { runShortcut(.settings) }
@@ -288,24 +422,25 @@ final class Desk: NSObject, NSTextViewDelegate {
         guard panel.attachedSheet == nil else { return }
         cancelIconMove()
         simulatedTyping.cancel()
-        voice.cancel()
-        let previous = panel.firstResponder as? NSView
+        if let tipPanel, tipPanel.isVisible { tipPanel.makeKeyAndOrderFront(nil); return }
         let sheet = TipSheet(style: style, available: workArea.size)
-        panel.beginSheet(sheet) { [weak self, weak previous] _ in
-            guard let self, self.panel.isVisible, self.panel.attachedSheet == nil else { return }
-            if let previous, previous.window === self.panel, !previous.isHiddenOrHasHiddenAncestor,
-               self.panel.makeFirstResponder(previous) { return }
-            self.panel.makeFirstResponder(self.editor)
-        }
+        tipPanel = sheet
+        sheet.closed = { [weak self] in self?.tipPanel = nil }
+        sheet.placeBeside(panel)
+        sheet.makeKeyAndOrderFront(nil)
     }
     private func configureTools() {
+        toolPopover?.close()
         cancelIconMove()
-        for (action, button) in headerButtons {
-            button.isHidden = !shortcuts.enabled(action)
-            button.configureMove(action, in: self)
+        for button in favoriteButtons + Array(headerButtons.values) + [pinWindow, languageTheme, settings] {
+            button.region = nil
+            button.isHidden = true
+            button.removeFromSuperview()
         }
-        more.isHidden = !LeftyCommand.allCases.contains { $0.inMore && shortcuts.enabled($0) }
-        icon(fold, "minus", LeftyCommand.hide.name(style), #selector(hide), command: .hide)
+        more.isHidden = false
+        more.roundSurface(8)
+        icon(fold, "minus", shortcuts.displayName(.hide, style), #selector(hide))
+        fold.menu = commandMenu(.hide)
         icon(settings, LeftyCommand.settings.symbol, LeftyCommand.settings.name(style), #selector(openSettings), command: .settings)
         icon(languageTheme, "paintpalette", LeftyCommand.appearance.name(style), #selector(customize), command: .appearance)
         updatePinIcon()
@@ -313,10 +448,18 @@ final class Desk: NSObject, NSTextViewDelegate {
         previewAnchors = nil
         if !shortcuts.enabled(.voice) { voice.cancel() }
         voice.configure(style, shortcuts, owner: self, action: #selector(dictate))
-        favoriteButtons.forEach { $0.region = nil; $0.removeFromSuperview() }
-        favoriteButtons = toolbar.enumerated().map { index, action in
-            let button = action == .voice ? voice.button : FavoriteButton()
+        func makeTool(_ action: LeftyCommand, index: Int) -> FavoriteButton {
+            let button: FavoriteButton
+            switch action {
+            case .appearance: button = languageTheme
+            case .pin: button = pinWindow
+            case .settings: button = settings
+            case .voice: button = voice.button
+            default: button = FavoriteButton()
+            }
+            button.isHidden = false
             button.configureMove(action, in: self)
+            button.menu = commandMenu(action)
             button.moveTool = { [weak self] point, final in
                 guard let self else { return }
                 var anchors = self.shortcuts.anchors
@@ -330,16 +473,18 @@ final class Desk: NSObject, NSTextViewDelegate {
                     self.placeFavorites()
                 }
             }
-            if action != .voice {
+            if action != .voice && !LeftyCommand.header.contains(action) {
                 let symbol = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "star" : action.symbol
-                let label = action == .scan && !shortcuts.enabled(.scan)
-                    ? style.l("拍点啥", "Screen Grabs") : action.name(style)
-                icon(button, symbol, label, #selector(favorite(_:)), command: action)
+                icon(button, symbol, action.name(style), #selector(favorite(_:)), command: action)
             }
             button.tag = index
             paper.addSubview(button)
             return button
         }
+        headerButtons = Dictionary(uniqueKeysWithValues: shortcuts.header.enumerated().map {
+            ($0.element, makeTool($0.element, index: $0.offset))
+        })
+        favoriteButtons = toolbar.enumerated().map { makeTool($0.element, index: $0.offset) }
         icon(overflow, "chevron.down", style.l("还有呢", "More Goodies"), #selector(showOverflow))
     }
 
@@ -363,11 +508,8 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc private func favorite(_ sender: NSButton) {
-        guard favoriteButtons.indices.contains(sender.tag), favoriteButtons[sender.tag] === sender else { return }
-        let command = toolbar[sender.tag]
-        if command == .scan && !shortcuts.enabled(.scan) {
-            captureToolMenu().popUp(positioning: nil, at: .zero, in: sender)
-        } else { runShortcut(command) }
+        guard let command = homeTools.first(where: { $0.1 === sender })?.0 else { return }
+        runShortcut(command)
     }
     fileprivate func handles(_ action: LeftyCommand) -> Bool {
         switch action.scope {
@@ -404,8 +546,23 @@ final class Desk: NSObject, NSTextViewDelegate {
         case .hide: hide()
         case .guide: guide()
         case .restore: restore()
+        case .downloadLink: showDownload(compact: false)
         default: if action.scope == .global { runGlobal?(action) }
         }
+    }
+
+    func showDownload(compact: Bool) {
+        simulatedTyping.cancel()
+        if let active = downloadPanel, active.busy || active.backgrounded || active.attachedSheet != nil {
+            active.reveal()
+            return
+        }
+        downloadPanel?.close()
+        let next = LinkDownloadPanel(style: style, compact: compact, settings: .load())
+        downloadPanel = next
+        next.placeBeside(panel)
+        next.makeKeyAndOrderFront(nil)
+        next.makeFirstResponder(next.initialFirstResponder)
     }
 
     private var workArea: CGRect {
@@ -414,14 +571,41 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc private func screenChanged(_ notification: Notification) {
-        if panel.isVisible && workArea != previousWorkArea { layoutDesk() }
+        if notification.name == NSWindow.didChangeScreenNotification {
+            settleScreenMove()
+        } else if panel.isVisible && workArea != previousWorkArea {
+            layoutDesk()
+        }
+    }
+
+    private func settleScreenMove() {
+        guard !pendingScreenCheck, panel.isVisible else { return }
+        let area = workArea
+        guard area != previousWorkArea else { return }
+        // WindowServer owns performDrag and may never send mouseUp. Moving the
+        // panel back inside the new display mid-drag fights the pointer.
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { layoutDesk(); return }
+        if area.size == previousWorkArea.size {
+            previousWorkArea = area
+            return
+        }
+        pendingScreenCheck = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            guard let self else { return }
+            self.pendingScreenCheck = false
+            self.settleScreenMove()
+        }
     }
 
     func setWorkspaceSize(_ size: CGSize, corner: CGPoint? = nil) {
         guard size.width.isFinite, size.height.isFinite else { return }
         let screen = workArea
-        manualContentSize = CGSize(width: min(screen.width, max(352, size.width.rounded())),
-                                   height: min(screen.height, max(167, size.height.rounded())))
+        let requested = CGSize(width: min(screen.width, max(352, size.width.rounded())),
+                               height: min(screen.height, max(167, size.height.rounded())))
+        // The grip sends the final position again on mouseUp. Rounded and
+        // clamped drag samples can also describe the same layout.
+        if corner != nil && manualContentSize == requested && previousWorkArea == screen { return }
+        manualContentSize = requested
         layoutDesk(corner: corner)
     }
 
@@ -432,6 +616,12 @@ final class Desk: NSObject, NSTextViewDelegate {
 
     private func draftHeight(width: CGFloat, limit: CGFloat) -> CGFloat {
         guard !editor.string.isEmpty else { return 0 }
+        if let container = editor.textContainer, abs(container.containerSize.width - width) < 0.5,
+           !editor.hasMarkedText(), let bottom = editor.draftBottom(through: limit) {
+            return ceil(bottom + 2 * editor.textContainerInset.height)
+        }
+        // A shape or toolbar change may need a different width before its
+        // text view exists at that size. Measure the proposed width only then.
         let font = editor.font ?? NSFont.systemFont(ofSize: 18)
         let padding = editor.textContainer?.lineFragmentPadding ?? 5
         let box = CGSize(width: max(1, width - 2 * padding), height: limit)
@@ -441,6 +631,14 @@ final class Desk: NSObject, NSTextViewDelegate {
         let lineHeight = editor.layoutManager?.defaultLineHeight(for: font) ?? 22
         let trailing = editor.string.last?.isNewline == true ? lineHeight : 0
         return ceil(rect.height + trailing + editor.textContainerInset.height * 2)
+    }
+
+    private func messageHeight(width: CGFloat) -> CGFloat {
+        if !voice.strip.isHidden { return 40 }
+        guard !message.stringValue.isEmpty else { return 0 }
+        let bounds = NSRect(x: 0, y: 0, width: width, height: 54)
+        let measured = message.cell?.cellSize(forBounds: bounds).height ?? 18
+        return min(54, max(18, ceil(measured) + 2))
     }
 
     func layoutDesk(typing: Bool = false, corner: CGPoint? = nil) {
@@ -455,10 +653,17 @@ final class Desk: NSObject, NSTextViewDelegate {
             let remaining = compactTools ? 0 : favoriteButtons.count - outside
             return WorkspaceSizing(count: remaining, expanded: mode != .draft)
         }
+        var measured: (width: CGFloat, height: CGFloat)?
         func requested(_ sizing: WorkspaceSizing) -> CGSize {
             let base = sizing.requestedSize(screen: area.size, manual: manualContentSize, textHeight: 0)
             if manualContentSize != nil { return base }
-            let height = draftHeight(width: base.width - 34 - sizing.editorInset, limit: min(840, area.height))
+            let width = base.width - 34 - sizing.editorInset
+            let height: CGFloat
+            if let measured, measured.width == width { height = measured.height }
+            else {
+                height = draftHeight(width: width, limit: min(840, area.height))
+                measured = (width, height)
+            }
             return sizing.requestedSize(screen: area.size, manual: nil, textHeight: height)
         }
         if typing && previousWorkArea == area && previousRequest == requested(metrics(outerCount)) { return }
@@ -497,24 +702,26 @@ final class Desk: NSObject, NSTextViewDelegate {
         let frame = CGRect(origin: origin, size: size)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         located = true
-        paper.contour = style.path(in: paper.bounds.insetBy(dx: 0.5, dy: 0.5))
-        paper.needsDisplay = true
-        panel.invalidateShadow()
+        paper.updateContour(style.visibleShape)
         let content = style.content(in: paper.bounds)
         let strip = sizing.toolbar(in: content.size)
         innerToolbarHeight = strip.height
         let body = content.insetBy(dx: 17, dy: 13)
         let top = body.maxY - 30, left = body.minX, right = body.maxX
-        mark.frame = NSRect(x: left + 4, y: top + 6, width: 18, height: 18)
+        mark.frame = NSRect(x: left + 4, y: top + 6, width: 65, height: 18)
+        tip.frame = NSRect(x: right - 32, y: top, width: 32, height: 30)
+        fold.frame = NSRect(x: tip.frame.minX - 34, y: top, width: 32, height: 30)
+        more.frame = NSRect(x: fold.frame.minX - 34, y: top, width: 32, height: 30)
         var next = mark.frame.maxX + 8
-        for action in shortcuts.header {
-            guard let button = headerButtons[action], !button.isHidden else { continue }
+        let limit = WorkspaceSizing.headerCapacity(start: next, end: more.frame.minX)
+        var shown = Array(shortcuts.header.prefix(limit))
+        if !shown.contains(.settings) { shown[shown.count - 1] = .settings }
+        for (tool, button) in headerButtons { button.isHidden = !shown.contains(tool) }
+        for action in shown {
+            guard let button = headerButtons[action] else { continue }
             button.frame = NSRect(x: next, y: top, width: 32, height: 30)
             next += 34
         }
-        tip.frame = NSRect(x: right - 64, y: top, width: 64, height: 30)
-        fold.frame = NSRect(x: tip.frame.minX - 38, y: top, width: 32, height: 30)
-        more.frame = NSRect(x: fold.frame.minX - 34, y: top, width: 32, height: 30)
         func slot(_ index: Int) -> CGRect {
             NSRect(x: left + CGFloat(index % strip.columns) * 37, y: body.minY + CGFloat(index / strip.columns) * 37,
                    width: 34, height: 32)
@@ -538,20 +745,23 @@ final class Desk: NSObject, NSTextViewDelegate {
         if mode != .draft { tools.frame = tray }
         let low = mode == .draft ? tray.minY : tray.maxY + 9
         let maxLabel = NSRect(x: left + 4, y: low, width: textWidth - 8, height: 54)
-        let measured = message.cell?.cellSize(forBounds: maxLabel).height ?? 18
-        let messageHeight = message.stringValue.isEmpty ? 0 : min(54, max(18, ceil(measured) + 2))
+        let messageHeight = self.messageHeight(width: maxLabel.width)
         message.frame = NSRect(x: maxLabel.minX, y: low, width: maxLabel.width, height: messageHeight)
+        message.isHidden = !voice.strip.isHidden
+        voice.strip.frame = NSRect(x: maxLabel.minX, y: low, width: maxLabel.width, height: 40)
         let originY = low + (messageHeight == 0 ? 0 : messageHeight + 2)
         scroll.frame = NSRect(x: left, y: originY, width: textWidth, height: max(35, top - originY - 10))
         scroll.tile()
-        editor.minSize = NSSize(width: 0, height: scroll.contentSize.height)
-        editor.setFrameSize(NSSize(width: scroll.contentSize.width,
-                                  height: max(scroll.contentSize.height, editor.frame.height)))
+        let minimum = NSSize(width: 0, height: scroll.contentSize.height)
+        if editor.minSize != minimum { editor.minSize = minimum }
+        let initial = NSSize(width: scroll.contentSize.width, height: max(scroll.contentSize.height, editor.frame.height))
+        if editor.frame.size != initial { editor.setFrameSize(initial) }
         if !editor.hasMarkedText(), let layout = editor.layoutManager, let container = editor.textContainer {
             layout.ensureLayout(for: container)
             let textBottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
             let height = ceil(textBottom + 2 * editor.textContainerInset.height)
-            editor.setFrameSize(NSSize(width: scroll.contentSize.width, height: max(height, scroll.contentSize.height)))
+            let desired = NSSize(width: scroll.contentSize.width, height: max(height, scroll.contentSize.height))
+            if editor.frame.size != desired { editor.setFrameSize(desired) }
         }
         hint.frame = NSRect(x: left + 5, y: scroll.frame.maxY - 29, width: textWidth - 10, height: 25)
         if panel.firstResponder === editor && !editor.hasMarkedText() {
@@ -584,12 +794,14 @@ final class Desk: NSObject, NSTextViewDelegate {
         panel.makeFirstResponder(editor)
     }
     @objc func hide() {
-        if let sheet = panel.attachedSheet as? TipSheet { panel.endSheet(sheet) }
         cancelIconMove()
         simulatedTyping.cancel()
         scanGeneration += 1
-        present(.draft)
-        panel.orderOut(nil)
+        if panel.isVisible { panel.orderOut(nil) }
+        voice.leaveEditor()
+        // Opening Quick Note also calls hide() on an already hidden workspace.
+        // Release any capture state now, but defer measuring the draft to show().
+        resetTools(for: .draft)
         cancelLaunch()
     }
     func toggle() {
@@ -601,7 +813,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         runShortcut(action)
     }
     private func addTool(_ action: LeftyCommand, to menu: NSMenu, inMore: Bool = false) {
-        let name = inMore ? action.menuName(style) : action.name(style)
+        let name = shortcuts.displayName(action, style, inMore: inMore)
         let item = menu.addItem(withTitle: name + shortcuts.hint(action, registered: registeredKeys),
                                 action: #selector(chooseTool(_:)), keyEquivalent: "")
         item.toolTip = name + shortcuts.hint(action, all: true, registered: registeredKeys)
@@ -615,26 +827,53 @@ final class Desk: NSObject, NSTextViewDelegate {
         return menu
     }
     @objc private func showOverflow() {
-        let menu = NSMenu()
-        for (i, button) in favoriteButtons.enumerated() where button.isHidden { addTool(toolbar[i], to: menu) }
-        menu.popUp(positioning: nil, at: .zero, in: overflow)
+        if cancelIconMove() { return }
+        if let popover = toolPopover, popover.isShown { popover.close(); return }
+        let hidden = favoriteButtons.enumerated().compactMap { index, button in button.isHidden ? toolbar[index] : nil }
+        showList(hidden, anchor: overflow)
     }
     func toolMenu() -> NSMenu {
         let menu = NSMenu()
-        let available = LeftyCommand.allCases.filter { $0.inMore }
-        let pinned = shortcuts.favorites.filter { available.contains($0) }
-        for action in pinned { addTool(action, to: menu, inMore: true) }
-        if !shortcuts.favoritesOnly && pinned.count < available.count {
-            if !pinned.isEmpty { menu.addItem(.separator()) }
-            let other = NSMenu(title: style.l("还有呢", "More Goodies"))
-            for action in available where !pinned.contains(action) {
-                addTool(action, to: action.scope == .global && !action.menuOnly ? other : menu, inMore: true)
-            }
-            if !other.items.isEmpty { menu.addItem(withTitle: other.title, action: nil, keyEquivalent: "").submenu = other }
-        }
+        for action in menuRows { addTool(action, to: menu, inMore: true) }
         return menu
     }
-    @objc private func showMenu() { toolMenu().popUp(positioning: nil, at: .zero, in: more) }
+    var menuRows: [LeftyCommand] {
+        let hidden = homeTools.compactMap { command, button in
+            button.isHidden && (headerButtons[command] != nil || overflow.isHidden) ? command : nil
+        }
+        return shortcuts.moreTools + hidden
+    }
+    @objc private func showMenu() {
+        if cancelIconMove() { return }
+        if let popover = toolPopover, popover.isShown { popover.close(); return }
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            toolMenu().popUp(positioning: nil, at: .zero, in: more)
+            return
+        }
+        showList(menuRows, anchor: more)
+    }
+
+    private func showList(_ commands: [LeftyCommand], anchor: NSButton) {
+        let width = min(288, max(160, workArea.width - 40))
+        let list = WorkspaceMenuList(desk: self, order: commands, width: width - 16, overflow: anchor === overflow)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: min(list.frame.height, workArea.height * 0.65)))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = list
+        let controller = NSViewController()
+        controller.view = scroll
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.appearance = panel.appearance
+        popover.contentViewController = controller
+        popover.contentSize = scroll.frame.size
+        list.close = { [weak popover] in popover?.close() }
+        toolPopover = popover
+        popover.show(relativeTo: NSRect(x: 0, y: anchor.frame.minY, width: paper.bounds.width, height: 30),
+                     of: paper, preferredEdge: .maxX)
+    }
 
     @objc func customize() {
         simulatedTyping.cancel()
@@ -645,7 +884,7 @@ final class Desk: NSObject, NSTextViewDelegate {
             self.applyAppearance(value)
             self.style.save()
         }
-        studio?.window?.level = .floating
+        studio?.window?.placeBeside(panel)
         studio?.showWindow(nil)
     }
 
@@ -660,8 +899,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         show()
     }
     @objc private func simulate() {
+        voice.cancel()
         present(.draft)
-        simulatedTyping.start(text: editor.string, style: style, owner: panel) { [weak self] text in
+        simulatedTyping.start(text: editor.string, style: style, owner: panel, confirmationKey: shortcuts.typingConfirmation) { [weak self] text in
             self?.inform(text)
         }
     }
@@ -682,14 +922,13 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
     private func label(_ action: LeftyCommand) -> String {
         let value = shortcuts.hint(action, registered: registeredKeys)
-        return value.isEmpty ? action.name(style) : value
+        return value.isEmpty ? shortcuts.displayName(action, style) : value
     }
     @objc private func guide() {
-        let help = NSAlert()
-        help.messageText = panel.title
-        help.informativeText = style.l("""
+        if let guidePanel, guidePanel.isVisible { guidePanel.makeKeyAndOrderFront(nil); return }
+        let text = style.l("""
         \(label(.write))  打开快写。\(label(.save)) 保存并复制，⌘V 粘贴。Esc 收起并保留未存内容。
-        \(label(.recent))  查看最近记录。点标志旁的齿轮设置快捷键，长按并拖动同组图标排序。
+        \(label(.recent))  查看最近记录。齿轮设置常用及快捷键。⌘ 或 Ctrl 单击跳选，Shift 连选。拖到「…」收起，拖回首页加星。
         \(label(.workspace))  唤起或收起工作台。单击菜单栏图标可回到工作台。拖动空白处移动窗口。
         \(label(.scan))  框选后拖动选区或边角调整范围，按回车确认。可取词、置顶原图或复制截图与全文。滚轮缩放贴图，双击缩略或恢复，⇧⌘C 复制后关闭，Esc 关闭。
         改个字\(shortcuts.hint(.revise))。点麦克风开始或结束离线听写，Esc 取消。
@@ -697,10 +936,10 @@ final class Desk: NSObject, NSTextViewDelegate {
 
         最近记录最多保留 50 条。草稿与记录只保存在内存，退出时清除。粘贴后请核对目标和文字。
 
-        在「还有呢」点「\(LeftyCommand.simulate.menuName(style))」打开「不让粘贴？」。需辅助功能权限，只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」。修改草稿、收起窗口或切换目标会中止，已输入的文字请自行核对。
+        \(label(.simulate))  准备模拟输入。需辅助功能权限，只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」\(shortcuts.typingConfirmation.map { "或按 " + $0.label } ?? "")。修改草稿、收起窗口或切换目标会中止，请核对已输入文字。
         """, """
         \(label(.write))   Open Quick Note. Save and copy with \(label(.save)). Paste with ⌘V. Esc hides unfinished text.
-        \(label(.recent))   Show recent notes. Use the gear beside the logo to set shortcuts. Hold and drag icons to reorder within a group.
+        \(label(.recent))   Show recent notes. Use the gear to manage favorites and shortcuts. Cmd or Ctrl clicks toggle tools, Shift selects a range. Drag to … to unstar, or back to star again.
         \(label(.workspace))   Show or hide the workspace. Click the menu bar icon to return to it. Drag empty space to move it.
         \(label(.scan))   Drag to move or resize the area, then press Return. Capture text, pin an image or copy the image or full text. Scroll to zoom, double-click to shrink or restore. ⇧⌘C copies and closes a pin. Esc closes it.
         Fix a Typo\(shortcuts.hint(.revise)). Click the mic to start or stop dictation. Esc cancels.
@@ -708,19 +947,45 @@ final class Desk: NSObject, NSTextViewDelegate {
 
         Recent Notes holds up to 50 entries. Notes and drafts stay in memory until you quit. Check the destination and result after pasting.
 
-        Choose \(LeftyCommand.simulate.menuName(style)) in More Goodies to open Type for Me. Allow Accessibility access, select a plain text field in another app and confirm to type one line. Editing, hiding or changing targets stops typing. Check any text already entered.
+        \(label(.simulate))   Allow Accessibility access, select a plain text field in another app and click Confirm\(shortcuts.typingConfirmation.map { " or press " + $0.label } ?? "") to type one line. Editing, hiding or changing targets stops typing. Check any text already entered.
         """)
-        help.addButton(withTitle: style.l("知道了", "Got It"))
-        help.beginSheetModal(for: panel, completionHandler: nil)
+        let rect = NSRect(x: 0, y: 0, width: min(490, workArea.width - 32), height: min(388, workArea.height - 72))
+        let help = NSPanel(contentRect: rect, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        help.title = shortcuts.displayName(.guide, style)
+        help.appearance = panel.appearance
+        help.backgroundColor = style.paper
+        help.isReleasedWhenClosed = false
+        help.hidesOnDeactivate = false
+        let scroll = NSScrollView(frame: rect.insetBy(dx: 18, dy: 16))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        let body = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+        body.isEditable = false
+        body.drawsBackground = false
+        body.isVerticallyResizable = true
+        body.textContainer?.widthTracksTextView = true
+        body.font = .systemFont(ofSize: 15)
+        body.textColor = style.ink
+        body.string = text
+        scroll.documentView = body
+        help.contentView?.addSubview(scroll)
+        guidePanel = help
+        help.placeBeside(panel)
+        help.makeKeyAndOrderFront(nil)
     }
 
-    func present(_ next: Mode, lines: [String] = []) {
-        voice.cancel()
+    private func resetTools(for next: Mode) {
         if mode == .correction || mode == .words { tools.reset(); tools.removeFromSuperview() }
         mode = next
         releaseUnusedTools()
+        notice?.cancel()
+        notice = nil
         message.stringValue = ""
         message.toolTip = nil
+    }
+
+    func present(_ next: Mode, lines: [String] = []) {
+        resetTools(for: next)
         if next == .correction || next == .words { paper.addSubview(tools) }
         layoutDesk()
         switch next {
@@ -749,13 +1014,17 @@ final class Desk: NSObject, NSTextViewDelegate {
         cancelLaunch()
         simulatedTyping.cancel()
         revision += 1
-        if mode == .correction || mode == .words { present(.draft) }
         refresh()
+        // A background transcription can finish while a different tool owns
+        // the panel. Leave its controls and first responder untouched.
+        if voice.applying && (mode != .draft || !panel.isVisible) { return }
+        if mode == .correction || mode == .words { present(.draft); return }
         if manualContentSize == nil && !editor.hasMarkedText() { layoutDesk(typing: true) }
     }
 
     func refresh() {
-        hint.isHidden = !editor.string.isEmpty || editor.hasMarkedText()
+        let hidden = !editor.string.isEmpty || editor.hasMarkedText()
+        if hint.isHidden != hidden { hint.isHidden = hidden }
     }
 
     func insert(_ text: String, replacing range: NSRange? = nil) {

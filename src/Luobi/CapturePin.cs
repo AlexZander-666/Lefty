@@ -63,7 +63,7 @@ internal partial class CapturePin : Window
             if (IsMouseCaptured) ReleaseMouseCapture();
         };
         LostMouseCapture += (_, _) => panStart = dragStart = null;
-        feedback.Tick += (_, _) => { feedback.Stop(); CopyImage.Content = this.T("复制截图"); };
+        feedback.Tick += (_, _) => ResetCopy();
         settle.Tick += (_, _) => FinishZoom();
         Closed += (_, _) =>
         {
@@ -121,24 +121,32 @@ internal partial class CapturePin : Window
         Palette.Apply(this, style);
         english = style.English;
         Title = this.T("置顶贴图");
-        CopyImage.Content = this.T("复制截图");
+        ResetCopy();
         RestoreHint.Text = english ? "Click through · Restore from tray" : "点击穿透中 · 右击托盘恢复贴图";
         string guide = this.T("拖动移动，滚轮缩放，双击图片切换缩略图");
         AutomationProperties.SetHelpText(Picture, guide);
         AutomationProperties.SetHelpText(Grip, guide);
         AutomationProperties.SetName(Picture, Title);
-        AutomationProperties.SetName(Dismiss, this.T("关闭贴图"));
-        void Label(Button button, string text)
-        {
-            button.ToolTip = this.T(text);
-            AutomationProperties.SetName(button, this.T(text));
-        }
-        Label(Smaller, "缩小");
-        Label(Larger, "放大");
-        Label(More, "更多");
+        SymbolButtons.Set(Dismiss, "×", this.T("关闭贴图"));
+        SymbolButtons.Set(Smaller, "−", this.T("缩小"));
+        SymbolButtons.Set(Larger, "+", this.T("放大"));
+        SymbolButtons.Set(More, "…", this.T("更多"));
+        AutomationProperties.SetAcceleratorKey(Dismiss, "Esc");
+        AutomationProperties.SetAcceleratorKey(CopyImage, "Ctrl+C");
+        AutomationProperties.SetAcceleratorKey(Original, "Ctrl+0");
         if (Frame.ContextMenu is { } previous) previous.IsOpen = false;
         Frame.ContextMenu = BuildMenu();
+        CaptureEditor.StyleMenu(Frame.ContextMenu, style);
         UpdateScale();
+    }
+
+    private void ResetCopy()
+    {
+        feedback.Stop();
+        string title = this.T("复制截图");
+        SymbolButtons.Set(CopyImage, "⧉", title);
+        CopyImage.ToolTip = title + "  Ctrl+C";
+        AutomationProperties.SetHelpText(CopyImage, title);
     }
 
     private ContextMenu BuildMenu()
@@ -299,20 +307,28 @@ internal partial class CapturePin : Window
         Picture.Height = Math.Max(1, image.PixelHeight * display);
         Frame.MinWidth = thumbnail ? 210 : 322;
         More.Visibility = Smaller.Visibility = Larger.Visibility = thumbnail ? Visibility.Collapsed : Visibility.Visible;
-        Original.Content = thumbnail ? this.T("还原") : (scale * 100).ToString(scale < .05 ? "0.#" : "0") + "%";
         string hint = this.T(thumbnail ? "还原贴图" : "原始大小");
+        if (thumbnail) SymbolButtons.Set(Original, "↩", hint);
+        else
+        {
+            Original.MinWidth = 54;
+            Original.ContentTemplate = null;
+            Original.Content = (scale * 100).ToString(scale < .05 ? "0.#" : "0") + "%";
+        }
         Original.ToolTip = hint;
         AutomationProperties.SetName(Original, hint);
         Smaller.IsEnabled = scale > minimumScale;
         Larger.IsEnabled = scale < 4;
     }
 
-    private void Report(string message)
+    private void Report(string message, bool success = false)
     {
         if (original == null) return;
         feedback.Stop();
         feedback.Start();
-        CopyImage.Content = message;
+        SymbolButtons.Set(CopyImage, success ? "✓" : "!", this.T("复制截图"));
+        CopyImage.ToolTip = message;
+        AutomationProperties.SetHelpText(CopyImage, message);
     }
 
     private void SavePng(Func<BitmapSource, bool>? save = null)
@@ -321,7 +337,7 @@ internal partial class CapturePin : Window
         try
         {
             if (save?.Invoke(image) ?? CaptureFiles.Save(this, image))
-                Report(english ? "PNG saved" : "已保存 PNG");
+                Report(english ? "PNG saved" : "已保存 PNG", true);
         }
         catch (Exception) { Report(english ? "Save failed" : "保存失败"); }
     }
@@ -331,7 +347,7 @@ internal partial class CapturePin : Window
         if (Picture.Source is not BitmapSource image) return false;
         try { write(image); }
         catch (Exception) { Report(this.T("剪贴板忙")); return false; }
-        Report(this.T("已复制截图"));
+        Report(this.T("已复制截图"), true);
         return true;
     }
 

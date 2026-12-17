@@ -16,10 +16,17 @@ internal partial class ShortcutEditor
     private readonly DispatcherTimer hold = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly DispatcherTimer autoScroll = new() { Interval = TimeSpan.FromMilliseconds(32) };
     private readonly Border favoriteGroup = Group(false), otherGroup = Group(true);
-    private Feature? pressedRow;
-    private Point pressPoint;
+    private Feature? pressedRow, selectionAnchor;
+    private ModifierKeys pressModifiers;
+    private Point pressPoint, pointer;
     private Point? pendingDrop;
-    private bool justHeld, draggingRows;
+    private bool draggingRows;
+    // A sweep only selects. Sorting requires a fresh press on a selected row.
+    private sealed record Sweep(DockPanel[] Rows, int Anchor, Feature[] Previous)
+    {
+        internal int End { get; set; } = Anchor;
+    }
+    private Sweep? sweep;
     private IEnumerable<DockPanel> FeatureRows => Rows.Children.OfType<DockPanel>();
     private IEnumerable<DockPanel> VisibleRows => FeatureRows.Where(row => row.Visibility == Visibility.Visible);
     private static IEnumerable<Feature> Ordered(Feature[]? order) =>
@@ -69,6 +76,8 @@ internal partial class ShortcutEditor
             Margin = new Thickness(4, 0, 6, 0), Visibility = Visibility.Collapsed
         };
         var feature = (Feature)row.Tag;
+        row.Background = Brushes.Transparent;
+        row.ContextMenu = OptionsFor(feature);
         AutomationProperties.SetName(box, Label(feature));
         AutomationProperties.SetHelpText(box, Details(feature));
         row.Children.Insert(0, box);
@@ -88,9 +97,14 @@ internal partial class ShortcutEditor
             row.Background = selected ? (Brush)Resources["Layer"] : Brushes.Transparent;
             row.Cursor = active ? selected ? Cursors.SizeNS : Cursors.Hand : null;
         }
-        DoneSelecting.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        DoneSelecting.Visibility = SelectedCount.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         Reset.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
-        if (active) DoneSelecting.Content = L($"完成 ({count})", $"Done ({count})");
+        if (active)
+        {
+            SelectedCount.Text = count.ToString();
+            DoneSelecting.Content = L($"完成 ({count})", $"Done ({count})");
+            SymbolButtons.Show(DoneSelecting, "✓");
+        }
     }
 
     internal void ToggleRow(Feature feature)
@@ -98,6 +112,7 @@ internal partial class ShortcutEditor
         if (!VisibleRows.Any(row => Equals(row.Tag, feature))) return;
         StopRecording();
         if (!selectedRows.Add(feature)) selectedRows.Remove(feature);
+        selectionAnchor = selectedRows.Count == 0 ? null : feature;
         ShowRowSelection();
     }
 
@@ -105,6 +120,7 @@ internal partial class ShortcutEditor
     {
         CancelGesture();
         selectedRows.Clear();
+        selectionAnchor = null;
         ShowRowSelection();
     }
 
@@ -132,6 +148,8 @@ internal partial class ShortcutEditor
             Value = map.WithPins(pins) with
             {
                 FavoriteOrder = KeepTranslationSlot(map.FavoriteOrder, order),
+                HeaderOrder = map.HeaderOrder == null || pins.SequenceEqual(Value.Pins) ? map.HeaderOrder :
+                    pins.Union(map.HeaderOrder).ToArray(),
                 HomeOrder = map.HomeOrder == null || pins.SequenceEqual(Value.Pins) ? map.HomeOrder :
                     pins.Union(map.HomeOrder).ToArray()
             };
@@ -143,46 +161,49 @@ internal partial class ShortcutEditor
         Math.Abs(distance.X) >= SystemParameters.MinimumHorizontalDragDistance ||
         Math.Abs(distance.Y) >= SystemParameters.MinimumVerticalDragDistance;
 
+    // A button owns a short click. On a hold or a drag, take capture away
+    // from that button even if the pointer later returns to it before release.
+    private bool TakeRowCapture() => ListScroll.IsMouseCaptured ||
+        ((Mouse.Captured == null || ListScroll.IsMouseCaptureWithin) && ListScroll.CaptureMouse());
+
     private void EnableRowSelection()
     {
         ListScroll.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            pressPoint = e.GetPosition(ListScroll);
-            if (pressPoint.X > ListScroll.ViewportWidth) return; // native scroll bar
+            var point = e.GetPosition(ListScroll);
+            if (point.X > ListScroll.ViewportWidth) return; // native scroll bar
             var row = VisibleRows.FirstOrDefault(r => r.IsMouseOver);
             if (row == null) { EndSelection(); return; }
-            pressedRow = (Feature)row.Tag;
-            if (selectedRows.Count == 0) hold.Start();
-            else
+            PressRow((Feature)row.Tag, point, Keyboard.Modifiers);
+            if (selectedRows.Count == 0 && pressModifiers == ModifierKeys.None)
             {
-                e.Handled = true;
-                if (!ListScroll.CaptureMouse()) CancelGesture();
+                // Buttons keep ordinary clicks. A drag on the row label can
+                // start selecting immediately, before the timer has elapsed.
+                if (row.Children.OfType<Button>().Any(b => b.IsMouseOver) ||
+                    row.Children.OfType<StackPanel>().Any(p => p.IsMouseOver)) return;
             }
+            e.Handled = true;
+            if (!TakeRowCapture()) CancelGesture();
         };
         hold.Tick += (_, _) =>
         {
             hold.Stop();
-            if (pressedRow is not { } feature || Mouse.LeftButton != MouseButtonState.Pressed ||
-                BeyondThreshold(Mouse.GetPosition(ListScroll) - pressPoint) || !ListScroll.CaptureMouse())
+            if (pressedRow == null || Mouse.LeftButton != MouseButtonState.Pressed || !TakeRowCapture())
             {
                 CancelGesture();
                 return;
             }
-            // Taking capture from the original button cancels its click.
-            justHeld = true;
-            ToggleRow(feature);
+            HoldRow();
         };
         ListScroll.PreviewMouseMove += (_, e) =>
         {
-            if (pressedRow is not { } feature) return;
+            if (pressedRow == null) return;
             var point = e.GetPosition(ListScroll);
             if (e.LeftButton != MouseButtonState.Pressed) { CancelGesture(); return; }
             if (!draggingRows && !BeyondThreshold(point - pressPoint)) return;
-            if (!ListScroll.IsMouseCaptured || !selectedRows.Contains(feature)) { CancelGesture(); return; }
+            if (!TakeRowCapture()) { CancelGesture(); return; }
             e.Handled = true;
-            draggingRows = true;
-            autoScroll.Start();
-            QueueMarker(point);
+            MoveHeldRows(point);
         };
         autoScroll.Tick += (_, _) =>
         {
@@ -192,23 +213,112 @@ internal partial class ShortcutEditor
             if (p.Y < 28) ListScroll.ScrollToVerticalOffset(ListScroll.VerticalOffset - 14);
             else if (p.Y > ListScroll.ActualHeight - 28) ListScroll.ScrollToVerticalOffset(ListScroll.VerticalOffset + 14);
             else return;
-            QueueMarker(p);
+            if (sweep == null) QueueMarker(p);
+        };
+        ListScroll.ScrollChanged += (_, _) =>
+        {
+            if (draggingRows && sweep != null) ExtendSweep(pointer);
         };
         ListScroll.PreviewMouseLeftButtonUp += (_, e) =>
         {
-            if (pressedRow is not { } feature) return;
+            if (pressedRow == null) return;
             var point = e.GetPosition(ListScroll);
-            bool captured = ListScroll.IsMouseCaptured, drag = draggingRows, held = justHeld;
-            CancelGesture();
-            if (!captured) return;
+            if (!ListScroll.IsMouseCaptured && (!BeyondThreshold(point - pressPoint) || !TakeRowCapture()))
+            {
+                CancelGesture();
+                return;
+            }
             e.Handled = true;
-            if (drag) DropAt(point, true);
-            else if (!held && !BeyondThreshold(point - pressPoint)) ToggleRow(feature);
+            ReleaseRows(point);
         };
         ListScroll.LostMouseCapture += (_, e) =>
         {
             if (e.OriginalSource == ListScroll) CancelGesture();
         };
+    }
+
+    internal void PressRow(Feature feature, Point origin, ModifierKeys modifiers = ModifierKeys.None)
+    {
+        pressPoint = origin;
+        pressedRow = feature;
+        pressModifiers = modifiers & (ModifierKeys.Shift | ModifierKeys.Control);
+        if (selectedRows.Count == 0 && pressModifiers == ModifierKeys.None)
+        {
+            selectionAnchor = feature;
+            hold.Start();
+        }
+    }
+
+    // Both a range click and a sweep operate on visible rows in display order.
+    // Keep the anchor by command, not index, so it survives a group reorder.
+    private void SelectRange(Sweep range, int end)
+    {
+        range.End = end;
+        selectedRows.Clear();
+        selectedRows.UnionWith(range.Previous);
+        for (int i = Math.Min(range.Anchor, end); i <= Math.Max(range.Anchor, end); ++i)
+            selectedRows.Add((Feature)range.Rows[i].Tag);
+        ShowRowSelection();
+    }
+
+    internal void HoldRow()
+    {
+        hold.Stop();
+        if (pressedRow is not { } feature) return;
+        var rows = VisibleRows.ToArray();
+        int current = Array.FindIndex(rows, row => Equals(row.Tag, feature));
+        if (current < 0) { CancelGesture(); return; }
+        bool shift = pressModifiers.HasFlag(ModifierKeys.Shift);
+        int anchor = shift ? Array.FindIndex(rows,row => Equals(row.Tag,selectionAnchor)) : -1;
+        if (anchor < 0) { anchor = current; selectionAnchor = feature; }
+        sweep = new Sweep(rows, anchor, shift && !pressModifiers.HasFlag(ModifierKeys.Control) ? [] : selectedRows.ToArray());
+        StopRecording();
+        SelectRange(sweep,current);
+    }
+
+    private void ExtendSweep(Point point)
+    {
+        if (sweep is not { } range || point.X < 0 || point.X > ListScroll.ActualWidth) return;
+        double y = Math.Clamp(point.Y, 0, Math.Max(0, ListScroll.ViewportHeight - 1));
+        int end = range.Anchor;
+        // Compare the leading edge in the direction of travel. Group labels
+        // and gaps are not rows, and rapid motion can skip several events.
+        double Top(int i) => range.Rows[i].TranslatePoint(new Point(), ListScroll).Y;
+        while (end > 0 && y < Top(end - 1) + range.Rows[end - 1].ActualHeight) --end;
+        while (end + 1 < range.Rows.Length && y >= Top(end + 1)) ++end;
+        if (end == range.End) return;
+        SelectRange(range,end);
+    }
+
+    internal void MoveHeldRows(Point point)
+    {
+        if (pressedRow is not { } feature) return;
+        if (sweep == null && (pressModifiers != ModifierKeys.None || !selectedRows.Contains(feature))) HoldRow();
+        if (pressedRow == null) return;
+        pointer = point;
+        draggingRows = true;
+        autoScroll.Start();
+        if (sweep != null) ExtendSweep(point);
+        else QueueMarker(point);
+    }
+
+    internal void ReleaseRows(Point point)
+    {
+        if (pressedRow is not { } feature) return;
+        bool drag = draggingRows || BeyondThreshold(point - pressPoint);
+        var modifiers = pressModifiers;
+        if (sweep == null && (modifiers.HasFlag(ModifierKeys.Shift) ||
+            (drag && (modifiers != ModifierKeys.None || !selectedRows.Contains(feature))))) HoldRow();
+        bool held = sweep != null;
+        if (held && drag) ExtendSweep(point);
+        CancelGesture();
+        if (held) return;
+        if (modifiers.HasFlag(ModifierKeys.Control)) ToggleRow(feature);
+        else if (selectedRows.Count != 0)
+        {
+            if (drag) DropAt(point, true);
+            else EndSelection();
+        }
     }
 
     private void QueueMarker(Point point)
@@ -231,7 +341,9 @@ internal partial class ShortcutEditor
         hold.Stop();
         autoScroll.Stop();
         pressedRow = null;
-        justHeld = draggingRows = false;
+        pressModifiers = ModifierKeys.None;
+        sweep = null;
+        draggingRows = false;
         DropMarker.Visibility = Visibility.Collapsed;
         if (ListScroll.IsMouseCaptured) ListScroll.ReleaseMouseCapture();
     }

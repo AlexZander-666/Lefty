@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -133,6 +135,9 @@ internal static partial class Checks
             {
                 compact.UpdateLayout();
                 double fit = compact.ImageBounds.Height;
+                Expect(compact.Title.Length == 0 && compact.Icon is DrawingImage &&
+                    AutomationProperties.GetName(compact) == (english ? "Lefty · Annotate" : "左助 · 图片标注"),
+                    "the annotation window uses a monochrome vector caption with a localized accessible title");
                 Expect(fit >= 90 && compact.Zoom.IsVisible && compact.Zoom.TranslatePoint(new Point(), compact).Y +
                     compact.Zoom.ActualHeight <= compact.ActualHeight, "compact editor reserves space for long captures and zoom");
                 void Toggle()
@@ -161,6 +166,19 @@ internal static partial class Checks
             if (style.Ivory) { window.Width = 480; window.Height = 525; }
             window.Show();
             window.UpdateLayout();
+            var view = (DockPanel)window.Content;
+            var toolbar = (StackPanel)((ScrollViewer)view.Children[0]).Content;
+            var commands = toolbar.Children.OfType<Panel>().SelectMany(p => p.Children.OfType<Button>())
+                .Concat(((Panel)view.Children[1]).Children.OfType<Button>()).Append(window.Zoom).ToArray();
+            var inks = commands.Select(b => b.Content).OfType<Border>()
+                .Select(b => b.Background).OfType<SolidColorBrush>().Select(b => b.Color).ToArray();
+            Expect(commands.Length >= 31 && commands.All(b => b.ToolTip is string { Length: > 0 } &&
+                AutomationProperties.GetName(b).Length > 0 &&
+                (b.ContentTemplate != null || b.Content is not string caption || caption.Length <= 2)) &&
+                inks.SequenceEqual(SnipMarkup.InkPalette) && inks.Distinct().Count() == 16,
+                "the bilingual editor uses labeled symbols and the same 16 inks as inline capture");
+            Expect(window.SampleAt(new Point(347,193)) == Colors.IndianRed,
+                "sampling a finished arrow retains all three color channels");
             if (style.English) EnglishSurface(window, "capture editor");
             Expect(window.ImageBounds.Width > 0 && window.ImageBounds.Height > 0 && window.ImageBounds.Right <= window.ActualWidth &&
                 window.ImageBounds.Bottom <= window.ActualHeight, "capture editor canvas fits each theme");

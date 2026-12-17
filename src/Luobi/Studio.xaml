@@ -51,7 +51,7 @@
    <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,10">
     <Button x:Name="Reset" DockPanel.Dock="Right" Content="{DynamicResource Text.Defaults}" Padding="9,5"
             Click="ResetClick" Foreground="{DynamicResource Subtle}"/>
-    <TextBlock Text="{DynamicResource Text.Appearance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock x:Name="AppearanceHeader" FontSize="20" VerticalAlignment="Center" Background="Transparent" Cursor="SizeAll"/>
    </DockPanel>
    <Grid x:Name="Controls" DockPanel.Dock="Bottom" Margin="0,14,0,0">
     <Grid.ColumnDefinitions>
@@ -84,18 +84,20 @@
        <Border CornerRadius="18" BorderBrush="{DynamicResource Edge}" BorderThickness="1" Background="{DynamicResource Paper}">
          <Grid Width="460" Height="214" Margin="18,8">
           <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Orientation="Horizontal">
-           <Image Width="20" Height="20" Margin="0,0,18,0" Source="{x:Static local:Wordmark.Bolt}"
+           <Image Width="20" Height="20" Margin="0,0,5,0" Source="{x:Static local:Wordmark.Bolt}"
                   RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+           <Rectangle Width="49" Height="21" Margin="0,0,18,0" Fill="{DynamicResource Ink}"
+                      RenderOptions.BitmapScalingMode="NearestNeighbor" OpacityMask="{x:Static local:Wordmark.Mask}"/>
            <Path x:Name="AppearancePreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
            <Path x:Name="PinPreview" Style="{StaticResource Glyph}" Stretch="Uniform" Margin="18,0"/>
-           <Path x:Name="TranslationPreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
           </StackPanel>
           <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal">
            <Border CornerRadius="8" Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
             <Path x:Name="TypingPreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
            </Border>
-           <Border CornerRadius="8" Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
-            <TextBlock Text="{DynamicResource Text.Tip}" FontWeight="SemiBold"/>
+           <Border CornerRadius="8" Background="{DynamicResource Wash}" Padding="8,4" Margin="0,0,14,0">
+            <Path x:Name="TipPreview" Width="16" Height="16" Fill="{DynamicResource TipRed}" Stroke="{DynamicResource TipRed}" StrokeThickness="1.4"
+                  Data="M8 14C6 12 1 9 1 5.5C1 2 5 0 8 4C11 0 15 2 15 5.5C15 9 10 12 8 14Z"/>
            </Border>
            <Path Style="{StaticResource Glyph}" Data="M4,10 h0.1 M10,10 h0.1 M16,10 h0.1" StrokeThickness="3"/>
            <Path Style="{StaticResource Glyph}" Data="M4,10 L16,10" Margin="18,0,6,0"/>

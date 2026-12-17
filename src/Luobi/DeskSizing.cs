@@ -17,6 +17,8 @@ public partial class Desk
     private ShapeLayout? baseShape;
     private Size? manualSize;
     private bool sizingQueued, clayDirty;
+    private double? layoutHeightLimit;
+    private bool checkingOverflow;
     private sealed record ResizeDrag(string Edges, Point Start, Rect Window, Size? Previous, DpiScale Dpi);
     private ResizeDrag? resizeDrag;
     private Vector? pendingResize;
@@ -35,16 +37,10 @@ public partial class Desk
             foreach (UIElement child in Header.Children)
                 if (child is Button button && button.Resources.Contains(FeatureIcons.ShortcutVisibility))
                     button.Resources[FeatureIcons.ShortcutVisibility] = Visibility.Visible;
-            if (More.Resources.Contains(FeatureIcons.ShortcutVisibility))
-                More.Resources[FeatureIcons.ShortcutVisibility] = Visibility.Visible;
             MeasureCorner();
             Header.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             headerHints.Clear();
             double width = Header.DesiredSize.Width;
-            bool moreHint = More.Resources.Contains(FeatureIcons.ShortcutVisibility);
-            double moreWidth = moreHint ? Math.Max(0, More.DesiredSize.Width - 36) : 0;
-            width -= moreWidth;
-            if (moreHint && moreWidth <= 52) headerHints.Add((More, moreWidth));
             foreach (UIElement child in Header.Children)
             {
                 if (child is not Button button || button.Visibility != Visibility.Visible ||
@@ -54,7 +50,6 @@ public partial class Desk
                 headerHints.Add((button, extra));
                 width -= extra;
             }
-            if (moreHint && moreWidth > 52) headerHints.Add((More, moreWidth));
             headerHintWidth = width;
             bottomHints.Clear();
             bottomIconsWidth = 0;
@@ -72,10 +67,7 @@ public partial class Desk
         double remaining = available - headerHintWidth.Value - 12;
         foreach (var (button, width) in headerHints)
         {
-            // A long fixed-corner label must not push the keyboard icon onto
-            // a row of its own while a narrow layout is being measured.
-            bool compactCorner = button == More && KeyLabel(Feature.More).Length > 8 && available < 620;
-            var state = !compactCorner && width <= remaining ? Visibility.Visible : Visibility.Collapsed;
+            var state = width <= remaining ? Visibility.Visible : Visibility.Collapsed;
             if (state == Visibility.Visible) remaining -= width;
             if (!Equals(button.Resources[FeatureIcons.ShortcutVisibility], state))
                 button.Resources[FeatureIcons.ShortcutVisibility] = state;
@@ -125,8 +117,20 @@ public partial class Desk
     private double ChromeHeight(double width, bool excludeToolbar = false)
     {
         var margin = Body.Margin;
-        var limit = new Size(Math.Max(1, width - margin.Left - margin.Right), double.PositiveInfinity);
+        // A fractional width from a physical resize must not promise an
+        // extra fraction of a pixel to the last icon in either toolbar.
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var limit = new Size(Math.Max(1, Math.Floor(width * dpi) / dpi - margin.Left - margin.Right), double.PositiveInfinity);
         FitHeaderHints(limit.Width);
+        if (manualSize != null)
+        {
+            // Hint visibility and a changed inner scroll limit can invalidate
+            // their parents only after this synchronous measurement.
+            Header.InvalidateMeasure();
+            Favorites.InvalidateMeasure();
+            FavoriteScroll.InvalidateMeasure();
+            DefaultBar.InvalidateMeasure();
+        }
         double height = margin.Top + margin.Bottom + DraftBox.Margin.Top + DraftBox.Margin.Bottom;
         foreach (UIElement element in Body.Children)
         {
@@ -135,6 +139,30 @@ public partial class Desk
             height += element.DesiredSize.Height;
         }
         return Math.Ceiling(height) + 2;
+    }
+
+    private void VerifyToolbarFit(object sender, ScrollChangedEventArgs e)
+    {
+        // ScrollViewer reports its final extent after WPF finishes arranging
+        // wrapped rows. A one-pixel overflow can add a scrollbar, narrowing
+        // the body by another full icon slot. Ignore inner editor scrolls.
+        if (e.OriginalSource != Viewport || checkingOverflow || Viewport.ScrollableHeight <= 0 ||
+            quitting || baseShape != null || manualSize == null) return;
+        checkingOverflow = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            checkingOverflow = false;
+            if (quitting || !IsVisible || manualSize == null || baseShape != null ||
+                layoutHeightLimit is not { } limit || Viewport.ScrollableHeight <= 0) return;
+            double missing = Math.Ceiling(Viewport.ScrollableHeight);
+            double spare = Math.Min(missing, Math.Max(0, DraftBox.Height - MinDraftHeight));
+            if (spare > 0) DraftBox.Height -= spare;
+            double grow = Math.Min(missing - spare, limit - Viewport.MaxHeight);
+            if (grow <= 0) return; // At the monitor limit the outer viewport must remain scrollable.
+            Viewport.MaxHeight += grow;
+            Height = Viewport.MaxHeight + Shadow;
+            if (resizeDrag is { } drag && drag.Edges.Contains('T')) Top = drag.Window.Bottom - Height;
+        }));
     }
 
     private double TextHeight(double width, double limit)
@@ -150,6 +178,8 @@ public partial class Desk
         double maxWidth = Math.Floor(Math.Min(area.Width, MaxWidth)) - Shadow;
         double maxHeight = Math.Floor(Math.Min(area.Height, MaxHeight)) - Shadow;
         if (!double.IsFinite(maxWidth) || !double.IsFinite(maxHeight) || maxWidth < 1 || maxHeight < 1) return;
+        if (layoutHeightLimit == null) Viewport.ScrollChanged += VerifyToolbarFit;
+        layoutHeightLimit = maxHeight;
         void SetResultHeight(double height)
         {
             if (Math.Abs(ResultScroll.MaxHeight - height) < .01) return;
@@ -313,8 +343,11 @@ public partial class Desk
             double scale = (origin.Width - Shadow) / shape.Width + delta * ray / ray.LengthSquared;
             dw = shape.Width * scale + Shadow - origin.Width;
         }
+        // A wider layout should release height temporarily required by wrapping.
+        // Only dragging a vertical edge changes the requested height.
+        double requestedHeight = top || edges.Contains('B') ? origin.Height + dh : manualSize?.Height ?? origin.Height;
         manualSize = new Size(Math.Clamp(origin.Width + dw, 1, area.Width),
-            Math.Clamp(origin.Height + dh, 1, area.Height));
+            Math.Clamp(requestedHeight, 1, area.Height));
         SizeWorkspace(area);
         if (left) Left = origin.Right - Width;
         if (top) Top = origin.Bottom - Height;

@@ -40,6 +40,46 @@ internal static partial class Checks
             catch (InvalidDataException) { return true; }
         }
         var asset = Parse(json)!;
+        var publicAsset = ReleaseClient.Parse(Encoding.UTF8.GetBytes("[" + json + "]"), new Version(1, 9), true, true)!;
+        Expect(asset.PublicTag == null && publicAsset.PublicTag == "v1.10", "only anonymous metadata can enable a mirror");
+        using (var mirrorOutput = new MemoryStream())
+        {
+            int calls = 0;
+            using var mirror = new HttpClient(new UpdateHandler(request =>
+            {
+                calls++;
+                Expect(request.Headers.Authorization == null && !request.Headers.Contains("Cookie") &&
+                    request.RequestUri?.AbsoluteUri ==
+                    "https://gh-proxy.com/https://github.com/AlexZander-666/Lefty/releases/download/v1.10/Lefty-v1.10-win-x64-lite.zip",
+                    "fixed public mirror serves the selected release and edition without credentials");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            }));
+            foreach (var unavailable in new[] { asset, publicAsset with { Name = "../renamed.zip" },
+                publicAsset with { PublicTag = "v1.11" }, publicAsset with { Name = "Lefty-native-v0.3.0-win-x64.zip" } })
+            {
+                bool rejected = false;
+                try { await ReleaseClient.ReadMirrorAsync(mirror, unavailable, mirrorOutput, null, default); }
+                catch (InvalidDataException) { rejected = true; }
+                Expect(rejected && calls == 0, "unverified and incompatible assets never reach a mirror");
+            }
+            await ReleaseClient.ReadMirrorAsync(mirror, publicAsset, mirrorOutput, null, default);
+            Expect(calls == 1 && mirrorOutput.ToArray().SequenceEqual(bytes), "mirror directly returns the expected bytes");
+            mirrorOutput.SetLength(0);
+            foreach (var status in new[] { HttpStatusCode.Redirect, HttpStatusCode.Forbidden, HttpStatusCode.PartialContent })
+            {
+                calls = 0;
+                using var failure = new HttpClient(new UpdateHandler(_ =>
+                {
+                    calls++;
+                    return new HttpResponseMessage(status)
+                        { Headers = { Location = new Uri("https://example.invalid/download") } };
+                }));
+                bool failed = false;
+                try { await ReleaseClient.ReadMirrorAsync(failure, publicAsset, mirrorOutput, null, default); }
+                catch (Exception ex) when (ex is InvalidDataException or HttpRequestException) { failed = true; }
+                Expect(failed && calls == 1 && mirrorOutput.Length == 0, "mirror refuses redirects, failed and partial responses");
+            }
+        }
         Expect(asset is { Version: "1.10", Id: 13, Name: "Lefty-v1.10-win-x64.zip" } &&
             Parse(json, true)?.Id == 12, "match newer standard and Lite updates numerically");
         Expect(Parse(json.Replace("v1.10", "v1.9")) == null &&
@@ -160,6 +200,32 @@ internal static partial class Checks
                 Expect(File.ReadAllText(path + ":Zone.Identifier").Contains("ZoneId=3", StringComparison.Ordinal),
                     "preserve Internet zone on downloaded archive");
             File.Delete(path);
+            var publicFull = ReleaseClient.Parse(Encoding.UTF8.GetBytes("[" + json.Replace("\"v1.10\"", "\"1.10\"") + "]"),
+                new Version(1, 9), false, true)!;
+            using (var source = new HttpClient(new UpdateHandler(request =>
+            {
+                Expect(request.RequestUri?.AbsoluteUri ==
+                    "https://gh-proxy.com/https://github.com/AlexZander-666/Lefty/releases/download/1.10/Lefty-v1.10-win-x64.zip",
+                    "full mirror keeps an exact release tag without a v prefix");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            })))
+            {
+                Task ViaMirror(ReleaseAsset candidate) => ReleaseClient.SaveAsync(candidate, path, (output, cancel) =>
+                    ReleaseClient.ReadMirrorAsync(source, candidate, output, null, cancel), default, mirror: true);
+                foreach (var bad in new[] { publicFull with { Size = bytes.Length - 1 }, publicFull with { Digest = new string('0', 64) } })
+                {
+                    bool rejected = false;
+                    try { await ViaMirror(bad); }
+                    catch (InvalidDataException) { rejected = true; }
+                    Expect(rejected && folder.GetFiles().Length == 0, "mirror enforces GitHub size and hash, then removes failed files");
+                }
+                await ViaMirror(publicFull);
+                Expect(File.ReadAllBytes(path).SequenceEqual(bytes), "save verified full update from selected mirror");
+                if (OperatingSystem.IsWindows() && new DriveInfo(path).DriveFormat == "NTFS")
+                    Expect(File.ReadAllText(path + ":Zone.Identifier").Contains("ZoneId=3\r\nHostUrl=https://gh-proxy.com/"),
+                        "mirrored archives retain the Internet zone and mirror origin");
+                File.Delete(path);
+            }
             bool race = false;
             try
             {

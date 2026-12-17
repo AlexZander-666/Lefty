@@ -61,8 +61,8 @@ var empty = Microphone.Wave(new short[1600]);
 var weak = Microphone.Wave(reference.Select(v => (short)Math.Round(v * .001)).ToArray());
 foreach (bool english in new[] { false, true })
 {
-    var cases = new[] { empty, weak, zh }.Select(wav => VoiceSignal.EmptyMessage(wav, "Fixture", english)).ToArray();
-    if (cases.Distinct().Count() != 3 || cases.Any(message => !message.Contains("Fixture")))
+    var cases = new[] { empty, weak, zh }.Select(wav => VoiceSignal.EmptyMessage(wav, english)).ToArray();
+    if (cases.Distinct().Count() != 3 || cases.Any(message => message.Split('\n').Length != 2))
         throw new InvalidDataException("No signal, low level and empty transcript must be distinct");
 }
 Console.WriteLine("PASS AC meter, ordinary audio passthrough and distinct bilingual diagnostics");
@@ -70,7 +70,7 @@ var pulse = new short[16000];
 pulse[8000] = 100;
 var click = Microphone.Wave(pulse);
 if (VoiceSignal.Prepare(click).Length != 0 ||
-    VoiceSignal.EmptyMessage(click, "Fixture", false) != VoiceSignal.EmptyMessage(empty, "Fixture", false))
+    VoiceSignal.EmptyMessage(click, false) != VoiceSignal.EmptyMessage(empty, false))
     throw new InvalidDataException("An isolated click should not be treated as a speech recording");
 Console.WriteLine("PASS single transient is ignored by both the recognizer and the diagnostic");
 try

@@ -10,7 +10,8 @@ internal static class ScrollCaptureJoinChecks
     internal static void Run()
     {
         const int w = 168, h = 152, top = 18, bottom = 14;
-        static BitmapSource View(int start, bool repeat = false, bool cursor = false, bool badge = false)
+        static BitmapSource View(int start, bool repeat = false, bool cursor = false, bool badge = false,
+            int thumbStep = 0, bool subtle = false)
         {
             var pixels = new byte[w * h * 3];
             for (int y = 0; y < h; y++)
@@ -19,7 +20,7 @@ internal static class ScrollCaptureJoinChecks
                 int row = y < top || y >= h - bottom ? y + 8000 : (start + y) % (repeat ? 100 : 8000);
                 if (!repeat && x >= w - 8)
                 {
-                    int thumb = 8 + start / 8;
+                    int thumb = 8 + start / 8 + thumbStep;
                     row = x < w - 2 && y >= thumb && y < thumb + 32 ? 9000 : 10000;
                     if (badge && y is >= 90 and < 99 && x < w - 2) row = 11000;
                 }
@@ -27,6 +28,7 @@ internal static class ScrollCaptureJoinChecks
                 pixels[at] = (byte)row;
                 pixels[at + 1] = (byte)(row >> 8);
                 if (cursor && y == 42 && x == 40) pixels[at + 2] = 128;
+                if (subtle && y == 8 && x == 40) pixels[at + 2] = 1;
             }
             var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr24, null, pixels, w * 3);
             image.Freeze();
@@ -45,6 +47,17 @@ internal static class ScrollCaptureJoinChecks
         var singleStep = new ScrollCapture.Sequence(View(0));
         if (!singleStep.Append(View(1)) || singleStep.Height != h + 1)
             throw new InvalidOperationException("A quantized scrollbar blocked a one-pixel scroll.");
+        // The compositor can present a one-pixel thumb advance before moving
+        // the document. Neither change the reference nor invent a new strip.
+        var original = View(0);
+        var delayed = new ScrollCapture.Sequence(original);
+        Reject(delayed, View(0, thumbStep: -1));
+        Reject(delayed, View(0, thumbStep: 1, subtle: true));
+        Reject(delayed, View(0, badge: true, thumbStep: 1));
+        Reject(new ScrollCapture.Sequence(View(0, badge: true)), View(0, badge: true, thumbStep: 1));
+        if (delayed.Append(View(0, thumbStep: 1)) || delayed.Build() != original ||
+            delayed.LatestStrip != null || !delayed.Append(View(8)) || delayed.Height != h + 8)
+            throw new InvalidOperationException("A thumb-only refresh lost the next eight document rows.");
         Reject(sequence, View(47, cursor: true));
         Reject(sequence, View(47, badge: true));
         for (int i = 1; i <= 16; i++)

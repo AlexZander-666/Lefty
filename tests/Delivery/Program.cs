@@ -233,7 +233,10 @@ internal static class Program
 
     private static void RunForms()
     {
-        using var form = new Forms.Form { Text = "Delivery test target", Height = 270,
+        // A running portable copy may have an always-on-top workspace at
+        // screen center. Keep only our synthetic target above it so the real
+        // hit test still has to match the exact foreground control.
+        using var form = new Forms.Form { Text = "Delivery test target", Height = 270, TopMost = true,
             StartPosition = Forms.FormStartPosition.CenterScreen };
         var plain = new Forms.TextBox { Multiline = true, Height = 50 };
         var rich = new Forms.RichTextBox { Top = 55, Height = 50 };
@@ -310,7 +313,7 @@ internal static class Program
         var custom = new CustomEdit { Width = 90, HorizontalAlignment = Wpf.HorizontalAlignment.Left };
         Wpf.Controls.TextBox current = field;
         var password = new Wpf.Controls.PasswordBox();
-        var window = new Wpf.Window { Title = "Delivery WPF target", Width = 240, Height = 155,
+        var window = new Wpf.Window { Title = "Delivery WPF target", Width = 240, Height = 155, Topmost = true,
             WindowStartupLocation = Wpf.WindowStartupLocation.CenterScreen,
             Content = new Wpf.Controls.StackPanel { Children = { field, custom, password } } };
         string Handle(string command)

@@ -10,16 +10,29 @@ using System.Threading.Tasks;
 
 namespace Luobi;
 
+internal readonly record struct FileSearchResult(string[] Paths, bool Partial = false, bool More = false);
+
 internal static class FileSearch
 {
     private const int Limit = 50;
+    private const int SearchMilliseconds = 3000;
+    private static readonly char[] Invalid = Path.GetInvalidFileNameChars();
+    // Check the original input. A legal full-width character can fold to a
+    // reserved ASCII character and still be matched by the directory walk.
+    internal static bool ValidQuery(string text) =>
+        text.Length is > 0 and <= 255 && !string.IsNullOrWhiteSpace(text) && text.IndexOfAny(Invalid) < 0;
     // A late batch may reorder or displace a manually selected file.
     // Never substitute a different file for a pending Enter key.
     internal static int Selection(string[] paths, string? chosen) => chosen == null
         ? (paths.Length == 0 ? -1 : 0)
         : Array.FindIndex(paths, path => string.Equals(path, chosen, StringComparison.OrdinalIgnoreCase));
+    // winnt.h: FILE_ATTRIBUTE_RECALL_ON_OPEN and FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.
+    // Some cloud placeholders advertise only a recall flag, without Offline.
+    private const FileAttributes Unavailable = FileAttributes.Offline | (FileAttributes)0x40000 | (FileAttributes)0x400000;
     private const FileAttributes Excluded = FileAttributes.Hidden | FileAttributes.System |
-        FileAttributes.ReparsePoint | FileAttributes.Offline;
+        FileAttributes.ReparsePoint | Unavailable;
+    internal static bool Eligible(FileAttributes flags, bool directory) =>
+        (flags & Excluded) == 0 && ((flags & FileAttributes.Directory) != 0) == directory;
     private static readonly EnumerationOptions Options = new()
     {
         AttributesToSkip = Excluded, IgnoreInaccessible = true, RecurseSubdirectories = false
@@ -35,7 +48,7 @@ internal static class FileSearch
         return order != 0 ? order : StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path);
     }
 
-    private static IEnumerable<string> Roots()
+    private static IEnumerable<string> KnownFolders()
     {
         static string Known(Environment.SpecialFolder folder) =>
             Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
@@ -49,6 +62,11 @@ internal static class FileSearch
         yield return Known(Environment.SpecialFolder.MyVideos);
         yield return Known(Environment.SpecialFolder.MyMusic);
         yield return Known(Environment.SpecialFolder.UserProfile);
+    }
+
+    private static IEnumerable<string> Roots()
+    {
+        foreach (string folder in KnownFolders()) yield return folder;
         foreach (var drive in DriveInfo.GetDrives())
             if (drive.DriveType == DriveType.Fixed) yield return drive.Name;
     }
@@ -71,7 +89,7 @@ internal static class FileSearch
             {
                 current = Path.Combine(current, component);
                 var flags = File.GetAttributes(current);
-                if ((flags & FileAttributes.Directory) == 0 || (flags & FileAttributes.Offline) != 0) return false;
+                if ((flags & FileAttributes.Directory) == 0 || (flags & Unavailable) != 0) return false;
                 if ((flags & FileAttributes.ReparsePoint) == 0) continue;
                 string? target = new DirectoryInfo(current).LinkTarget;
                 if (target == null || !LocalRoot(target, hops + 1)) return false;
@@ -79,6 +97,17 @@ internal static class FileSearch
             return true;
         }
         catch (Exception ex) when (Inaccessible(ex)) { return false; }
+    }
+
+    // Known folders can legitimately be redirected to another local volume.
+    // Verify the chain again before reading the root. Never follow a link
+    // discovered while enumerating a child directory.
+    private static bool ReadableRoot(string path)
+    {
+        if (SystemFolders.Contains(path) || !LocalRoot(path)) return false;
+        var flags = File.GetAttributes(path);
+        if ((flags & FileAttributes.Directory) == 0 || (flags & Unavailable) != 0) return false;
+        return path.Length == 3 || (flags & (FileAttributes.Hidden | FileAttributes.System)) == 0;
     }
 
     private static bool Available(string path, HashSet<string> roots)
@@ -93,39 +122,46 @@ internal static class FileSearch
                 parents.Push(parent);
                 parent = Path.GetDirectoryName(parent);
             }
-            if (parent == null) return false;
+            if (parent == null || !ReadableRoot(parent)) return false;
             foreach (string folder in parents)
-                if ((File.GetAttributes(folder) & Excluded) != 0) return false;
-            return (File.GetAttributes(path) & (Excluded | FileAttributes.Directory)) == 0;
+                if (SystemFolders.Contains(folder) || !Eligible(File.GetAttributes(folder), true)) return false;
+            return Eligible(File.GetAttributes(path), false);
         }
         catch (Exception ex) when (Inaccessible(ex)) { return false; }
     }
 
-    internal static Task<string[]> FindAsync(string text, CancellationToken token, IProgress<string[]>? progress = null) =>
+    internal static Task<FileSearchResult> FindAsync(string text, CancellationToken token, IProgress<string[]>? progress = null) =>
         FindInAsync(text, Roots(), WindowsFileIndex.Query, token, progress);
 
     // Run only while the user has a query. As in Lertaro's LiveDirectorySearcher,
     // show early matches during a breadth-first walk. Keep only the best hits,
     // without a filename database, content reads or a background indexing service.
-    internal static Task<string[]> FindInAsync(string text, IEnumerable<string> roots,
-        Func<string[], CancellationToken, string[]> index, CancellationToken token, IProgress<string[]>? progress = null)
+    internal static Task<FileSearchResult> FindInAsync(string text, IEnumerable<string> roots,
+        Func<string[], CancellationToken, string[]> index, CancellationToken token, IProgress<string[]>? progress = null,
+        int queueBudget = 4_000_000)
     {
         return Task.Run(async () =>
         {
+            if (!ValidQuery(text)) return new FileSearchResult([]);
             var query = new FileNameQuery(text);
-            // A legal full-width character can fold to a reserved ASCII character.
-            // The index may decline such a query, but local matching still works.
-            if (query.IsEmpty || text.Length > 255 || text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                return Array.Empty<string>();
             var timer = Stopwatch.StartNew();
             var found = new SortedSet<Hit>(Comparer<Hit>.Create(Compare));
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var directories = new Queue<string>();
             var starting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int queued = 0;
+            bool partial = false, more = false;
+            void Enqueue(string path)
+            {
+                if (path.Length > queueBudget - queued) { partial = true; return; }
+                directories.Enqueue(path);
+                queued += path.Length;
+            }
             foreach (string root in roots)
             {
                 token.ThrowIfCancellationRequested();
-                if (LocalRoot(root) && starting.Add(Path.TrimEndingDirectorySeparator(root))) directories.Enqueue(root);
+                string directory = Path.TrimEndingDirectorySeparator(root);
+                if (LocalRoot(directory) && starting.Add(directory)) Enqueue(directory);
             }
 
             bool changed = false;
@@ -133,7 +169,13 @@ internal static class FileSearch
             string[] Snapshot() => found.Select(hit => hit.Path).ToArray();
             void Offer(Hit hit)
             {
-                if (hit.Rank < 0 || found.Count == Limit && Compare(hit, found.Max) >= 0 || !paths.Add(hit.Path)) return;
+                if (hit.Rank < 0 || paths.Contains(hit.Path)) return;
+                if (found.Count == Limit)
+                {
+                    more = true;
+                    if (Compare(hit, found.Max) >= 0) return;
+                }
+                paths.Add(hit.Path);
                 found.Add(hit);
                 if (found.Count > Limit)
                 {
@@ -154,7 +196,7 @@ internal static class FileSearch
             var indexed = Task.Run(() =>
             {
                 try { return index(query.Terms, token); }
-                catch (Exception ex) when (Inaccessible(ex) || ex is InvalidOperationException or COMException or TimeoutException)
+                catch (Exception ex) when (Inaccessible(ex) || ex is InvalidOperationException or COMException)
                 {
                     token.ThrowIfCancellationRequested();
                     return Array.Empty<string>();
@@ -167,6 +209,7 @@ internal static class FileSearch
                 foreach (string path in paths)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (timer.ElapsedMilliseconds >= SearchMilliseconds) { partial = true; break; }
                     string name = Path.GetFileName(path);
                     int rank = query.Rank(name);
                     if (rank >= 0 && Available(path, starting)) Offer(new(rank, name, path));
@@ -176,21 +219,28 @@ internal static class FileSearch
             // Bound work on unindexed disks. Prioritize the current user's files
             // and data drives over system installations and other profiles.
             int remaining = 200_000;
-            while (directories.Count > 0 && remaining > 0 && timer.ElapsedMilliseconds < 3000)
+            while (directories.Count > 0 && remaining > 0 && timer.ElapsedMilliseconds < SearchMilliseconds)
             {
                 token.ThrowIfCancellationRequested();
                 if (!merged && indexed.IsCompletedSuccessfully) Merge(indexed.Result);
                 Publish();
                 string directory = directories.Dequeue();
+                queued -= directory.Length;
                 try
                 {
+                    if (starting.Contains(directory) ? !ReadableRoot(directory) :
+                        !Eligible(File.GetAttributes(directory), true)) continue;
                     var entries = new FileSystemEnumerable<Hit>(directory, (ref FileSystemEntry entry) =>
                     {
                         if (entry.IsDirectory) return new Hit(-2, "", entry.ToFullPath());
                         int rank = query.RankEntry(entry.FileName, out string? name);
                         // Equal names still need the full path to break ties.
-                        if (rank < 0 || found.Count == Limit && CompareName(rank, entry.FileName, found.Max) > 0)
+                        if (rank < 0) return new Hit(-1, "", "");
+                        if (found.Count == Limit && CompareName(rank, entry.FileName, found.Max) > 0)
+                        {
+                            more = true;
                             return new Hit(-1, "", "");
+                        }
                         return new Hit(rank, name ?? entry.FileName.ToString(), entry.ToFullPath());
                     }, Options);
                     foreach (var entry in entries)
@@ -199,22 +249,22 @@ internal static class FileSearch
                         if (entry.Rank == -2)
                         {
                             if (!starting.Contains(entry.Path) && !SystemFolders.Contains(entry.Path))
-                                directories.Enqueue(entry.Path);
+                                Enqueue(entry.Path);
                         }
                         else if (entry.Rank >= 0) { Offer(entry); Publish(); }
-                        if (--remaining == 0 || timer.ElapsedMilliseconds >= 3000) break;
+                        if (--remaining == 0 || timer.ElapsedMilliseconds >= SearchMilliseconds) { partial = true; break; }
                     }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                catch (Exception ex) when (Inaccessible(ex)) { }
             }
             Publish();
             if (!merged)
             {
-                try { Merge(await indexed.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(1, 3000 - timer.ElapsedMilliseconds)), token)); }
-                catch (TimeoutException) { /* The system provider may still be unwinding. */ }
+                try { Merge(await indexed.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(1, SearchMilliseconds - timer.ElapsedMilliseconds)), token)); }
+                catch (TimeoutException) { partial = true; }
             }
             token.ThrowIfCancellationRequested();
-            return Snapshot();
+            return new FileSearchResult(Snapshot(), partial || directories.Count != 0, more);
         }, token);
     }
 
@@ -229,10 +279,22 @@ internal static class FileSearch
 
     // With cidl = 0 the shell opens the parent and selects the single item.
     // Never launch a matched executable, shortcut or script.
-    internal static void Reveal(string path)
+    internal static async Task RevealAsync(string path, CancellationToken token)
     {
-        if (!Available(path, Roots().Where(root => LocalRoot(root)).Select(Path.TrimEndingDirectorySeparator)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase))) throw new FileNotFoundException();
+        // Available checks the actual drive, matching root (including any
+        // redirection), all intervening parents and the file. Other drives
+        // need not be enumerated just to select a single result.
+        bool available = await Task.Run(() =>
+        {
+            var roots = KnownFolders().Select(Path.TrimEndingDirectorySeparator)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (Path.GetPathRoot(path) is { Length: 3 } drive) roots.Add(drive);
+            return Available(path, roots);
+        }, token);
+        // Resume on the requesting STA. A different selection or a closed
+        // dialog must never launch Explorer for a stale background check.
+        token.ThrowIfCancellationRequested();
+        if (!available) throw new FileNotFoundException();
         nint item = ILCreateFromPathW(path);
         if (item == 0) throw new FileNotFoundException();
         try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item, 0, 0, 0)); }

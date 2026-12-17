@@ -6,9 +6,11 @@ try {
     if (!$Existing) { & ./native/build.ps1 -Rebuild -Test }
     $stamp=Get-Date -Format yyyyMMdd-HHmmss-fff
     $out="dist/native-$stamp"
-    $base='Lefty-native-v0.3.0-win-x64'
+    # Version the download, not the extracted folder. Explorer associates
+    # notification preferences with the path to the portable executable.
+    $base='Lefty'
     $root="$out/$base"
-    $zip="$root.zip"
+    $zip="$out/Lefty-native-v0.3.0-win-x64.zip"
     $verify="artifacts/recheck-$stamp"
     New-Item -ItemType Directory "$root/licenses" | Out-Null
     Copy-Item -LiteralPath artifacts/native/Lefty.exe,native/README.md -Destination $root

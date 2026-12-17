@@ -1,4 +1,48 @@
-# 左助 · Lefty v1.3.3 验证报告
+# 左助 · Lefty Windows 验证记录
+
+## Windows 1.3.7 · 彩色标注与中性控件
+
+1.3.6 在选色、取色及合成三处都对画笔执行灰度转换，导致输出丢失颜色。本版在截图、长图与图片编辑器共用 16 种颜色，恢复彩色文字、图形、画笔、序号和半透明高亮。高亮与其余标注独立选色。遮挡仍固定为不透明黑色，马赛克和模糊沿用原逻辑，画面外框、文字输入底板、手柄和光标保持黑白灰。
+
+串行运行 `./Lefty.exe --self-test --capture-ui-only --snapshots | Write-Output`，用调色菜单选中黑色后逐像素检查灰底选区，再用红箭头核对复制和 PNG 回读。用 `--scroll-only --capture-fixture` 检查长图末端的紫色笔迹、金黄高亮、黑色遮挡和撤销重做。全套另核对编辑器取色保持原 RGB，双语、三主题和教程样例保持一致。
+
+## Windows 1.3.6 · 并行操作、灰阶控件与窄窗口
+
+- 已移除第三方软件卸载逻辑、工作线程、界面、教程和默认组合键，保留旧配置枚举值，避免后续编号变化。检查从旧配置载入后无入口，原 Ctrl+Shift+G 可以重新分配。
+- 原先打开截图和切换桌宠会取消模拟输入。现在使用独立选择器，桌宠临时不取焦点，无法排除时隐藏。输入进行中截图会在受核验的字符边界暂停。再次确认时校验原窗口、输入框、内容和选区，无法验证立即停止。测试仅用专用接收窗。旧默认 Ctrl+F 若未占用新键则迁移为 Ctrl+5，其他自定义保留。
+- Ctrl+S 主动覆盖剪贴板。先准备 UTF-16 数据，再通过 Windows [OpenClipboard](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-openclipboard) 获取写入权，短暂占锁时有限重试，成功后才交给 [SetClipboardData](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setclipboarddata)。只在发布成功后记入最近。清空后若系统拒绝接收，原剪贴板内容无法保证恢复，草稿会保留。后台 OCR、图片复制仍检查剪贴板版本。
+- 录屏框选按一次 Enter 直接开始无声 MP4，点 … 才进设置。设置不再显示固定说明文字，保留进度、错误和丢弃确认。截图选区、浮动工具条与文字框使用灰阶，输入底板不再半透明，从而避免底图颜色透出。「赏你了」爱心保留原红色。使用现有矢量图标和 WPF 模板，无新增运行库。系统高对比度保留原生辅助设置。
+- 工作台缩窄会多次重排。旧版横向放宽后会把被撑开的高度当作用户指定高度。按物理像素向下取整测量宽度，最后核对视口高度，先利用草稿空余空间再增高，达到屏幕上限时保留滚动。单独拖左右边缘不覆盖原高度。310 DIP 宽度复测顶部三行、底部两行，240 DIP 延迟约束、228 DIP 极短工作区和小数宽度均有单独断言。
+- 用 `--self-test` 分别加 `--typing-only`、`--quick-only`、`--avatar-only`、`--capture-ui-only`、`--record-only`、`--home-only`、`--shortcuts-only`、`--components-only`、`--tour-only` 复测。首页、更多、常用和快捷键页验证单击退出、Shift 范围、Ctrl 增减及组合追加。专用送达窗口在运行中的置顶程序下曾出现命中及焦点失败。现仅将合成目标置顶，保持真实命中、前台、焦点和正文检查。窗口受干扰时仍会拒绝写入。
+
+## Windows 1.3.5 · 托盘、版本并存与左键多选
+
+原 WPF 程序让所有目录共用启动锁和唤回事件，先运行旧版会使新版在创建图标前退出。安装文件单独存在不会占锁。Windows 也可能将已成功注册的图标收进折叠区。现场检查曾在 1.3.4 精简版运行时取得该进程图标的有效矩形，因此不能断言每次都发生了启动冲突。
+
+- 保留同一副本唤回机制。现在按实际可执行文件路径摘要、版本、版型生成隔离的锁和事件。旧版保留草稿和已占用的热键，另一副本不重复自动显示桌宠，成为主副本后重试缺失按键。1.3.5 各副本保存设置时合并不同顶层字段的改动，日计数只合并本地增量。同一字段以最后保存为准，旧版不参与新锁协议。
+- 复用项目的 WinForms NativeWindow 和系统 [Shell_NotifyIcon](https://learn.microsoft.com/windows/win32/api/shellapi/ns-shellapi-notifyicondataw)，按窗口句柄与编号区分图标。收到任务栏重建广播、重新启动或手动恢复时优先更新再补注册，另每分钟用 [Shell_NotifyIconGetRect](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shell_notifyicongetrect) 检查注册是否仍在，失败后重试。系统[折叠与常显偏好](https://learn.microsoft.com/windows/win32/shell/notification-area)由用户决定。右击左上角标志也能直接打开托盘菜单。未新增依赖。
+- 在各版程序目录运行 `./Lefty.exe --self-test --tray-only | Write-Output`。测试名和配置文件均隔离。新旧实例路由检测、两个独立 Shell 图标、丢失广播、延迟重试、前一实例释放热键后的接回以及设置合并均需通过。套件不重启资源管理器，不退出其他 Lefty 实例。
+- 依次运行 `./Lefty.exe --self-test --home-only --snapshots | Write-Output` 和 `./Lefty.exe --self-test --shortcuts-only --snapshots | Write-Output`。首页复用 WPF 鼠标捕获和现有拖放逻辑。切换捕获时系统可能同步重放移动事件，测试先使专用按钮取得捕获再模拟长按，转交期间忽略重放。检查划选轨迹、框选、原地松手、整组跨栏、移入和移出更多、菜单插入线、存储后顺序、取消和临时确认保护。两处旧回归曾在单项回收及恢复布局的组合断言中断，已拆分诊断，未确定最初原因。检查窄窗口、三主题和中英文下固定的更多和收起图标不显示按键，功能绑定及辅助技术信息保留。
+
+## Windows 1.3.4 · 连续滚动、常用布局与教程
+
+长图自测曾停在首屏恢复后的连续采样。两份间隔取得的栈都显示，主线程在更新预览的 BitmapSource，后台在用同一帧创建可写裁片并进入 MediaSystem.Startup。未直接观测到原生锁的归属。现用 WPF 自带的 CopyPixels 先读完独有的 Bgr24 行，随后从独立像素创建并冻结条带。最终合成使用独立目标缓冲区，在所有源读取结束后解锁，避免额外分配整张长图的托管副本。复用 [WPF 位图接口](https://github.com/dotnet/wpf/tree/main/src/Microsoft.DotNet.Wpf/src/PresentationCore/System/Windows/Media/Imaging)，无新增依赖或联网操作。
+
+在程序目录串行运行 `./Lefty.exe --self-test --scroll-only --snapshots --capture-fixture | Write-Output`。检查奇数宽度、多块拼接、尺寸上限、500 毫秒限时的主线程停顿、取消及重选后释放。连续 8 次向专用文档投递滚轮消息，最后一次后立即确认，核对所有 466 × 972 个正文像素。固定侧栏和滚动条会随所选区域分段保留，应尽量只框正文。自测如遇前台变动会停止，检查预览是否激活、专用文档是否仍在前台、像素差异和读取次数，保持原焦点校验。合成的 S 键事件仍会读取实体修饰键，测试前限时等待释放，防止误触保存。PowerShell 直接重定向图形程序输出可能先返回 0，需要使用上述管道或等待专用进程退出，再核对日志末尾的独立通过标记。
+
+在同一目录依次使用 `--self-test` 加 `--home-only`、`--shortcuts-only`、`--tour-only` 和 `--components-only`。初始常用项与原首页一致，移除回归使用明确指定的保留项。检查空列表与旧布局迁移、跨栏排序、拖入更多后快捷键仍可用、显式移除的依赖、短窗口菜单滚动及模拟输入确认。英文第 7 课原先超出说明区，检查改键、清空、冲突、双语长键和窄窗口。语音以合成响应检查共享引擎先安装、模型失败后保留引擎状态、来源选择及校验后自动导入，不开麦。
+
+## Windows 1.3.4 · 连续截图、文字标注与离线启动
+
+在 1.3.3 对应源码上复现了编辑状态仍被当作框选中的问题。现在只在有确定选区且放开鼠标后接受下一次截图。使用系统 DWM 暂时隐藏编辑窗，关闭后按相反顺序恢复。运行 `Lefty.exe --self-test --capture-ui-only --snapshots`，检查三层截图、文字选区、撤销、过期取词、剪贴板变更和双语三主题。运行 `Lefty.exe --self-test --scroll-only --capture-fixture`，检查重选前暂停、放弃重选恢复采集、长图编辑与再截图。实机多显示器及输入法候选窗另测。
+
+原文字框按每次更新后的宽度左移，提交时按整张图重新折行。现在按图像像素保留正文起点与可用栏宽，独立清除每次输入的文本撤销记录。检查中英长串、右下角、拖动、新行、取消、再次截图后返回，以及纯文字导出不带控件外观。
+
+在 3840 × 2160 固定随机底图上放置 36 个序号，逐次渲染 960 × 540 预览，再提交局部马赛克并合成整图。用 `Lefty.exe --self-test --interaction-bench` 复测，首行预热，第二行依次记录重复折叠 250 次、预览、马赛克、整图合成的毫秒数，当前线程托管分配 KiB 及导出像素 SHA-256。原实现把整图合成提前到马赛克提交时，性能比较要合计两个阶段。局部滤镜仍读取已提交的遮挡、文字及其他滤镜，1∶1 合成跳过底图缩放滤镜，不改变缩放预览。透明度与奇数边界另作逐像素回归。
+
+旧精简版仅引用外部运行时，在没有桌面运行时的设备上不能启动。两版现在均使用 .NET 8 SDK 的自包含发布。脚本检查随包许可、运行时文件、依赖清单、解压文件摘要及 CoreCLR、CoreLib、WPF 实际加载路径。精简版同时排除翻译模型和推理库。首次分版预检时，听写测试仍要求精简版保留默认 Ctrl+Q，和该版的快捷键规则冲突。现分别检查完整版禁止覆盖默认翻译键、精简版允许用户主动分配已释放的键，并另测旧配置中显式自定义的翻译键仍不冲突且不触发。桌宠复用仓库 `assets/Lefty-pet.lzms` 与系统 Cabinet 解压接口，按需加载。用 `--self-test --avatar-only` 核对 50 套服装、63 个动作、待机与 3,200 组中间帧、隐藏和恢复。
+
+专项复测曾出现一次 RichEdit 首个换行后目标检查拒绝，另一次单行拒绝后合成正文回读不符。前者只知道整组校验未通过，不能认定是光标位置。保留原有前台、控件、权限、选区、容量及正文核对，任何不匹配立即停止。复测用 `Lefty.exe --self-test --typing-only` 和全套脚本，禁止自动续写。听写测试另发现连续切页后在控件模板完成布局前读取可见性，现在先完成专用窗口布局再断言。
 
 ## 2026-12-16 · Windows 托盘恢复、更新和语音镜像
 
@@ -6,7 +50,7 @@
 
 运行 `./scripts/test.ps1 -Snapshots -CaptureFixture`。使用合成失败、重复广播和退出后的延迟回调检查重试逻辑。另用真实 Shell 注册专用自测图标，检查最小化恢复、草稿及工作台标志右键菜单。注册成功不代表常显。更换安装路径后仍需检查时钟旁的折叠区。应用不修改系统偏好。未在用户会话强制重启资源管理器。
 
-旧版只读取 GitHub 最新一条发布，可能遇到其他平台或 C++ 包。用 `./Lefty.exe --self-test --components-only --snapshots | Write-Output` 检查多个正式版、版型缺失、损坏摘要、同名冲突、取消和双语布局。语音测试另覆盖镜像错误、重试原站、跨源断点续传、暂停与损坏文件拒绝。真实网络复测可复制已校验的 GGUF 到独立测试目录中的同名 .part，截去末尾 1 MiB 后续传，核对 [固定清单](../assets/voice.json) 中的 SHA-256。不要截断使用中的模型。
+旧版只读取 GitHub 最新一条发布，可能遇到其他平台或 C++ 包。用 `./Lefty.exe --self-test --components-only --snapshots | Write-Output` 检查多个正式版、版型缺失、损坏摘要、同名冲突、取消和双语布局。语音测试另覆盖按所选来源下载、失败不自动换源、手动切换来源后续传、暂停与损坏文件拒绝。真实网络复测可复制已校验的 GGUF 到独立测试目录中的同名 .part，截去末尾 1 MiB 后续传，核对 [固定清单](../assets/voice.json) 中的 SHA-256。不要截断使用中的模型。
 
 ## 2026-12-16 · Windows 多行模拟输入与录屏首帧
 
@@ -37,7 +81,7 @@ Another application took foreground focus during desktop verification. The trigg
 
 ## 2026-12-16 · 长图误报与原图编辑
 
-09:30 版依赖像素行完全一致。圆角滚动条与侧栏同时变化、文字抗锯齿差异和小数滚动都可能破坏整行匹配，单帧失败还会立刻显示「重叠不足」。新版保留原来的精确路径，参考仓库 [C++ 版](../native/core/scroll.cpp) 在失败时从运动列估计位移，按区域复核正反方向、细节与接缝。静止光标和微小颜色波动不应造成增长；孤立过渡帧复读后仍有歧义才提示。首屏可以手动重取，已有拼接结果不会被重置。
+09:30 版依赖像素行完全一致。圆角滚动条与侧栏同时变化、文字抗锯齿差异和小数滚动都可能破坏整行匹配，单帧失败还会立刻显示「重叠不足」。新版保留原来的精确路径，参考仓库 [C++ 版](../native/core/scroll.cpp) 在失败时从运动列估计位移，按区域复核正反方向、细节与接缝。静止光标和微小颜色波动不应造成增长。过渡帧复读后仍有歧义时保留原图，不显示重叠警告。首屏可以手动重取，已有拼接结果不会被重置。
 
 在程序目录运行 `./Lefty.exe --self-test --scroll-only --snapshots --capture-fixture | Write-Output`。检查 [拼接器](../tests/App/ScrollCaptureJoinChecks.cs)、[控制窗](../tests/App/ScrollControllerChecks.cs) 和 [排版文档夹具](../tests/App/ScrollDocumentChecks.cs)。固定侧栏、移动圆角滚动条和时钟同屏，向专用窗口投递 8 次滚轮消息，正文 466 × 972 逐像素核对。长图完成后不自动取词。明亮、暗黑和米白下检查 6200 像素高的图，浏览到底部、文字和遮挡、全图与原位置切换、复制及主动取词。单步跨过大片空白时仍可能缺少可信匹配，连续分数滚动的高度误差实测最多 1 像素。
 
@@ -70,13 +114,13 @@ $folder = "build-" + (Get-Date -Format yyyyMMdd-HHmmss)
 ```
 
 - 完整版自带 .NET 8 桌面运行时和[离线中英翻译](licenses/Translation.md)。检查 `Translation/zh-en` 和 `Translation/en-zh`，分别验证识别方向、生成译文和复制后保留原稿。
-- 精简版要求 .NET 8 Desktop Runtime x64。运行 `Start-Lefty.cmd`，确认工作台和快写无翻译入口，快捷键、收藏和教程无翻译项，发布目录与 `Lefty.deps.json` 均不含翻译模型、Translation.dll、ONNX Runtime、Tokenizers 和 Tensors。两版分别验证截图、听写和录屏。
+- 精简版自带 .NET 8 Desktop Runtime x64。运行 `Lefty.exe`，确认工作台和快写无翻译入口，快捷键、收藏和教程无翻译项，发布目录与 `Lefty.deps.json` 均不含翻译模型、Translation.dll、ONNX Runtime、Tokenizers 和 Tensors。两版分别验证截图、听写和录屏。
 - 在两版程序目录分别运行 `.\Lefty.exe --self-test --avatar-only --snapshots | Write-Output`，再手动核对小闪电的两只黑眼睛、无嘴造型和短脚、「换装」的原样与八件配饰。日常装扮保持黑白灰，圣诞帽和新春帽可带节日点色。
 - 右击 Lefty，从「来个活儿」逐一播放 [18 种内置动作](../src/Luobi/AvatarWindow.Hop.cs)。检查「小短腿开转」折返时双脚各自转出涡流，「滑一圈」脚底与滑板接触，「空中翻个跟头」有扑翅、翻身和落地。核对「原地翻跟头」「倒栽葱」「躲进纸箱」「打个喷嚏」的起止姿势，以及「没电了」倒下、充电、弹起的顺序。核对它能返回起点，打字打断时不抢焦点，在飞行中拖动后应记住新位置。关闭「桌面跑跳和飞行」只停自主移动。关闭「闲时小动作」后应仍能手动点播。另测高对比度、关闭系统动画、靠屏幕边缘及多屏混合缩放。
 - 分别在两版程序目录运行 `.\Lefty.exe --self-test --startup-only | Write-Output`。在中英文与明亮、暗黑、米白主题下核对圆角外框、线条图标和 Léfty 字标。查看应用图标、托盘图标与[启动动画](../src/Luobi/LaunchLight.cs)中的无嘴双眼小闪电。启动动画约 1.6 秒，检查居中、轻跳、眨眼、淡出、输入跳过和关闭动画后的直接显示。
 - 用模拟 GitHub 正式版及隔离目录验证「有新花样吗」。检查只在主动请求后获取 `Lefty-looks-v1.json`，通过 SHA-256 校验后在「换装」和「来个活儿」出现新内容，无需升级主程序。缺少附件、校验失败或数据无效时原包应保持可用。[外观包](lefty-pack.md)只含数据，尚未公开发布，实际联网更新仍待验证。
 
-Full bundles the .NET 8 Desktop Runtime and offline translation. Lite requires .NET 8 Desktop Runtime x64 and excludes translation controls, models and inference libraries. Test both packages separately. Verify the 13 lessons in Full and 12 in Lite. In **Do a trick**, check all 18 built-in actions. Look for a separate swirl at each foot in **Whirlwind dash** and a skateboard under both feet in **Skate break**. Check **Loop the loop**, **Flip in place**, **Head over heels**, **Box hideout** and **Achoo**. In **Low battery**, Lefty should fall over, recharge and spring back up. Check all nine built-in **Wardrobe** options and independently toggle **Roam the desktop** and **Idle gestures**.
+Full bundles the .NET 8 Desktop Runtime and offline translation. Lite also bundles the x64 desktop runtime and excludes translation controls, models and inference libraries. Test both packages separately. Verify the 13 lessons in Full and 12 in Lite. In **Do a trick**, check all 18 built-in actions. Look for a separate swirl at each foot in **Whirlwind dash** and a skateboard under both feet in **Skate break**. Check **Loop the loop**, **Flip in place**, **Head over heels**, **Box hideout** and **Achoo**. In **Low battery**, Lefty should fall over, recharge and spring back up. Check all nine built-in **Wardrobe** options and independently toggle **Roam the desktop** and **Idle gestures**.
 
 Check the grayscale pixel interface and Léfty wordmark in Light, Dark and Ivory. Compare the two-eyed lightning bolt with no mouth on the app icon, tray icon and 1.6-second startup animation. Verify the hop, blink, fade and keyboard interruption.
 
@@ -87,7 +131,7 @@ Use a mock release and isolated storage to test **Get new looks**. Verify SHA-25
 在 Release 或便携程序目录中逐条运行 `.\Lefty.exe --self-test` 并追加下列参数，命令末尾接 `| Write-Output` 查看结果。各组串行运行。带 `--snapshots` 的检查会将合成画面写入本机临时目录。以下列出检查范围，旧版通过次数只适用于当时的构建。
 
 - `--capture-ui-only --snapshots` 检查[原位标注](capture-tools.md#原位标注与本地保存)。选区内以原图像素记录笔迹，复用已有的标注历史和 PNG 编码器。核对缩放、撤销重做、马赛克叠加、`T` 输入文字时不误触截图命令、`M` 选取马赛克和 `Ctrl+S` 合成保存。中文输入法候选确认另需实体键盘验证。
-- `--scroll-only --capture-fixture` 检查[长截图](scroll-capture.md)。旧版窄条取样失败无法自动回退，列表悬停变色也会破坏连续匹配。检查首屏失败重试、窄条读取失败回退整帧、滚轮连续接图、右侧蓝框和浅绿末屏、无操作按钮、重叠不足后回滚恢复及末屏再次确认。只对专用合成窗口发送滚轮消息。自测模式不注册实际临时快捷键，需另测 `Enter`、`Esc` 及冲突时双击或右击预览。成图返回工作台后应能标注和保存。
+- `--scroll-only --capture-fixture` 检查[长截图](scroll-capture.md)。旧版窄条取样失败无法自动回退，列表悬停变色也会破坏连续匹配。检查首屏失败重试、窄条读取失败回退整帧、滚轮连续接图、右侧蓝框和浅绿末屏、浅灰提示、悬停操作、回滚恢复及一次确认时只接入已验证的末屏。只对专用合成窗口发送滚轮消息。自测模式不注册实际临时快捷键。模拟注册失败后点击两条鼠标提示，另需手测物理键与预览区双击或右击。成图直接在长图编辑器中标注和保存，按截图快捷键可暂时切换到新截图。
 - `--home-only --snapshots` 核对「真敲了啊」在「还有呢」与首页上下栏之间双向拖拽，松手不执行，点击后仍需在外部文本框单独确认。「复制所选」仅在最近记录中。检查右上角心形图标、打开「赏你了」即显示「谢啦，祝你天天开心哦！」及两种收款图切换。问候与支付无关，复测不付款。
 - `--tour-only --snapshots` 检查 [Windows 教程](../README.md#第一次使用)的目录、快捷键回退、语言切换、三套主题和减弱动效。完整版 13 步，精简版跳过翻译后共 12 步。检查第 2、7、8 步的拖拽、标注和滚动中间帧，确保保存提示不遮住选框。模拟输入确认与卸载核对在完整版为第 11、12 步，在精简版为第 10、11 步。
 - `--uninstall-only --snapshots` 使用合成文件头、模拟命令和返回状态，勿用已安装的软件做破坏性验证。部分厂商的 NSIS 卸载程序在语言选择时仍可能显示「安装向导」。[本机判定逻辑](../src/Luobi/BcuCore.cs)参考 [NSIS 文件头的卸载和静默标志](https://raw.githubusercontent.com/kichik/nsis/master/Source/exehead/fileform.h)。复测应拒绝明确的安装、修复和静默命令，重新核对程序身份和安装记录。只在厂商下一页明确显示卸载且软件名正确时继续。若只有安装或修复，取消并跳过清理。模拟测试不能证明真实 Everything 卸载或清理结果。

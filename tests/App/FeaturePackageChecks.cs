@@ -11,6 +11,23 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    private static bool HasHeadingIcon(System.Windows.Controls.TextBlock heading, Feature feature, string title) =>
+        heading.Inlines.Count == 1 &&
+        heading.Inlines.FirstInline is System.Windows.Documents.InlineUIContainer { Child: System.Windows.Shapes.Path icon } &&
+        icon.Data == FeatureIcons.For(feature) && icon.Stroke != null && !icon.IsHitTestVisible &&
+        heading.ToolTip is string tip && tip.Contains(title) &&
+        System.Windows.Automation.AutomationProperties.GetName(heading) == title;
+
+    private static bool HasActionIcon(System.Windows.Controls.Button button, string glyph)
+    {
+        if (button.ContentTemplate is not { } template) return false;
+        template.Seal();
+        string name = System.Windows.Automation.AutomationProperties.GetName(button);
+        return name.Length > 0 && button.ToolTip is string tip && tip.Contains(name) &&
+            template.LoadContent() is System.Windows.Shapes.Path path &&
+            path.Data.ToString() == SymbolButtons.GeometryFor(glyph)?.ToString();
+    }
+
     private static void CheckComponentPrompts()
     {
         static void Click(System.Windows.Controls.Button button) =>
@@ -25,6 +42,12 @@ internal static partial class Checks
                     return Task.FromResult(true);
                 });
             int before = attempts;
+            Expect(prompt.Title.Length == 0 && prompt.Icon is System.Windows.Media.DrawingImage &&
+                System.Windows.Automation.AutomationProperties.GetName(prompt) == (en ? "Component required" : "缺少组件"),
+                "component prompt retains its accessible name and download symbol");
+            Expect(HasActionIcon(prompt.Download, "↓") && HasActionIcon(prompt.Cancel, "×") &&
+                prompt.Download.Content.Equals(en ? "Download" : "下载"),
+                "component consent uses separate named download and cancel icons");
             prompt.Loaded += (_, _) => prompt.Dispatcher.InvokeAsync(() =>
             {
                 if (en) Click(prompt.Download);

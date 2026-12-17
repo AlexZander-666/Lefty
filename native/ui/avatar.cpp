@@ -1717,7 +1717,7 @@ bool testSprite(bool render) {
         }
     }
     Portrait photo(side*side,0xffeeffee);
-    for (auto path : {L"assets\\Tips\\Alipay.jpg",L"assets\\Tips\\WeChat.png"}) {
+    for (auto path : {L"src\\Luobi\\Tips\\Alipay.jpg",L"src\\Luobi\\Tips\\WeChat.png"}) {
         wchar_t absolute[MAX_PATH]{};
         auto n=GetFullPathNameW(path,MAX_PATH,absolute,nullptr);
         Portrait decoded;

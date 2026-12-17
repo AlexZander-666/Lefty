@@ -8,9 +8,6 @@
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
  PreviewKeyDown="KeyPressed" PreviewMouseWheel="Wheel">
  <Window.Resources>
-  <DataTemplate x:Key="ShortcutLabel">
-   <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="380"/>
-  </DataTemplate>
   <Style TargetType="Button">
    <Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Padding" Value="12,8"/>
@@ -44,10 +41,12 @@
   <Border CornerRadius="8" x:Name="Sheen" IsHitTestVisible="False" Background="#60FFFFFF" Height="2" Margin="11,2" VerticalAlignment="Top"/>
   <StackPanel>
    <Grid x:Name="Writing" Margin="21,15">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="91"/><ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Image x:Name="Mark" Width="21" Height="21" Source="{x:Static local:Wordmark.Bolt}"
            HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,4,0,0"
            RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
+    <Rectangle x:Name="BrandName" Width="56" Height="24" Margin="26,3,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+               Fill="{DynamicResource Ink}" RenderOptions.BitmapScalingMode="NearestNeighbor" OpacityMask="{x:Static local:Wordmark.Mask}" IsHitTestVisible="False"/>
     <Button x:Name="Mic" Grid.Column="1" Click="MicClick" Padding="4" Height="30" Width="30"
             HorizontalAlignment="Left" VerticalAlignment="Top">
      <Path Data="M7 5A3 3 0 0 1 13 5V9A3 3 0 0 1 7 9Z M4 9A6 6 0 0 0 16 9M10 15V18M7 18H13"
@@ -64,24 +63,21 @@
     <TextBlock x:Name="Prompt" Grid.Column="2" IsHitTestVisible="False" Margin="6,0,0,0"
                VerticalAlignment="Center" FontSize="17" Foreground="{DynamicResource Secondary}"/>
    </Grid>
-   <local:TranslationPreview x:Name="Translation" Margin="21,0,21,12"/>
    <local:DictationBar x:Name="Voice" Margin="21,0,21,12"/>
    <DockPanel x:Name="TypingRow" Visibility="Collapsed" Margin="21,0,21,12">
     <Button DockPanel.Dock="Right" Content="{DynamicResource Text.Stop}" Click="CancelTypingClick" Background="{DynamicResource Layer}"/>
     <TextBlock x:Name="TypingGuide" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
    </DockPanel>
    <StackPanel x:Name="Recent" Visibility="Collapsed" Margin="10,9,10,12" Focusable="True" InputMethod.IsInputMethodEnabled="False">
-    <DockPanel Margin="10,2,3,8">
-     <Button x:Name="ClearRecent" DockPanel.Dock="Right" ContentTemplate="{StaticResource ShortcutLabel}" Foreground="{DynamicResource Secondary}"
+    <Grid Margin="0,2,0,8">
+     <Button x:Name="ClearRecent" HorizontalAlignment="Right" Margin="0,0,3,0" Foreground="{DynamicResource Secondary}"
              Click="ClearClick" Padding="8,5"/>
-     <TextBlock x:Name="Heading" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15"/>
-    </DockPanel>
+     <TextBlock x:Name="Heading" HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15"/>
+     <TextBlock x:Name="Position" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Foreground="{DynamicResource Secondary}" FontFamily="Segoe UI" FontSize="15"/>
+    </Grid>
     <StackPanel x:Name="Rows"/>
-    <DockPanel Margin="11,9,12,2" TextElement.Foreground="{DynamicResource Secondary}">
-     <TextBlock x:Name="Position" DockPanel.Dock="Right" FontFamily="Segoe UI"/>
-     <TextBlock x:Name="CopyHint" Visibility="Collapsed" Margin="0,0,8,0" TextWrapping="Wrap"/>
-     <TextBlock x:Name="Guide" TextWrapping="Wrap"/>
-    </DockPanel>
+    <TextBlock x:Name="Guide" Margin="11,9,12,2" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap"/>
    </StackPanel>
    <TextBlock x:Name="Failure" Visibility="Collapsed" Margin="22,0,22,12"
               TextWrapping="Wrap" Foreground="{DynamicResource Ink}" AutomationProperties.LiveSetting="Assertive"/>

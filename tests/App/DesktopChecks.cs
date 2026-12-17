@@ -46,10 +46,26 @@ internal static partial class Checks
 
     internal static async Task Run(Desk panel, string[] args)
     {
+        if (args.Contains("--interaction-bench"))
+        {
+            InteractionBench(panel);
+            return;
+        }
         if (args.Contains("--snapshots"))
         {
             snapshots = Directory.CreateTempSubdirectory("Luobi-layout-").FullName;
             Console.WriteLine("Layout path: " + snapshots);
+        }
+        if (args.Contains("--tray-only"))
+        {
+            InstanceChecks();
+            TrayRecoveryChecks();
+            ShellIconChecks();
+            ConcurrentSettingsChecks();
+            CheckDailyKeyStats();
+            await CheckHandover(panel);
+            Console.WriteLine($"Tray self-test passed {count} checks.");
+            return;
         }
         if (args.Contains("--shortcuts-only"))
         {
@@ -80,6 +96,7 @@ internal static partial class Checks
             panel.Show();
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             await CheckFavorites(panel);
+            MoreOrderChecks();
             await CheckMenuDrag(panel);
             await SizingChecks(panel);
             Console.WriteLine($"Home self-test passed {count} checks.");
@@ -90,6 +107,7 @@ internal static partial class Checks
             RecorderChecks.Run();
             await CheckFfmpegPackage();
             await CheckNativeMp4();
+            Console.WriteLine($"Recording self-test passed {count} checks.");
             return;
         }
         if (args.Contains("--components-only"))
@@ -105,8 +123,15 @@ internal static partial class Checks
             Console.WriteLine($"Component self-test passed {count} checks.");
             return;
         }
+        if (args.Contains("--quick-only"))
+        {
+            await QuickChecks();
+            Console.WriteLine($"Quick self-test passed {count} checks.");
+            return;
+        }
         if (args.Contains("--typing-only"))
         {
+            await ConcurrentToolChecks();
             await TypingChecks(panel);
             Console.WriteLine($"Typing self-test passed {count} checks.");
             return;
@@ -147,15 +172,7 @@ internal static partial class Checks
             Console.WriteLine($"File search self-test passed {count} checks.");
             return;
         }
-        await CheckUninstallService();
-        CheckUninstallFolders();
-        CheckUninstallRegistry();
-        await UninstallWindowChecks();
-        if (args.Contains("--uninstall-only"))
-        {
-            Console.WriteLine($"Uninstall self-test passed {count} checks.");
-            return;
-        }
+        await ConcurrentToolChecks();
         CheckDailyKeyStats();
         CheckAvatarPortrait();
         await CheckAvatarWindow();
@@ -189,6 +206,9 @@ internal static partial class Checks
         finally { driver.CleanUp(); driver.Close(); }
         await CheckFileSearch(panel);
         RestoredWindowChecks();
+        InstanceChecks();
+        ShellIconChecks();
+        ConcurrentSettingsChecks();
         TrayRecoveryChecks();
         await ReleaseChecks();
         await UpdateWindowChecks();
@@ -233,6 +253,7 @@ internal static partial class Checks
             await TypingEntryChecks(panel);
             await SizingChecks(panel);
             await CheckFavorites(panel);
+            MoreOrderChecks();
             await CheckMenuDrag(panel);
             MinerUWindowChecks(panel);
             await ClayChecks(panel);
@@ -309,6 +330,20 @@ internal static partial class Checks
             panel.ShowWords("重庆国际博览中心\n重庆市");
             panel.Query.Text = "cq";
             Expect(panel.Results.Children.OfType<Button>().Count() == 2, "pinyin initials");
+            panel.ShowWords(string.Concat(Enumerable.Repeat("Lefty sample\n重庆市\n", 256)));
+            panel.Query.Text = "cq";
+            var stale = panel.FilterCompleted;
+            panel.Query.Text = "Lefty";
+            await Task.WhenAll(stale,panel.FilterCompleted).WaitAsync(TimeSpan.FromSeconds(5));
+            Expect(panel.Results.Children.OfType<Button>().Any() && panel.Results.Children.OfType<Button>()
+                .All(b => ((TextBlock)b.Content).Text.Contains("Lefty")), "only the latest long OCR filter renders");
+            panel.Query.Text = "cq";
+            panel.ShowWords("new result");
+            await panel.FilterCompleted.WaitAsync(TimeSpan.FromSeconds(5));
+            Expect(panel.Results.Children.Count == 1 && panel.Results.Children[0] is OcrTiles,
+                "late search results cannot overwrite a new capture");
+            panel.ShowWords("重庆国际博览中心\n重庆市");
+            panel.Query.Text = "cq";
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Save(panel,"compact-menu");
             panel.Fold();

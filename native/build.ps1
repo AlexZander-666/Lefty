@@ -8,7 +8,7 @@ try {
     $out = 'artifacts\native'
     New-Item -ItemType Directory -Force $out | Out-Null
     $sources = Get-ChildItem native\app\*.cpp,native\ui\*.cpp,native\core\*.cpp,native\media\*.cpp
-    $headers = Get-ChildItem native\*\*.h,native\core\translation\*.h,native\*\*.hpp,native\media\winrt\*.cpp,native\build.ps1 | Sort-Object LastWriteTimeUtc -Descending
+    $headers = Get-ChildItem native\*\*.h,native\core\translation\*.h,native\*\*.hpp,src\Screen\*.cpp,native\build.ps1 | Sort-Object LastWriteTimeUtc -Descending
     $objects = @()
     $commands = @('@echo off',('call "' + $vs + '\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1'),
        "rc /nologo /fo $out\Lefty.res native\app\Lefty.rc || exit /b 1")

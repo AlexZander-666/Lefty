@@ -5,7 +5,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using NAudio.Wave;
+using RecordingKey = Luobi.RegionRecorder.RecordingKey;
 
 namespace Luobi;
 
@@ -19,6 +21,12 @@ internal static class RecorderChecks
     internal static void Run()
     {
         CheckDependencies();
+        CheckRecordingControls();
+        Check(RegionRecorder.NativeStopDelay(TimeSpan.Zero, false) == TimeSpan.FromMinutes(10) &&
+            RegionRecorder.NativeStopDelay(TimeSpan.FromMinutes(9), true) == Timeout.InfiniteTimeSpan &&
+            RegionRecorder.NativeStopDelay(TimeSpan.FromMinutes(9), false) == TimeSpan.FromMinutes(1) &&
+            RegionRecorder.NativeStopDelay(TimeSpan.FromMinutes(10), true) == TimeSpan.Zero &&
+            RegionRecorder.NativeStopDelay(TimeSpan.FromMinutes(11), false) == TimeSpan.Zero);
         var area = new Rectangle(-101, 2, 101, 103);
         foreach (var ext in new[] { "mp4", "gif", "apng", "webp" })
         {
@@ -69,10 +77,41 @@ internal static class RecorderChecks
         Console.WriteLine("PASS recorder formats and output boundaries");
     }
 
+    private static void CheckRecordingControls()
+    {
+        foreach (var format in new[] { "MP4", "GIF", "APNG", "WebP" })
+        {
+            Check(RegionRecorder.PlanFor(true, format, true, true) == ("mp4", false, false, 0));
+            Check(RegionRecorder.PlanFor(false, format, true, true) ==
+                (format.ToLowerInvariant(), format == "MP4", format == "MP4", 3));
+        }
+        Check(RegionRecorder.PlanFor(false, "MP4", true, false) == ("mp4", true, false, 3) &&
+            RegionRecorder.PlanFor(false, "MP4", false, true) == ("mp4", false, true, 3));
+        Check(RegionRecorder.IgnoreEnter(true, false, TimeSpan.FromSeconds(10)) &&
+            RegionRecorder.IgnoreEnter(false, true, TimeSpan.FromSeconds(2)) &&
+            RegionRecorder.IgnoreEnter(false, false, TimeSpan.FromMilliseconds(499)) &&
+            !RegionRecorder.IgnoreEnter(false, false, TimeSpan.FromMilliseconds(500)));
+        Console.WriteLine("PASS direct Enter uses silent MP4 without a countdown, options retain explicit audio and Enter guard");
+        Check(RegionRecorder.CommandFor(Key.Space, false, true, false) == RecordingKey.TogglePause);
+        Check(RegionRecorder.CommandFor(Key.Space, true, true, false) == RecordingKey.Ignore);
+        Check(RegionRecorder.CommandFor(Key.Space, false, false, false) == RecordingKey.Ignore);
+        foreach (var key in new[] { Key.Enter, Key.Escape })
+        {
+            Check(RegionRecorder.CommandFor(key, false, true, false) == RecordingKey.Save);
+            Check(RegionRecorder.CommandFor(key, true, true, false) == RecordingKey.Ignore);
+            Check(RegionRecorder.CommandFor(key, false, true, true) == RecordingKey.KeepRecording);
+        }
+        var published = new RegionRecorder.RecordingDecision();
+        Check(!published.ShouldDiscard() && !published.TryDiscard() && !published.Discarded);
+        var discarded = new RegionRecorder.RecordingDecision();
+        Check(discarded.TryDiscard() && discarded.ShouldDiscard() && discarded.Discarded);
+        Console.WriteLine("PASS recorder controls, repeat suppression and final output decision");
+    }
+
     private static void CheckStagedRecording(string path)
     {
         string staged = "";
-        bool Run(bool success, bool conflict, bool discard = false) =>
+        bool Run(bool success, bool conflict, RegionRecorder.RecordingDecision? decision = null) =>
             RegionRecorder.EncodeStagedAsync(path, reservation =>
             {
                 string temporary = staged = reservation.Name;
@@ -83,10 +122,14 @@ internal static class RecorderChecks
                     stream.WriteByte(42);
                 if (conflict) File.WriteAllText(path, "keep");
                 return Task.FromResult(success);
-            }, () => discard).GetAwaiter().GetResult();
+            }, () => decision?.ShouldDiscard() == true).GetAwaiter().GetResult();
 
         Check(!Run(false, false) && !File.Exists(staged) && !File.Exists(path));
-        Check(!Run(true, false, true) && !File.Exists(staged) && !File.Exists(path));
+        var decision = new RegionRecorder.RecordingDecision();
+        Check(decision.TryDiscard());
+        Check(!Run(true, false, decision) && !File.Exists(staged) && !File.Exists(path));
+        Check(!Run(true, true, decision) && !File.Exists(staged) && File.ReadAllText(path) == "keep");
+        File.Delete(path);
         Check(!Run(true, true) && !File.Exists(staged) && File.ReadAllText(path) == "keep");
         File.Delete(path);
         Check(Run(true, false) && !File.Exists(staged) && File.ReadAllBytes(path).SequenceEqual(new byte[] { 42 }));

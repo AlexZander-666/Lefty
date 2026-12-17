@@ -111,7 +111,7 @@ internal sealed partial class AvatarWindow
             var item = new MenuItem
             {
                 Header = L(zh,en), Tag = costume,
-                IsChecked = (!options.Portrait || portrait == null) && SelectedAccessory == null && options.Costume == costume
+                IsChecked = pet == null && (!options.Portrait || portrait == null) && SelectedAccessory == null && options.Costume == costume
             };
             item.Click += (_,_) => Change(options with { Costume = costume, Portrait = false, ExtraOutfit = null });
             wardrobe.Items.Add(item);
@@ -149,8 +149,7 @@ internal sealed partial class AvatarWindow
             item.Click += (_,_) =>
             {
                 menu.IsOpen = false;
-                PauseChat();
-                figure.TryIdle(move,requested:true);
+                PlayClassic(move);
             };
             play.Items.Add(item);
         }

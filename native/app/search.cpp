@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "panel.h"
 #include <dwmapi.h>
 #include <windowsx.h>
 #include <imm.h>
@@ -468,14 +469,13 @@ bool reveal(const Roots& roots, const std::wstring& path) {
 
 struct Colors { COLORREF paper, layer, ink, muted, edge, accent, onAccent; };
 constexpr Colors palettes[]{
-    {RGB(255,255,255), RGB(241,241,241), RGB(32,32,32), RGB(96,96,96), RGB(183,183,183), RGB(32,32,32), RGB(255,255,255)},
-    {RGB(35,35,35), RGB(54,54,54), RGB(244,244,244), RGB(190,190,190), RGB(104,104,104), RGB(241,241,241), RGB(0,0,0)},
-    {RGB(247,243,232), RGB(236,230,215), RGB(48,45,38), RGB(102,95,82), RGB(186,174,148), RGB(48,45,38), RGB(255,255,255)}
+    {panelPaper(0), panelLayer(0), RGB(32,32,32), RGB(96,96,96), panelEdge(0), RGB(32,32,32), RGB(255,255,255)},
+    {panelPaper(1), panelLayer(1), RGB(244,244,244), RGB(190,190,190), panelEdge(1), RGB(241,241,241), RGB(0,0,0)},
+    {panelPaper(2), panelLayer(2), RGB(48,45,38), RGB(102,95,82), panelEdge(2), RGB(48,45,38), RGB(255,255,255)}
 };
-void fill(HDC dc, RECT r, COLORREF color, bool outline = false) {
+void fill(HDC dc, RECT r, COLORREF color) {
     SetDCBrushColor(dc, color);
-    if (outline) FrameRect(dc, &r, GetStockBrush(DC_BRUSH));
-    else FillRect(dc, &r, GetStockBrush(DC_BRUSH));
+    FillRect(dc, &r, GetStockBrush(DC_BRUSH));
 }
 void label(HDC dc, RECT r, View text, HFONT font, COLORREF ink, UINT flags = DT_LEFT) {
     auto old = SelectObject(dc, font);
@@ -551,10 +551,8 @@ struct Finder {
                                GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT),
                                GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_HIGHLIGHT),
                                GetSysColor(COLOR_HIGHLIGHTTEXT) } : palettes[theme <= 2 ? theme : 0];
-        BOOL dark = !high && theme == 1;
-        DwmSetWindowAttribute(win, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        DwmSetWindowAttribute(win, DWMWA_CAPTION_COLOR, &colors.paper, sizeof(colors.paper));
-        DwmSetWindowAttribute(win, DWMWA_TEXT_COLOR, &colors.ink, sizeof(colors.ink));
+        const bool dark = !high && theme == 1;
+        surface::panel(win,dark,high);
         SetWindowTheme(list, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
         SetWindowTheme(edit, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
         for (int id : {1001,1002,1003,IDOK,IDCANCEL})
@@ -584,11 +582,7 @@ struct Finder {
         LONG y = suggested ? target.top : (target.top + target.bottom - h) / 2;
         SetWindowPos(win, nullptr, std::clamp(x, work.left, work.right - w), std::clamp(y, work.top, work.bottom - h),
                      w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        const LONG s=px(4), k=2*s;
-        POINT edge[]{{k,0},{w-k,0},{w-k,s},{w-s,s},{w-s,k},{w,k},{w,h-k},{w-s,h-k},{w-s,h-s},{w-k,h-s},
-            {w-k,h},{k,h},{k,h-s},{s,h-s},{s,h-k},{0,h-k},{0,k},{s,k},{s,s},{k,s}};
-        const auto region=CreatePolygonRgn(edge,static_cast<int>(std::size(edge)),WINDING);
-        if (region && !SetWindowRgn(win,region,FALSE)) DeleteObject(region);
+        surface::corners(win,w,h,px(14));
         RECT client{};
         GetClientRect(win, &client);
         layout = geometry(client.right, client.bottom, dpi);
@@ -613,17 +607,11 @@ struct Finder {
         RECT bounds{};
         GetClientRect(win,&bounds);
         fill(dc,bounds,colors.paper);
-        auto region=CreateRectRgnIndirect(&bounds);
-        if (region) {
-            GetWindowRgn(win,region);
-            SetDCBrushColor(dc,colors.ink);
-            FrameRgn(dc,region,GetStockBrush(DC_BRUSH),px(2),px(2));
-            DeleteObject(region);
-        }
+        surface::outline(dc,bounds,px(14),high?colors.ink:surface::mix(colors.edge,colors.paper,22));
         label(dc,layout.header,title(),titleFont,colors.ink);
         RECT r = layout.field;
-        fill(dc, r, colors.layer);
-        fill(dc, r, GetFocus() == edit ? colors.muted : colors.edge, true);
+        surface::roundBox(dc,r,px(10),colors.layer);
+        surface::outline(dc,r,px(10),GetFocus()==edit?colors.muted:colors.edge);
     }
     void draw(const DRAWITEMSTRUCT& item) const {
         HDC dc = item.hDC;
@@ -635,10 +623,12 @@ struct Finder {
             bool invert = high && selected;
             COLORREF fg = invert ? colors.onAccent : colors.ink;
             COLORREF muted = invert ? colors.onAccent : colors.muted;
-            fill(dc, r, invert ? colors.accent : (selected || hover) ? colors.layer : colors.paper);
-            if (selected) {
-                fill(dc,r,muted,true);
-                if (item.itemState & ODS_FOCUS) DrawFocusRect(dc, &r);
+            fill(dc,r,colors.paper);
+            if (selected || hover) {
+                RECT row=r;
+                InflateRect(&row,0,-px(1));
+                surface::roundBox(dc,row,px(9),invert?colors.accent:colors.layer);
+                if (selected) surface::outline(dc,row,px(9),muted,item.itemState&ODS_FOCUS?px(2):1);
             }
             View path = visible[item.itemID], name = nameOf(path);
             label(dc, {r.left+px(11),r.top+px(6),r.right-px(11),r.top+px(25)}, name, bold, fg);
@@ -649,11 +639,16 @@ struct Finder {
             bool enabled = !(item.itemState & ODS_DISABLED);
             bool pressed = (item.itemState & ODS_SELECTED) != 0;
             bool solid = enabled && accept && !pressed;
-            fill(dc, r, solid ? colors.accent : colors.layer);
-            if (pressed || hotButton==item.hwndItem) fill(dc, r, colors.edge, true);
+            fill(dc,r,colors.paper);
+            surface::roundBox(dc,r,px(9),solid?colors.accent:colors.layer);
+            if (high || pressed || hotButton==item.hwndItem) surface::outline(dc,r,px(9),colors.edge);
+            else if (!solid) surface::outline(dc,r,px(9),surface::mix(colors.layer,colors.edge,50));
             auto caption = accept ? tr(L"定位文件", L"Show in folder") : tr(L"关闭", L"Close");
             label(dc, r, caption, regular, solid ? colors.onAccent : enabled ? colors.ink : colors.muted, DT_CENTER);
-            if (item.itemState & ODS_FOCUS) { InflateRect(&r,-px(3),-px(3)); DrawFocusRect(dc,&r); }
+            if (item.itemState & ODS_FOCUS) {
+                InflateRect(&r,-px(3),-px(3));
+                surface::outline(dc,r,px(6),solid?colors.onAccent:colors.ink);
+            }
         }
     }
 

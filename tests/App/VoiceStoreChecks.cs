@@ -54,6 +54,18 @@ internal static partial class Checks
             var options = new VoiceOptions(directory, "nano8", "auto", false);
             foreach (string retired in new[] { "nano5", "full" })
                 Expect(VoiceStore.Migrate(options with { Model = retired }) == options, "retain legacy voice settings");
+            foreach (string language in new[] { "en", "zh", "auto" })
+            foreach (bool dual in new[] { false, true })
+            {
+                var saved = options with { Language = language, Dual = dual, InputId = "fixture", Seconds = 120 };
+                var automatic = VoiceStore.Migrate(saved);
+                Expect(automatic == (saved with { Language = "auto" }) &&
+                    VoiceStore.Selected(automatic, _ => true).Id == (dual ? "qwen" : "nano8"),
+                    "saved dictation language becomes automatic without losing model, mode, microphone or limit");
+                Expect(VoiceStore.Selected(automatic, model => model.Id == "nano8").Id == "nano8" &&
+                    VoiceStore.Selected(automatic, model => model.Id == "qwen").Id == (dual ? "qwen" : "nano8"),
+                    "automatic dual mode uses the available model and single mode never switches models");
+            }
             Expect(!VoiceStore.Ready(options) && !Directory.Exists(directory), "no implicit voice download");
             var defaults = VoiceStore.Defaults(directory);
             Expect(VoiceStore.Missing(defaults).Select(f => f.Id).SequenceEqual([VoiceStore.Engine.Id, "qwen"]) &&
@@ -149,6 +161,39 @@ internal static partial class Checks
                     "cancel never starts an origin request or replaces installed data");
             }
             var engine = VoiceStore.Engine with { Size = file.Size, Sha256 = file.Sha256 };
+            foreach (var asset in VoiceStore.Models.Append(VoiceStore.Engine))
+            foreach (var choice in new[] { VoiceDownloadRoute.Domestic, VoiceDownloadRoute.International })
+            {
+                var sample = asset with { Size = file.Size, Sha256 = file.Sha256 };
+                string target = Path.Combine(directory, asset.Name);
+                string url = choice == VoiceDownloadRoute.International ? asset.Url :
+                    asset == VoiceStore.Engine ? "https://gh-proxy.com/" + asset.Url :
+                    asset.Url.Replace("https://huggingface.co/", "https://hf-mirror.com/", StringComparison.Ordinal);
+                if (asset != VoiceStore.Engine) url += "?download=true&part=8";
+                VoiceStore.Delete(directory, sample);
+                File.WriteAllBytes(target + ".part", bytes[..8]);
+                using var chosen = new VoiceDownloadFixture(bytes);
+                await VoiceStore.InstallAsync(directory, sample, null, progress, default, chosen, route: choice);
+                Expect(chosen.Requests.Count == 1 && chosen.Requests[0].Source.AbsoluteUri == url &&
+                    chosen.Requests[0].Start == 8 && VoiceStore.Installed(directory, sample) &&
+                    !File.Exists(target + ".part") && File.ReadAllBytes(target).SequenceEqual(bytes),
+                    $"{choice} resumes {asset.Id} only from the selected source and installs the verified file");
+                using var mismatch = new VoiceDownloadFixture(damaged);
+                rejected = false;
+                try { await VoiceStore.InstallAsync(directory, sample, null, progress, default, mismatch, route: choice); }
+                catch (InvalidDataException) { rejected = true; }
+                Expect(rejected && mismatch.Requests.Single().Source.Host == new Uri(url).Host &&
+                    !File.Exists(target + ".part") && File.ReadAllBytes(target).SequenceEqual(bytes),
+                    $"{choice} does not substitute a different source or replace {asset.Id} on hash failure");
+            }
+            using var denied = new VoiceDownloadFixture(bytes, uri => uri.Host == "gh-proxy.com"
+                ? throw new HttpRequestException() : bytes);
+            rejected = false;
+            try { await VoiceStore.InstallAsync(directory, engine, null, progress, default, denied, route: VoiceDownloadRoute.Domestic); }
+            catch (HttpRequestException) { rejected = true; }
+            Expect(rejected && denied.Requests.Single().Source.Host == "gh-proxy.com",
+                "a failed explicit domestic download never falls back to the original host");
+            VoiceStore.DiscardPartial(directory, engine);
             using var accelerated = new VoiceDownloadFixture(bytes, url => url.Host == "gh-proxy.com" ? damaged : bytes);
             await VoiceStore.InstallAsync(directory, engine, null, progress, default, accelerated);
             Expect(accelerated.Requests.Select(r => r.Source.AbsoluteUri).SequenceEqual(

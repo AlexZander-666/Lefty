@@ -10,6 +10,20 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    private sealed class SyntheticRecording : IVoiceRecording
+    {
+        internal int Stops { get; private set; }
+        internal bool Released { get; private set; }
+        internal readonly byte[] Audio = [1, 2, 3, 4];
+        public double Level => .25;
+        public byte[] Stop()
+        {
+            ++Stops;
+            return Audio;
+        }
+        public void Dispose() => Released = true;
+    }
+
     private static void DeskDictationChecks(Desk panel)
     {
         var bar = panel.Voice;
@@ -20,7 +34,7 @@ internal static partial class Checks
             Expect(panel.HandleKey(Key.Q, ModifierKeys.Control, repeat: true) == Features.TranslationAvailable &&
                 !panel.HandleKey(Key.D, ModifierKeys.Control) &&
                 panel.HandleKey(Key.W, ModifierKeys.Control, repeat: true) &&
-                panel.HandleKey(Key.B, ModifierKeys.Control, repeat: true) && !panel.HandleKey(Key.F, ModifierKeys.Control),
+                panel.HandleKey(Key.B, ModifierKeys.Control, repeat: true) && !panel.HandleKey(Key.D5, ModifierKeys.Control),
                 "installed voice, translation and favorites are local, history and typing confirmation are not desk actions");
             Expect(panel.Mic.IsVisible && !bar.Active && AutomationProperties.GetName(panel.Mic).Contains("听我说"),
                 "workspace microphone is visible without starting a recorder");
@@ -31,7 +45,8 @@ internal static partial class Checks
             }
             Recording();
             Save(panel, "dictation");
-            Expect(bar.State.Text.Contains("00:12") && bar.Wave.IsVisible && bar.Action.IsVisible &&
+            Expect(bar.State.Text.StartsWith("00:12 / ") && bar.Wave.IsVisible && bar.Wave.Height >= 36 &&
+                bar.Wave.Children.Count >= 20 && bar.Action.IsVisible &&
                 panel.HandleKey(Key.Escape, ModifierKeys.None) &&
                 !bar.Active && panel.IsVisible, "Escape exits dictation only");
             panel.ApplyAppearance(Appearance.Default with { Dark = true, English = true });
@@ -108,11 +123,17 @@ internal static partial class Checks
             }
             Start();
             editor.Record(Key.Q, ModifierKeys.Control);
-            Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+Q"),
-                "voice cannot claim the translation shortcut reserved by the shared profile");
+            if (Features.TranslationAvailable)
+                Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+Q"),
+                    "voice cannot claim the full edition's default translation shortcut");
+            else
+                Expect(editor.Apply.IsEnabled && editor.Value.Valid &&
+                    editor.Value.Voice == new Chord(Key.Q, ModifierKeys.Control) &&
+                    editor.Value.KeysFor(Feature.Translate).Length == 0,
+                    "Lite allows an explicit voice shortcut on the unused Ctrl+Q");
             Start();
-            editor.Record(Key.F, ModifierKeys.Control);
-            Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+F"), "voice never shadows typing confirmation");
+            editor.Record(Key.D5, ModifierKeys.Control);
+            Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+5"), "voice never shadows typing confirmation");
             Start();
             editor.Record(Key.Z, ModifierKeys.Control);
             Expect(!editor.Apply.IsEnabled && editor.Message.Text.Contains("Ctrl+Z"), "retain editor undo");
@@ -123,7 +144,8 @@ internal static partial class Checks
         }
         finally { editor.Close(); }
 
-        var quick = new Quick(_ => { }) { ShowActivated = false, Opacity = 0, Topmost = false };
+        string? copied = null;
+        var quick = new Quick(text => copied = text) { ShowActivated = false, Opacity = 0, Topmost = false };
         try
         {
             quick.ShowEntry();
@@ -174,14 +196,53 @@ internal static partial class Checks
             Expect(quick.Voice.Active && field.Text == "other old last" &&
                 quick.HandleKey(Key.Escape, ModifierKeys.None) && !quick.Voice.Active &&
                 quick.IsVisible && field.Text == "other old last", "Escape discards preview without folding or editing");
-            quick.Voice.Preview("discard");
+            var bar = quick.Voice;
+            bar.Recognize = (_, _, _) => Task.FromResult("new");
+            var recording = new SyntheticRecording();
+            bar.BeginRecording(VoiceStore.Defaults(absent) with { Seconds = 300 }, "Test input", recording);
+            Expect(bar.State.Text.Contains("05:00"), "meter displays the selected recording limit");
             quick.ShowRecent();
-            Expect(!quick.Voice.Active && quick.Voice.Transcript.Text.Length == 0 &&
-                !quick.HandleKey(voice.Key, voice.Modifiers), "switching to history drops pending speech");
+            Expect(!bar.Active && recording.Stops == 1 && recording.Released && recording.Audio[0] == 0 &&
+                field.Text == "other new last" && quick.Recent.IsVisible && !quick.HandleKey(voice.Key, voice.Modifiers),
+                "switching to history ends audio and replaces only the selection in the original draft");
             quick.ShowEntry();
-            quick.Voice.Preview("discard");
+            field.Undo();
+            Expect(field.Text == "other old last", "one undo restores the quick draft after a hidden edit");
+            field.Select(6, 3);
+            recording = new SyntheticRecording();
+            bar.BeginRecording(VoiceStore.Defaults(absent), "Test input", recording);
+            field.CaretIndex = 0;
             quick.Hide();
-            Expect(!quick.Voice.Active && quick.Voice.Transcript.Text.Length == 0, "hiding drops dictation state");
+            Expect(!quick.IsVisible && bar.Active && !bar.IsVisible && recording.Stops == 1 && recording.Released &&
+                field.Text == "other old last" && bar.Transcript.Text == "new", "hiding preserves displaced speech for review");
+            quick.ShowRecent();
+            quick.UpdateLayout();
+            Expect(!bar.IsVisible && bar.Active && quick.Recent.IsVisible, "no transcript is exposed on the history page");
+            quick.ShowEntry();
+            // The initially collapsed UserControl needs its first measure to
+            // attach the review controls to the visible WPF template.
+            quick.UpdateLayout();
+            Expect(field.IsVisible && bar.Active && bar.IsVisible && bar.Review.IsVisible && bar.CopyTranscript.IsVisible,
+                $"the pending transcript returns with its own editor (field={field.IsVisible}, active={bar.Active}, " +
+                $"bar={bar.Visibility}/{bar.IsVisible}, review={bar.Review.Visibility}/{bar.Review.IsVisible}, " +
+                $"copy={bar.CopyTranscript.Visibility}/{bar.CopyTranscript.IsVisible})");
+            bar.CopyTranscript.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Expect(copied == "new" && bar.Active && field.Text == "other old last", "explicitly copy the preview without changing the draft");
+            bar.Cancel();
+            recording = new SyntheticRecording();
+            bar.BeginRecording(VoiceStore.Defaults(absent), "Test input", recording);
+            quick.PrepareForTool();
+            Expect(recording.Stops == 1 && bar.Active && bar.Transcript.Text == "new" && !quick.IsActive,
+                "inactive visible editor keeps the result for review without taking focus");
+            bar.Cancel();
+            recording = new SyntheticRecording();
+            bar.BeginRecording(VoiceStore.Defaults(absent), "Test input", recording);
+            Expect(quick.HandleKey(Key.Escape, ModifierKeys.None) && recording.Released && recording.Stops == 0 &&
+                !bar.Active && bar.Transcript.Text.Length == 0, "explicit cancellation never starts transcription");
+            field.IsReadOnly = true;
+            Expect(!DictationAnchor.Insert(field, "x"), "dictation respects a locked draft");
+            field.IsReadOnly = false;
+            Expect(!DictationAnchor.Insert(field, "x\0y"), "invalid speech cannot truncate a draft");
             field.Text = new string('x', 32767);
             field.CaretIndex = 0;
             Expect(!DictationAnchor.Insert(field, "x") && field.Text.Length == 32767, "reject oversized speech atomically");

@@ -33,12 +33,6 @@
     </Setter.Value>
    </Setter>
   </Style>
-  <Style TargetType="RadioButton">
-   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-   <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="VerticalContentAlignment" Value="Center"/>
-   <Setter Property="Margin" Value="0,4,10,4"/>
-  </Style>
   <Style x:Key="InputRow" TargetType="ComboBoxItem">
    <Setter Property="ToolTip" Value="{Binding Name}"/>
    <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
@@ -75,17 +69,14 @@
    <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,9,0,0">
     <Button x:Name="Cancel" IsCancel="True" Content="{DynamicResource Text.Cancel}" Background="Transparent"
             Click="CloseClick" Margin="0,0,4,0"/>
-    <Button x:Name="Download" Click="DownloadClick" Margin="0,0,6,0"/>
     <Button x:Name="Pause" Click="PauseClick" Margin="0,0,6,0"/>
     <Button x:Name="Discard" Click="DiscardClick" Margin="0,0,6,0"/>
-    <Button x:Name="Apply" Content="{DynamicResource Text.Apply}" Click="ApplyClick" MinWidth="76"/>
+    <Button x:Name="Apply" Content="{DynamicResource Text.Apply}" Click="ApplyClick" Width="56"/>
    </WrapPanel>
    <ProgressBar x:Name="Meter" DockPanel.Dock="Bottom" Height="5" Maximum="1" Margin="0,6,0,0"
                 BorderThickness="0" Background="{DynamicResource Layer}" Foreground="{DynamicResource Accent}"/>
    <TextBlock DockPanel.Dock="Bottom" x:Name="Message" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,4,0,0"
               AutomationProperties.LiveSetting="Polite"/>
-   <TextBlock DockPanel.Dock="Bottom" x:Name="DownloadPlan" Style="{StaticResource Caption}" Margin="0,7,0,0"
-              ToolTip="{Binding ToolTip, ElementName=Download}"/>
    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel x:Name="Options">
      <DockPanel Margin="0,0,0,6">
@@ -133,11 +124,8 @@
        </ComboBox.Template>
       </ComboBox>
      </DockPanel>
-     <WrapPanel Margin="0,2,0,7">
-      <TextBlock x:Name="LanguageLabel" FontWeight="SemiBold" Margin="0,4,12,4"/>
-      <RadioButton x:Name="Auto"/>
-      <RadioButton x:Name="Chinese"/>
-      <RadioButton x:Name="English"/>
+     <WrapPanel x:Name="Limits" Margin="0,0,0,7">
+      <TextBlock x:Name="DurationLabel" FontWeight="SemiBold" Margin="0,4,12,4"/>
      </WrapPanel>
      <Border BorderBrush="{DynamicResource Edge}" BorderThickness="0,1" Padding="0,5">
       <StackPanel>

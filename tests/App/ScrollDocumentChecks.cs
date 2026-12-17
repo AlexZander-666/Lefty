@@ -110,5 +110,51 @@ internal static partial class Checks
                 $"all {textWidth} x {paper.Height} document pixels match across real captured seams");
         }
         finally { ScrollCapture.StopAll(); }
+
+        // Replay in real time without waiting for a preview after each wheel
+        // message. Finish immediately after the last step, as a user would.
+        index = offset = 0;
+        Paint();
+        await Task.Delay(100);
+        var continuous = ScrollCapture.RunAsync(region,Appearance.Default,Read,Probe,backgroundReader:true);
+        try
+        {
+            var bar = Application.Current.Windows.OfType<ScrollCapture.Session>().Single();
+            for (int n = 0; n < 100 && bar.Views == 0; n++) await Task.Delay(20);
+            Expect(bar.Views == 1, "rapid scroll starts from the first visible screen");
+            await Task.Delay(360); // start from the idle probe
+            if (snapshots != null)
+            {
+                var view = (FrameworkElement)bar.Content;
+                view.UpdateLayout();
+                var image = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),
+                    96,96,System.Windows.Media.PixelFormats.Pbgra32);
+                image.Render(view);
+                CaptureFiles.SaveTo(System.IO.Path.Combine(snapshots,"scroll-preview.png"),image);
+            }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            for (int step = 0; step < steps.Length; step++)
+            {
+                if (Native.GetForegroundWindow() != handle || !document.Visible)
+                    throw new InvalidOperationException("Synthetic scroll target lost focus.");
+                SendControllerMessage(handle,0x020a,-120 << 16,((region.Top + 160) << 16) | ((region.Left + 210) & 0xffff));
+                if (step + 1 != steps.Length) await Task.Delay(70);
+                Expect(index == step + 1 && bar.Notice.Length == 0, $"continuous wheel step {index} without false alarm");
+            }
+            long elapsed = watch.ElapsedMilliseconds;
+            bar.Finish();
+            for (int n = 0; n < 200 && !continuous.IsCompleted; n++) await Task.Delay(20);
+            Expect(continuous.IsCompletedSuccessfully && (await continuous)?.PixelHeight == height + steps.Sum(),
+                $"continuous scroll recovers the final screen without a confirmation ({elapsed} ms, {bar.Views} views)");
+            var expected = new byte[3 * textWidth * paper.Height];
+            var actual = new byte[expected.Length];
+            Snip.FreezePixels(paper).CopyPixels(expected,3 * textWidth,0);
+            (await continuous)!.CopyPixels(new Int32Rect(left,header,textWidth,paper.Height),actual,3 * textWidth,0);
+            Expect(actual.AsSpan().SequenceEqual(expected),
+                $"every pixel of the {textWidth} x {paper.Height} fast scroll matches the original document");
+            if (snapshots != null)
+                CaptureFiles.SaveTo(System.IO.Path.Combine(snapshots,"scroll-stitched.png"), (await continuous)!);
+        }
+        finally { ScrollCapture.StopAll(); }
     }
 }

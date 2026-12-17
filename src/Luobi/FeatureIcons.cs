@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -15,10 +16,14 @@ internal static class FeatureIcons
     private static readonly Dictionary<Feature, Geometry> cache = new();
     internal static Geometry For(Feature f)
     {
+#if LEFTY_LITE
+        if (f == Feature.Translate) return Geometry.Empty;
+#endif
         if (cache.TryGetValue(f, out var icon)) return icon;
         if (PixelIcons.Create(f) is { } pixel) return cache[f] = pixel;
         string path = f switch
         {
+            Feature.Trick => "M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-3m4-6c1-1 2-3 4-3h3m-3-3 3 3-3 3",
             Feature.Entry => "M13 21h8 M15 5l 4 4 M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
             Feature.Recent => "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5 M12 7v5l4 2",
             Feature.Desk => "M5,3h14q2,0 2,2v14q0,2 -2,2h-14q-2,0 -2,-2v-14q0,-2 2,-2Z M3 9h18 M9 21V9",
@@ -62,7 +67,7 @@ internal static class FeatureIcons
             Feature.Table => "M3 9h18 M9 3v18 M5,3h14q2,0 2,2v14q0,2 -2,2h-14q-2,0 -2,-2v-14q0,-2 2,-2Z",
             Feature.Paddle => "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 M7 21H5a2 2 0 0 1-2-2v-2 M11,12a1,1 0 1 0 2,0a1,1 0 1 0 -2,0Z M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0",
             Feature.Ocr => "M21 5H3 M10 12H3 M10 19H3 M14,15a3,3 0 1 0 6,0a3,3 0 1 0 -6,0Z M21 19l-1.9-1.9",
-            Feature.SaveImage => "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l 5 5 5-5",
+            Feature.SaveImage or Feature.LinkDownload => "M12 15V3 M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l 5 5 5-5",
             Feature.Comma => "M16 5H3 M11 12H3 M16 19H3 M18 9v6 M21 12h-6",
             Feature.Wrap => "M8 21s-4-3-4-9 4-9 4-9 M16 3s4 3 4 9-4 9-4 9",
             Feature.Trim => "M3,6a3,3 0 1 0 6,0a3,3 0 1 0 -6,0Z M8.12 8.12 12 12 M20 4 8.12 15.88 M3,18a3,3 0 1 0 6,0a3,3 0 1 0 -6,0Z M14.8 14.8 20 20",
@@ -77,8 +82,9 @@ internal static class FeatureIcons
             Feature.Favorites => "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z",
             Feature.Shortcuts => "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3",
             Feature.Mold => "M8,9a7,7 0 1 0 14,0a7,7 0 1 0 -14,0Z M2,15a7,7 0 1 0 14,0a7,7 0 1 0 -14,0Z",
+#if !LEFTY_LITE
             Feature.Translate => "M5 8L11 14 M4 14L10 8L12 5 M2 5h12 M7 2h1 M22 22L17 12L12 22 M14 18h6",
-            Feature.Uninstall => "M3 4H21V16H3Z M8 20H16 M12 16V20 M9 7L15 13 M15 7L9 13",
+#endif
             Feature.FileSearch => "M11 22H5Q3 22 3 20V4Q3 2 5 2H14L20 8V11 M14 2V8H20 M20 16A4 4 0 1 1 12 16A4 4 0 1 1 20 16 M19 19L22 22",
             Feature.MinerU => "M14 2H6Q4 2 4 4V20Q4 22 6 22H18Q20 22 20 20V8L14 2V8H20 M8 8H10 M8 17V12L12 16L16 12V17",
             _ => throw new ArgumentOutOfRangeException(nameof(f))
@@ -90,6 +96,31 @@ internal static class FeatureIcons
     }
 
     internal static readonly object ShortcutVisibility = new();
+
+    internal static TextBlock Heading(Feature feature, string label)
+    {
+        var block = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        SetHeading(block, feature, label);
+        return block;
+    }
+
+    internal static void SetHeading(TextBlock element, Feature feature, string label)
+    {
+        var icon = new Path
+        {
+            Style = null, Data = For(feature), Width = 24, Height = 24, StrokeThickness = 1.8,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false
+        };
+        icon.SetResourceReference(Shape.StrokeProperty, "Ink");
+        // Preserve the header's original layout and drag target through language changes.
+        element.Inlines.Clear();
+        element.Inlines.Add(new InlineUIContainer(icon) { BaselineAlignment = BaselineAlignment.Center });
+        element.Background ??= Brushes.Transparent;
+        element.ToolTip = label;
+        AutomationProperties.SetName(element, label);
+        ToolTipService.SetInitialShowDelay(element, 200);
+    }
 
     internal static void Apply(Button button, Feature feature, string name, string hint, string shortcut)
     {

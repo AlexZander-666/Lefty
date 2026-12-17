@@ -67,19 +67,15 @@ public partial class Desk
     private void CustomizeClick(object sender, RoutedEventArgs e) => OpenStudio();
     internal void OpenStudio()
     {
-        if (busy || quitting || studio != null) return;
-        CancelTyping();
+        if (busy || quitting) return;
+        if (studio != null) { studio.BringForward(); return; }
         EndPick();
-        CloseDrawer();
-        studio = new Studio(profile.Current) { Owner = this };
-        try
-        {
-            if (studio.ShowDialog() == true) SaveAppearance(profile with { Current = studio.Result });
-        }
-        finally
+        var window = studio = new Studio(profile.Current) { ShowInTaskbar = true, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        window.Closed += (_, _) =>
         {
             studio = null;
-            Editor.Focus();
-        }
+            if (!quitting && window.Accepted) SaveAppearance(profile with { Current = window.Result });
+        };
+        window.ShowBeside(this);
     }
 }

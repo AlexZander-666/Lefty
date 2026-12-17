@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Rectangle = System.Drawing.Rectangle;
@@ -58,6 +59,9 @@ internal static class ScrollCaptureChecks
         var sequence = new ScrollCapture.Sequence(first);
         Require(sequence.Build() == first && !sequence.Append(first), "single view and duplicate");
         Require(sequence.Append(next) && !sequence.Append(next), "append once");
+        Require(sequence.LatestStrip is { IsFrozen: true, PixelHeight: 46 } prefix &&
+            prefix is not WriteableBitmap && prefix is not CroppedBitmap && prefix.Format == PixelFormats.Bgr24 &&
+            Blue(prefix, 16, 45) == 61, "preview owns detached odd-width pixels without a writable render surface");
         Reject(() => sequence.Append(Strip(17, 81, 150)), "bad view mid-sequence");
         Require(sequence.Height == 127 && sequence.Append(Strip(17, 81, 103)), "retry after failed match");
         var complete = Task.Run(sequence.Build).GetAwaiter().GetResult();
@@ -193,6 +197,30 @@ internal static class ScrollCaptureChecks
         Reject(() => new ScrollCapture.Sequence(View(0,0,0,variant:"edge text")).Append(View(60,0,0,variant:"edge text")),
             "text near the edge is not a scrollbar");
 
+        // A compact spinner on a stationary, otherwise textured document
+        // does not replace the reference for the next real scroll.
+        static BitmapSource SmallUpdate(int offset, int span)
+        {
+            const int w = 160, h = 96;
+            var data = new byte[w*h*3];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int p = (y*w+x)*3;
+                data[p] = (byte)(y+offset);
+                if (y is >= 42 and < 54 && x >= 70 && x < 70+span) data[p+2] = 252;
+            }
+            var bitmap = BitmapSource.Create(w,h,96,96,PixelFormats.Bgr24,null,data,3*w);
+            bitmap.Freeze();
+            return bitmap;
+        }
+        var original = SmallUpdate(0,0);
+        var changing = new ScrollCapture.Sequence(original);
+        Reject(() => changing.Append(SmallUpdate(0,80)), "a broad changed region cannot count as an idle frame");
+        Require(!changing.Append(SmallUpdate(0,16)) && changing.Build() == original &&
+            changing.Append(SmallUpdate(48,0)) && changing.Height == 144,
+            "a small local refresh keeps the stationary reference for the next wheel step");
+
         foreach (bool english in new[] { false, true })
         {
             var overlay = new Snip(new Rectangle(40,40,480,320), english) { ShowActivated = false, Opacity = 0 };
@@ -205,9 +233,16 @@ internal static class ScrollCaptureChecks
                 var tools = (WrapPanel)canvas.Children.OfType<Border>().Single().Child;
                 var scroll = tools.Children.OfType<Button>().Single(b => b.Tag is Feature.Scroll);
                 if (english) scroll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                else overlay.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
-                    PresentationSource.FromVisual(overlay)!, 0, System.Windows.Input.Key.S)
-                    { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+                else
+                {
+                    // A routed synthetic S still inherits the physical keyboard's
+                    // modifiers. Never turn the fixture into a Ctrl+S save.
+                    for (int n = 0; n < 50 && Keyboard.Modifiers != ModifierKeys.None; ++n)
+                        await Task.Delay(20);
+                    Require(Keyboard.Modifiers == ModifierKeys.None, "fixture requires an unmodified S");
+                    overlay.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(overlay)!, 0, Key.S)
+                        { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                }
                 Require(overlay.Choice == new CaptureArea(area, CaptureMode.Scroll, Feature.Scroll) && !overlay.IsVisible,
                     "start scrolling from an existing selection without redrawing it");
             }

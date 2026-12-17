@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -11,20 +13,51 @@ internal static class CaptureFiles
 {
     // Keep the conventional bitmap for Win32 paste targets. Also supply the
     // original alpha in PNG form for editors that otherwise flatten it to black.
-    internal static DataObject ImageData(BitmapSource image)
+    private static MemoryStream? EncodeAlpha(BitmapSource image)
     {
         PictureTools.CheckSize(image.PixelWidth, image.PixelHeight);
-        var data = new DataObject();
-        data.SetImage(image);
         if (image.Format == System.Windows.Media.PixelFormats.Pbgra32 ||
             image.Format == System.Windows.Media.PixelFormats.Bgra32)
         {
             var png = new MemoryStream();
             WritePng(png, image);
             png.Position = 0;
-            data.SetData("PNG", png, false);
+            return png;
         }
+        return null;
+    }
+
+    private static DataObject Payload(BitmapSource image, MemoryStream? png)
+    {
+        var data = new DataObject();
+        data.SetImage(image);
+        if (png != null) data.SetData("PNG", png, false);
         return data;
+    }
+
+    internal static DataObject ImageData(BitmapSource image) => Payload(image, EncodeAlpha(image));
+
+    // Only frozen pixels cross threads. OLE and the final publish stay on the
+    // dispatcher. Plain BGR desktop captures require no extra conversion.
+    internal static async Task<DataObject> PrepareImageAsync(BitmapSource image)
+    {
+        if (!image.IsFrozen || image.Format == System.Windows.Media.PixelFormats.Bgr24)
+            return ImageData(image);
+        return Payload(image, await Task.Run(() => EncodeAlpha(image)));
+    }
+
+    [DllImport("user32.dll")] internal static extern uint GetClipboardSequenceNumber();
+
+    internal static async Task<bool> CopyImageAsync(BitmapSource image, Func<uint>? readSequence = null,
+        Action<DataObject>? publish = null)
+    {
+        readSequence ??= GetClipboardSequenceNumber;
+        var before = readSequence();
+        var data = await PrepareImageAsync(image);
+        if (before != readSequence()) return false;
+        if (publish == null) Clipboard.SetDataObject(data,true);
+        else publish(data);
+        return true;
     }
 
     internal static void CopyImage(BitmapSource image) => Clipboard.SetDataObject(ImageData(image), true);

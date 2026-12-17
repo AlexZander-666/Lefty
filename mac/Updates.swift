@@ -3,17 +3,59 @@ import CryptoKit
 
 private enum UpdateFailure: Error { case invalid, missingCLI, unavailable, exists }
 
-struct MacUpdate: Decodable {
+enum MacUpdateSource: Int, CaseIterable {
+    case mirror, github
+
+    func name(_ style: Appearance) -> String {
+        switch self {
+        case .mirror: return style.l("国内链接（镜像站）", "China mirror (GH-Proxy)")
+        case .github: return style.l("国外链接（GitHub）", "International (GitHub)")
+        }
+    }
+
+    func url(for package: MacUpdate?) throws -> URL {
+        let address: String
+        switch self {
+        case .mirror:
+            guard let package else { throw UpdateFailure.invalid }
+            address = "https://gh-proxy.com/https://github.com/\(ReleaseRequest.repository)/releases/download/\(package.tag)/\(package.name)"
+        case .github:
+            let endpoint = package.map { "/assets/\($0.id)" } ?? "?per_page=50"
+            address = "https://api.github.com/repos/\(ReleaseRequest.repository)/releases\(endpoint)"
+        }
+        guard let url = URL(string: address) else { throw UpdateFailure.invalid }
+        return url
+    }
+}
+
+struct MacUpdate {
+    let tag: String
     let id: Int64
     let name: String
     let size: Int64
-    let digest: String?
+    let digest: String
+
+    private struct Asset: Decodable {
+        let id: Int64
+        let name: String
+        let size: Int64
+        let digest: String?
+        let state: String?
+    }
+
+    private init(tag: String, asset: Asset, digest: String) {
+        self.tag = tag
+        self.id = asset.id
+        self.name = asset.name
+        self.size = asset.size
+        self.digest = digest
+    }
 
     private struct Release: Decodable {
         let tag_name: String
         let draft: Bool
         let prerelease: Bool
-        let assets: [MacUpdate]
+        let assets: [Asset]
     }
 
     private static func components(_ value: String) throws -> [Int] {
@@ -28,17 +70,42 @@ struct MacUpdate: Decodable {
     }
 
     static func available(in data: Data, current: String) throws -> MacUpdate? {
+        // Windows and Mac are released independently. GitHub's "latest" can
+        // point at a Windows-only tag even when a newer Mac build exists.
+        if let releases = try? JSONDecoder().decode([Release].self, from: data) {
+            let installed = try components(current)
+            var best: (numbers: [Int], release: Release)?
+            var ambiguous = false
+            for release in releases where !release.draft && !release.prerelease {
+                let tag = release.tag_name
+                let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+                guard let numbers = try? components(version),
+                      release.assets.contains(where: { $0.name == "Lefty-v\(version)-macos-universal.zip" }),
+                      installed.lexicographicallyPrecedes(numbers) else { continue }
+                if best?.numbers == numbers { ambiguous = true; continue }
+                guard (best?.numbers ?? installed).lexicographicallyPrecedes(numbers) else { continue }
+                best = (numbers, release)
+                ambiguous = false
+            }
+            guard let best else { return nil }
+            guard !ambiguous else { throw UpdateFailure.invalid }
+            return try verified(best.release, current: current)
+        }
         let release = try JSONDecoder().decode(Release.self, from: data)
+        return try verified(release, current: current)
+    }
+
+    private static func verified(_ release: Release, current: String) throws -> MacUpdate? {
         guard !release.draft, !release.prerelease else { throw UpdateFailure.invalid }
         let tag = release.tag_name
         let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         guard try components(current).lexicographicallyPrecedes(components(version)) else { return nil }
         let matches = release.assets.filter { $0.name == "Lefty-v\(version)-macos-universal.zip" }
-        guard matches.count == 1, let asset = matches.first, asset.id > 0, asset.size > 0,
+        guard matches.count == 1, let asset = matches.first, asset.state == "uploaded", asset.id > 0, asset.size > 0,
               asset.size <= 1_073_741_824, let digest = asset.digest, digest.hasPrefix("sha256:"),
-              digest.utf8.count == 71, digest.dropFirst(7).allSatisfy(\.isHexDigit)
+              digest.utf8.count == 71, digest.dropFirst(7).allSatisfy({ $0.isASCII && $0.isHexDigit })
         else { throw UpdateFailure.invalid }
-        return asset
+        return MacUpdate(tag: tag, asset: asset, digest: digest)
     }
 
     // Only publish a complete, verified ZIP. Stage on the same volume, outside Downloads.
@@ -64,7 +131,7 @@ struct MacUpdate: Decodable {
                 try output.write(contentsOf: chunk)
             }
             let actual = hash.finalize().map { String(format: "%02x", $0) }.joined()
-            guard count == size, digest?.lowercased() == "sha256:" + actual else { throw UpdateFailure.invalid }
+            guard count == size, digest.lowercased() == "sha256:" + actual else { throw UpdateFailure.invalid }
             try output.synchronize()
             try output.close()
         } catch {
@@ -79,9 +146,10 @@ struct MacUpdate: Decodable {
 
 // Inspect redirect responses ourselves. The package URL never comes from release metadata.
 final class UpdateRedirectPolicy: NSObject, URLSessionTaskDelegate {
-    static func allows(_ url: URL) -> Bool {
+    static func allows(_ url: URL, source: MacUpdateSource = .github) -> Bool {
         guard url.scheme == "https", url.user == nil, url.password == nil,
               url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+        guard source == .github else { return false }
         return ["release-assets.githubusercontent.com", "objects.githubusercontent.com",
                 "github-releases.githubusercontent.com"].contains(host)
     }
@@ -97,17 +165,16 @@ private enum ReleaseRequest {
     static let repository = "AlexZander-666/Lefty"
     enum Response { case checked(MacUpdate?), saved(URL) }
 
-    static func run(_ process: Process, current: String, package: MacUpdate?) async throws -> Response {
+    static func run(_ process: Process, current: String, package: MacUpdate?, source: MacUpdateSource) async throws -> Response {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = package == nil ? 30 : 900
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let endpoint = package.map { "assets/\($0.id)" } ?? "latest"
-        let api = "https://api.github.com/repos/\(repository)/releases/\(endpoint)"
-        guard var url = URL(string: api) else { throw UpdateFailure.invalid }
+        var url = try source.url(for: package)
         for hop in 0...3 {
             try Task.checkCancellation()
             var request = URLRequest(url: url)
@@ -118,12 +185,12 @@ private enum ReleaseRequest {
             defer { try? FileManager.default.removeItem(at: file) }
             try Task.checkCancellation()
             guard let http = response as? HTTPURLResponse else { throw UpdateFailure.unavailable }
-            if hop == 0 && [401, 403, 404, 429].contains(http.statusCode) {
+            if source == .github && hop == 0 && [401, 403, 404, 429].contains(http.statusCode) {
                 return try signedIn(process, current: current, package: package)
             }
             if [301, 302, 303, 307, 308].contains(http.statusCode) {
                 guard package != nil, let location = http.value(forHTTPHeaderField: "Location"),
-                      let next = URL(string: location), UpdateRedirectPolicy.allows(next) else { throw UpdateFailure.invalid }
+                      let next = URL(string: location), UpdateRedirectPolicy.allows(next, source: source) else { throw UpdateFailure.invalid }
                 url = next
                 continue
             }
@@ -151,9 +218,9 @@ private enum ReleaseRequest {
             throw UpdateFailure.missingCLI
         }
         process.executableURL = URL(fileURLWithPath: gh)
-        let endpoint = package.map { "assets/\($0.id)" } ?? "latest"
+        let endpoint = package.map { "/assets/\($0.id)" } ?? "?per_page=50"
         let accept = package == nil ? "application/vnd.github+json" : "application/octet-stream"
-        process.arguments = ["api", "--hostname", "github.com", "repos/\(repository)/releases/\(endpoint)", "-H", "Accept: \(accept)"]
+        process.arguments = ["api", "--hostname", "github.com", "repos/\(repository)/releases\(endpoint)", "-H", "Accept: \(accept)"]
         var env = ProcessInfo.processInfo.environment
         env["GH_PROMPT_DISABLED"] = "1"
         env["GH_NO_UPDATE_NOTIFIER"] = "1"
@@ -196,7 +263,7 @@ private enum ReleaseRequest {
 @MainActor
 final class UpdatePanel: NSWindowController, NSWindowDelegate {
     private static var active: UpdatePanel?
-    static func present(_ style: Appearance) {
+    static func present(_ style: Appearance, beside home: NSWindow) {
         if #available(macOS 14, *) { NSApp.activate() }
         else { NSApp.activate(ignoringOtherApps: true) }
         if active == nil {
@@ -204,6 +271,7 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
             active = UpdatePanel(style: style, current: current)
             active?.start()
         }
+        active?.window?.placeBeside(home)
         active?.window?.makeKeyAndOrderFront(nil)
     }
 
@@ -212,6 +280,7 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
     private let style: Appearance
     private let current: String
     private let status = NSTextField(wrappingLabelWithString: "")
+    let sourcePicker = StudioSegments(frame: NSRect(x: 20, y: 62, width: 424, height: 36))
     private let actionButton = StudioButton(frame: .zero)
     private let dismissButton = StudioButton(frame: .zero)
     private var package: MacUpdate?
@@ -241,8 +310,22 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
         status.frame = NSRect(x: 20, y: 64, width: 424, height: 74)
         for field in [heading, status] {
             field.textColor = style.ink
+            field.autoresizingMask = [.minYMargin]
             view.addSubview(field)
         }
+        sourcePicker.style = style
+        sourcePicker.labelScale = 15.0 / 13
+        sourcePicker.trackingMode = .selectOne
+        sourcePicker.segmentCount = MacUpdateSource.allCases.count
+        sourcePicker.segmentDistribution = .fillEqually
+        sourcePicker.setAccessibilityLabel(style.l("更新下载来源", "Update download source"))
+        for source in MacUpdateSource.allCases {
+            sourcePicker.setLabel(source.name(style), forSegment: source.rawValue)
+            sourcePicker.setToolTip(source.name(style), forSegment: source.rawValue)
+        }
+        sourcePicker.selectedSegment = MacUpdateSource.github.rawValue
+        sourcePicker.isHidden = true
+        view.addSubview(sourcePicker)
         func add(_ button: StudioButton, _ action: Selector, _ x: CGFloat, _ width: CGFloat) {
             button.frame = NSRect(x: x, y: 18, width: width, height: 32)
             button.style = style
@@ -261,9 +344,15 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
 
     private func display(_ text: String, _ action: String, busy: Bool = false) {
         status.stringValue = text
-        actionButton.title = action
+        let hasChoice = package != nil && saved == nil
+        if sourcePicker.isHidden == hasChoice {
+            window?.setContentSize(NSSize(width: 464, height: hasChoice ? 242 : 194))
+            sourcePicker.isHidden = !hasChoice
+        }
+        sourcePicker.isEnabled = hasChoice && !busy
+        actionButton.setSymbol(busy ? "hourglass" : saved != nil ? "folder" : package != nil ? "arrow.down.to.line" : "arrow.clockwise", label: action)
         actionButton.isEnabled = !busy
-        dismissButton.title = busy ? style.l("取消", "Cancel") : style.l("关闭", "Close")
+        dismissButton.setSymbol("xmark", label: busy ? style.l("取消", "Cancel") : style.l("关闭", "Close"))
     }
 
     func offer(_ update: MacUpdate) {
@@ -278,13 +367,15 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
         guard job == nil else { return }
         if let saved { NSWorkspace.shared.activateFileViewerSelecting([saved]); return }
         let candidate = package
+        guard let selected = MacUpdateSource(rawValue: sourcePicker.selectedSegment) else { return }
+        let source: MacUpdateSource = candidate == nil ? .github : selected
         let version = current
         let request = Process()
         process = request
         display(candidate == nil ? style.l("正在检查 GitHub 正式版…", "Checking GitHub for stable releases…") :
                 style.l("正在下载并校验更新包…", "Downloading and verifying the update…"), style.l("请稍候", "Working…"), busy: true)
         let task = Task.detached(priority: .utility) {
-            try await ReleaseRequest.run(request, current: version, package: candidate)
+            try await ReleaseRequest.run(request, current: version, package: candidate, source: source)
         }
         job = task
         Task {
@@ -312,6 +403,9 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
                 package = nil
                 display(style.l("无法验证 Mac 更新包的来源、版本或 SHA-256，已停止下载。",
                                 "Could not verify the package source, version or SHA-256. Download stopped."), retry)
+            case .failure where source == .mirror:
+                display(style.l("镜像下载失败。请检查网络和下载目录，或手动选择 GitHub。",
+                                "Mirror download failed. Check the network and Downloads folder or select GitHub."), retry)
             case .failure:
                 display(style.l("无法获取更新，请检查网络和下载目录。私有仓库需要已登录且有权限的 GitHub CLI。",
                                 "Check the network and Downloads folder. Private releases require a signed-in GitHub CLI with access."), retry)

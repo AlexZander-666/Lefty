@@ -55,14 +55,19 @@ public partial class Desk : Window
     internal event Action<AppearanceProfile>? ProfileChanged;
     internal event Action? TourRequested;
     internal event Action? UpdatesRequested;
-    internal bool IsModal => studio != null || busy;
+    private TipWindow? tips;
+    private FileSearchWindow? fileSearch;
+    internal bool IsModal => busy;
 
     public Desk() : this(AppearanceProfile.Default) { }
+
+    partial void AddTranslation();
 
     internal Desk(AppearanceProfile initial)
     {
         profile = initial;
         InitializeComponent();
+        AddTranslation();
         WheelScroll.Attach(ResultScroll);
         WheelScroll.Attach(FavoriteScroll);
         Shortcuts = initial.Shortcuts ?? KeyMap.Default;
@@ -88,8 +93,7 @@ public partial class Desk : Window
         {
             if (IsVisible && IsActive && !IsKeyboardFocusWithin && !Drawer.IsVisible && !IsModal) Editor.Focus();
         }));
-        Translation.IsVisibleChanged += (_, _) => FitEditor();
-        foreach (FrameworkElement part in new FrameworkElement[] { Header, CornerButtons, Drawer, Voice, Translation, Feedback, BindingRow, TypingRow, DefaultBar })
+        foreach (FrameworkElement part in new FrameworkElement[] { Header, CornerButtons, Drawer, Voice, Feedback, BindingRow, TypingRow, DefaultBar })
             part.SizeChanged += (_, _) => FitEditor();
         RefreshTarget();
         SizeChanged += (_, _) => KeepOnScreen();
@@ -116,8 +120,7 @@ public partial class Desk : Window
 
     internal void DispatchShortcut(int shortcut)
     {
-        if (CancelTyping()) return;
-        if (studio != null) { if (studio.IsVisible) studio.Activate(); return; }
+        if (shortcut == 'L' && CancelTyping()) return;
         if (busy) return;
         if (waiting) { EndPick(); Reveal(); Inform("已取消选择。"); return; }
         switch (shortcut)
@@ -135,9 +138,7 @@ public partial class Desk : Window
 
     internal void Reveal()
     {
-        CancelTyping();
-        if (studio != null) { if (studio.IsVisible) studio.Activate(); return; }
-        if (busy) return;
+        if (busy && !selectingScreen) return;
         if (waiting) EndPick();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
@@ -156,7 +157,8 @@ public partial class Desk : Window
         if (More.ContextMenu != null) More.ContextMenu.IsOpen = false;
         CancelTyping();
         if (waiting) EndPick();
-        CloseDrawer();
+        if (Drawer.Visibility != Visibility.Collapsed || capture != null || captureOcr != null || recognitionJob != null)
+            CloseDrawer();
         Hide();
     }
 
@@ -164,6 +166,9 @@ public partial class Desk : Window
     {
         if (quitting) return;
         quitting = true;
+        studio?.Close();
+        fileSearch?.Close();
+        tips?.Close();
         independentOcr?.Cancel();
         ScrollCapture.StopAll();
         RegionRecorder.StopAll();
@@ -183,14 +188,14 @@ public partial class Desk : Window
 
     private void ToggleVoice()
     {
-        if (busy || quitting || studio != null || composing) return;
+        if (busy || quitting || composing) return;
         if (!Voice.Active) PrepareVoiceSettings();
         Voice.Toggle();
     }
 
     internal void PrepareVoiceSettings()
     {
-        Voice.Cancel();
+        Voice.FinishRecording();
         CancelTyping();
         if (waiting) EndPick();
         CloseDrawer();
@@ -199,7 +204,6 @@ public partial class Desk : Window
 
     private void OpenVoiceSettings()
     {
-        CloseDrawer();
         Voice.OpenSettings();
     }
 
@@ -274,16 +278,10 @@ public partial class Desk : Window
     {
         if (IsModal || quitting) return;
         if (waiting) EndPick();
-        CancelTyping();
-        Voice.Cancel();
-        busy = true;
-        try { new TipWindow(this, appearance).ShowDialog(); }
-        finally
-        {
-            busy = false;
-            RefreshTarget();
-            if (IsVisible && !quitting) Editor.Focus();
-        }
+        if (tips != null) { tips.BringForward(); return; }
+        tips = new TipWindow(this, appearance);
+        tips.Closed += (_, _) => tips = null;
+        tips.ShowBeside(this);
     }
     private void HelpClick(object sender, RoutedEventArgs e) => ShowHelp();
     private void DismissClick(object sender, RoutedEventArgs e) { CloseDrawer(); Editor.Focus(); }
@@ -306,7 +304,7 @@ public partial class Desk : Window
         if (Tools.IsVisible || ocrTiles != null || CaptureActions.IsVisible) CloseDrawer();
         // Editing changes the layout and action availability, not the target
         // label, accessible name or shortcut hint.
-        RefreshDraftActions();
+        RefreshDraftActions(textChanged: true);
     }
     private void SelectionChanged(object sender, RoutedEventArgs e)
     {
@@ -352,9 +350,8 @@ public partial class Desk : Window
         RefreshFavorites();
         UpdateToggleIcons();
         Voice.Configure(appearance.English, Shortcuts.Hint(Feature.Voice));
-        string toggle = Shortcuts.Hint(Feature.Desk);
-        FoldButton.ToolTip = FindResource("Text.HideHint") + (toggle.Length == 0 ? "" : "  " + toggle);
-        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(FoldButton, toggle);
+        SymbolButtons.Show(StopTyping, "■", (string)FindResource("Text.Stop"));
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(FoldButton, Shortcuts.Hint(Feature.Desk));
         CaptureHint(PinCapture, Feature.PinCapture, "Text.PinCapture");
         CaptureHint(CopyPicture, Feature.CopyCapture, "Text.CopyCapture");
         CaptureHint(CopyFull, Feature.CopyFull, "Text.CopyFull");
@@ -364,8 +361,12 @@ public partial class Desk : Window
         {
             string name = Label(feature);
             string keys = Shortcuts.Hint(feature);
-            button.Content = keys.Length == 0 ? name : name + "  " + KeyLabel(feature);
-            button.ToolTip = (string)FindResource(resource) + (keys.Length == 0 ? "" : "  " + keys);
+            string hint = (name == Features.DefaultName(feature, appearance.English) ? (string)FindResource(resource) : name)
+                + (keys.Length == 0 ? "" : "  " + keys);
+            button.Content = name;
+            button.ContextMenu = FeatureOptions(feature);
+            FeatureIcons.Apply(button,feature,name,hint,"");
+            button.ToolTip = hint;
             System.Windows.Automation.AutomationProperties.SetName(button, name);
             System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, keys);
         }
@@ -397,9 +398,10 @@ public partial class Desk : Window
         RefreshDraftActions();
     }
 
-    private void RefreshDraftActions()
+    private void RefreshDraftActions(bool textChanged = false)
     {
-        FitEditor();
+        // With a manual size, only the expandable OCR drawer depends on draft height.
+        if (!textChanged || manualSize == null || SelectionActions.IsVisible) FitEditor();
         Write.IsEnabled = Shortcuts.Enabled(Feature.Deliver) && target != null && Editor.Text.Length > 0 && !waiting && !busy && !Voice.Active;
         UpdateTargetButtons();
     }
@@ -413,7 +415,7 @@ public partial class Desk : Window
     private void PickClick(object sender, RoutedEventArgs e) => StartPick();
     internal void StartPick()
     {
-        Voice.Cancel();
+        Voice.FinishRecording();
         CancelTyping();
         if (waiting) { EndPick(); Inform("已取消选择。"); return; }
         CloseDrawer();

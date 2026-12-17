@@ -67,16 +67,19 @@ enum DraftShape: Codable, Equatable {
         }
         switch self {
         case .round:
-            let radius = min(20, rect.height * 0.09)
+            let radius = min(25, rect.height * 0.13)
             return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         case .oval:
             return NSBezierPath(ovalIn: rect)
         case .bubble:
             let p = NSBezierPath()
             p.move(to: point(0.06, 0.16))
-            p.line(to: point(0.18, 0.16))
-            p.line(to: point(0.18, 0))
-            p.line(to: point(0.29, 0.16))
+            p.line(to: point(0.16, 0.16))
+            p.curve(to: point(0.18, 0.12), controlPoint1: point(0.175, 0.16), controlPoint2: point(0.18, 0.15))
+            p.line(to: point(0.18, 0.04))
+            p.curve(to: point(0.21, 0.03), controlPoint1: point(0.18, 0.005), controlPoint2: point(0.19, 0))
+            p.line(to: point(0.28, 0.14))
+            p.curve(to: point(0.31, 0.16), controlPoint1: point(0.29, 0.155), controlPoint2: point(0.295, 0.16))
             p.line(to: point(0.94, 0.16))
             p.curve(to: point(1, 0.27), controlPoint1: point(0.98, 0.16), controlPoint2: point(1, 0.19))
             p.line(to: point(1, 0.89))

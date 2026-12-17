@@ -12,13 +12,16 @@ internal partial class ShortcutEditor : Window
 {
     private readonly Func<KeyMap, string?> apply;
     private readonly Appearance style;
-    private readonly KeyMap initial;
+    private KeyMap initial;
     private Chord? warnedConflict;
     private bool favorites;
     private Button? recording;
-    private string previous = "";
+    private string previous = "", previousName = "";
     private Feature action;
     internal KeyMap Value { get; private set; }
+    private readonly Dictionary<Feature, ContextMenu> featureMenus = new();
+    internal event Action<Feature>? RenameRequested;
+    internal Appearance CurrentStyle => style;
 
     internal ShortcutEditor(Appearance style, KeyMap initial, Func<KeyMap, string?> apply, bool favorites = false)
     {
@@ -29,12 +32,14 @@ internal partial class ShortcutEditor : Window
         WheelScroll.Attach(ListScroll);
         Footer.SizeChanged += (_, _) => FitActions();
         Palette.Apply(this, style);
-        KeysPage.Content = Label(Feature.Shortcuts);
-        PinsPage.Content = Label(Feature.Favorites);
+        UpdateTabs();
         Reset.Content = L("恢复默认", "Reset to defaults");
         ClearPins.Content = L("清空常用", "Clear favorites");
-        ClearFilter.ToolTip = L("清除搜索", "Clear search");
-        AutomationProperties.SetName(ClearFilter, (string)ClearFilter.ToolTip);
+        SymbolButtons.Show(Reset, "↺");
+        SymbolButtons.Show(ClearPins, "☆");
+        SymbolButtons.Show(ClearFilter, "×", L("清除搜索", "Clear search"));
+        SymbolButtons.Show(Cancel, "×");
+        SymbolButtons.Show(Apply, "✓");
         Prompt.Text = L("搜新名、原名或快捷键", "Search names or hotkeys");
         AutomationProperties.SetName(Filter, Prompt.Text);
         NoResults.Text = L("没有找到匹配的功能。", "No matching actions.");
@@ -51,9 +56,86 @@ internal partial class ShortcutEditor : Window
     }
 
     private string L(string zh, string en) => style.English ? en : zh;
-    private string Label(Feature feature) => Features.Name(feature, style.English);
+    private string Label(Feature feature) => Value.Label(feature, style.English);
     private string Details(Feature feature) =>
         Features.Description(feature, style.English) + " · " + Features.Scope(feature, style.English);
+
+    private ContextMenu OptionsFor(Feature feature)
+    {
+        if (!featureMenus.TryGetValue(feature, out var menu))
+        {
+            menu = FeatureMenu.Create(style, feature, (f, command) =>
+            {
+                if (command == FeatureEdit.Shortcut) RecordShortcut(f);
+                else RenameRequested?.Invoke(f);
+            });
+            featureMenus.Add(feature, menu);
+        }
+        return menu;
+    }
+
+    private void UpdateTabs()
+    {
+        KeysPage.Content = Label(Feature.Shortcuts);
+        PinsPage.Content = Label(Feature.Favorites);
+        FeatureIcons.Apply(KeysPage, Feature.Shortcuts, (string)KeysPage.Content, Details(Feature.Shortcuts), "");
+        FeatureIcons.Apply(PinsPage, Feature.Favorites, (string)PinsPage.Content, Details(Feature.Favorites), "");
+        KeysPage.ContextMenu = OptionsFor(Feature.Shortcuts);
+        PinsPage.ContextMenu = OptionsFor(Feature.Favorites);
+        Title = (string)(favorites ? PinsPage : KeysPage).Content;
+    }
+
+    internal void SyncNames(KeyMap current)
+    {
+        // Rename has its own Save button. Cancelling unrelated key edits must not undo it.
+        StopRecording();
+        initial = initial with { ChineseLabels = current.ChineseLabels, EnglishLabels = current.EnglishLabels };
+        Value = Value with { ChineseLabels = current.ChineseLabels, EnglishLabels = current.EnglishLabels };
+        UpdateTabs();
+        BuildRows();
+    }
+
+    internal void RecordShortcut(Feature feature)
+    {
+        if (!Features.Available(feature)) return;
+        StopRecording();
+        RevealPage(false);
+        Filter.Clear();
+        var row = FeatureRows.Single(r => Equals(r.Tag, feature));
+        var key = row.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single(b => b.Tag is "bind0");
+        key.Focus();
+        BeginRecording(key, feature);
+    }
+
+    internal void RevealPage(bool showPins)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (favorites != showPins) SelectPage(showPins);
+        Activate();
+    }
+
+    internal void SyncLayout(KeyMap latest)
+    {
+        // Home drags commit immediately. Merge only those changes into the pending
+        // settings so neither Apply nor Cancel can undo a move made on Home.
+        var before = initial;
+        initial = latest;
+        var pins = Value.Pins.Except(before.Pins.Except(latest.Pins)).Union(latest.Pins.Except(before.Pins)).ToArray();
+        Value = Value with
+        {
+            HeaderOrder = latest.HeaderOrder == before.HeaderOrder ? Value.HeaderOrder : latest.HeaderOrder,
+            HomeOrder = latest.HomeOrder == before.HomeOrder ? Value.HomeOrder : latest.HomeOrder,
+            MoreOrder = latest.MoreOrder == before.MoreOrder ? Value.MoreOrder : latest.MoreOrder,
+            IconPositions = latest.IconPositions == before.IconPositions ? Value.IconPositions : latest.IconPositions,
+            InHeader = latest.InHeader == before.InHeader ? Value.InHeader : latest.InHeader,
+            InMore = latest.InMore == before.InMore ? Value.InMore : latest.InMore,
+            FromMore = latest.FromMore == before.FromMore ? Value.FromMore : latest.FromMore,
+            KeptInMore = latest.KeptInMore
+        };
+        if (latest.Pins.SequenceEqual(before.Pins)) return;
+        Value = Value.WithPins(pins);
+        if (favorites) BuildRows();
+    }
 
     internal void RestoreFeature(Feature feature)
     {
@@ -77,10 +159,15 @@ internal partial class ShortcutEditor : Window
         PinActions.Visibility = favorites ? Visibility.Visible : Visibility.Collapsed;
         FitActions();
         RemoveUnused.Content = Value.Removed ? L("恢复全部功能", "Restore all features") : L("移除不常用", "Remove unused");
-        AutomationProperties.SetHelpText(KeysPage, L("点组合键替换，点 × 清除。长按多选。",
-            "Select an action to set or replace its shortcut. Use × to clear it. Hold to select rows."));
-        AutomationProperties.SetHelpText(PinsPage, L("点星标切换常用，长按多选，跨线拖动可换组。",
-            "Star favorites. Hold to select and drag across the divider."));
+        SymbolButtons.Show(RemoveUnused, Value.Removed ? "↩" : "🗑");
+        var gestures = L("Shift 连选，Ctrl 点选或取消，Ctrl+Shift 追加范围，单击退出多选。",
+            "Shift selects a range. Ctrl toggles a row. Ctrl+Shift adds a range. Click without modifiers to exit selection.");
+        SelectedCount.ToolTip = gestures;
+        AutomationProperties.SetHelpText(DoneSelecting,gestures);
+        AutomationProperties.SetHelpText(KeysPage, L("点组合键替换，点 × 清除。按住左键划过功能名可多选，松开后拖动选中项排序。",
+            "Select an action to set or replace its shortcut. Use × to clear it. Drag across names to select rows. Release and drag the selection to reorder. ") + gestures);
+        AutomationProperties.SetHelpText(PinsPage, L("标星后独立工具显示在首页，取消标星则收进更多。按住左键划过功能名可多选，松开后拖动选中项跨线换组。",
+            "Star standalone tools to show them on Home. Unstar to move them to More. Drag across names to select rows. Release and drag the selection across the divider to move it. ") + gestures);
         Filter.Clear();
         BuildRows();
         ListScroll.ScrollToTop();
@@ -88,7 +175,7 @@ internal partial class ShortcutEditor : Window
 
     private void FitActions()
     {
-        bool compact = favorites && Footer.ActualWidth < (style.English ? 400 : 325);
+        bool compact = favorites && Footer.ActualWidth < 220;
         Grid.SetColumnSpan(PinActions, compact ? 2 : 1);
         Grid.SetColumn(DialogActions, compact ? 0 : 1);
         Grid.SetColumnSpan(DialogActions, compact ? 2 : 1);
@@ -98,6 +185,7 @@ internal partial class ShortcutEditor : Window
 
     private void BuildRows()
     {
+        CancelGesture();
         Rows.Children.Clear();
         var pins = Value.Pins;
         ClearPins.IsEnabled = pins.Length != 0;
@@ -144,7 +232,7 @@ internal partial class ShortcutEditor : Window
         {
             if (!initial.Enabled(feature))
                 scope += index < 0 ? L(" · 已移除，点星标恢复", " · Removed, star to restore") : L(" · 待恢复", " · Will restore");
-            else if (index < 0)
+            else if (!Value.Enabled(feature))
                 scope += L(" · 待移除", " · Will remove");
         }
         string keys = Value.Hint(feature);
@@ -175,7 +263,8 @@ internal partial class ShortcutEditor : Window
                 (ordered[next], ordered[index]) = (ordered[index], ordered[next]);
                 Value = Value.WithPins(ordered) with
                 {
-                    HomeOrder = Value.HomeOrder == null ? null : ordered.Union(Value.HomeOrder).ToArray()
+                    HomeOrder = Value.HomeOrder == null ? null : ordered.Union(Value.HomeOrder).ToArray(),
+                    HeaderOrder = Value.HeaderOrder == null ? null : ordered.Union(Value.HeaderOrder).ToArray()
                 };
                 BuildRows();
                 if (!IsVisible) return;
@@ -213,6 +302,7 @@ internal partial class ShortcutEditor : Window
         row.Children.Add(choices);
         string text = keys.Length == 0 ? L("设置快捷键", "Assign") : keys[0].ToString();
         var key = ActionButton("bind0", text, name + " · " + text);
+        if (keys.Length == 0) SymbolButtons.Show(key, "⌨", (string)key.ToolTip);
         key.Click += (_, _) => BeginRecording(key, feature);
         key.LostKeyboardFocus += (_, _) => { if (recording == key) StopRecording(); };
         key.MinWidth = 92;
@@ -228,7 +318,7 @@ internal partial class ShortcutEditor : Window
         {
             var remove = ActionButton("remove0", "×", L("清除快捷键 · ", "Clear shortcut · ") + name + " · " + text,
                 () => SetKey(feature, null));
-            remove.FontSize = 16;
+            SymbolButtons.Show(remove, "×", (string)remove.ToolTip);
             remove.SetResourceReference(ForegroundProperty, "Secondary");
             choices.Children.Add(remove);
         }
@@ -297,7 +387,6 @@ internal partial class ShortcutEditor : Window
                 Matches("动嘴不动手") || Matches("Speech to text"),
             Feature.Translate => Matches("翻译") || Matches("中英互译") || Matches("说人话") || Matches("Translation"),
             Feature.FileSearch => Matches("查找文件") || Matches("上哪儿找去") || Matches("文件去哪了") || Matches("File search"),
-            Feature.Uninstall => Matches("卸载软件"),
             Feature.Entry => Matches("随手一记") || Matches("Quick entry"),
             Feature.Recent => Matches("刚写了啥") || Matches("最近快写"),
             Feature.Save => Matches("存好顺便抄") || Matches("Save & Copy"),
@@ -319,7 +408,8 @@ internal partial class ShortcutEditor : Window
         foreach (var row in FeatureRows)
         {
             var feature = (Feature)row.Tag;
-            bool visible = query.Length == 0 || Matches(Features.Name(feature, false)) || Matches(Features.Name(feature, true))
+            bool visible = query.Length == 0 || Matches(Value.Label(feature, false)) || Matches(Value.Label(feature, true))
+                || Matches(Features.DefaultName(feature, false)) || Matches(Features.DefaultName(feature, true))
                 || Matches(Features.Description(feature, false)) || Matches(Features.Description(feature, true))
                 || Alias(feature) || Matches(Features.Scope(feature, false)) || Matches(Features.Scope(feature, true))
                 || Value.KeysFor(feature).Any(key => Matches(key.ToString()));
@@ -338,8 +428,11 @@ internal partial class ShortcutEditor : Window
         StopRecording();
         if (cancel) return;
         (recording, action, previous) = (button, feature, (string)button.Content);
+        previousName = AutomationProperties.GetName(button);
+        button.ClearValue(ContentControl.ContentTemplateProperty);
         button.Content = L("按下组合键…", "Press keys…");
-        AutomationProperties.SetName(button, Label(feature) + " · " + L("按下组合键…", "Press keys…"));
+        button.ToolTip = Label(feature) + " · " + button.Content;
+        AutomationProperties.SetName(button, (string)button.ToolTip);
         button.SetResourceReference(BackgroundProperty, "Accent");
         button.SetResourceReference(ForegroundProperty, "OnAccent");
         UpdateStatus();
@@ -353,7 +446,9 @@ internal partial class ShortcutEditor : Window
         var button = recording;
         recording = null;
         button.Content = previous;
-        AutomationProperties.SetName(button, (string)button.ToolTip);
+        button.ToolTip = previousName;
+        AutomationProperties.SetName(button, previousName);
+        if (Value.KeysFor(action).Length == 0) SymbolButtons.Show(button, "⌨", previousName);
         button.SetResourceReference(BackgroundProperty, "Layer");
         button.ClearValue(ForegroundProperty);
         UpdateStatus();
@@ -412,8 +507,8 @@ internal partial class ShortcutEditor : Window
         }
         if (!chord.Valid)
         {
-            Message.Text = L("请用 Ctrl 或 Alt 加字母、数字或 F1–F24（F12 除外）。",
-                "Use Ctrl or Alt with a letter, number or F1–F24 (except F12).");
+            Message.Text = L("请用 Ctrl 或 Alt 加字母、数字、空格或 F1–F24（F12 除外）。",
+                "Use Ctrl or Alt with a letter, number, Space or F1–F24 (except F12).");
             return true;
         }
         SetKey(action, chord);
@@ -445,10 +540,18 @@ internal partial class ShortcutEditor : Window
             if (IsVisible) Confirmation.Notify(this, style, Message.Text);
             return false;
         }
-        if (proposed.Removed && (!initial.Removed || initial.Pins.Any(f => !proposed.Enabled(f))) &&
-            !Confirmation.Ask(this, style, L("未标星的功能和快捷键会停用，并卸载对应独立组件。是否继续？",
-                "Unstarred features and shortcuts will be disabled and their separate components uninstalled. Continue?"),
-                L("移除不常用", "Remove unused"))) return false;
+        if (proposed.Removed && (!initial.Removed || Features.All.Any(f => initial.Enabled(f) && !proposed.Enabled(f))))
+        {
+            var required = string.Join(L("、", ", "), proposed.Pins.Except(Value.Pins).Select(Label));
+            string notice = required.Length == 0 ? "" :
+                L($"为保持常用功能可用，将一并标星「{required}」。\n", $"Your favorites also need {required}. These tools will be starred too.\n");
+            notice += proposed.KeptInMore is { Length: > 0 }
+                ? L("已拖入更多的功能会保留。本次移除的功能和快捷键会停用，并卸载对应独立组件。是否继续？",
+                    "Tools dragged into More will stay available. Disable the newly removed tools and shortcuts and uninstall their separate components?")
+                : L("未标星的功能和快捷键会停用，并卸载对应独立组件。是否继续？",
+                    "Unstarred features and shortcuts will be disabled and their separate components uninstalled. Continue?");
+            if (!Confirmation.Ask(this, style, notice, L("移除不常用", "Remove unused"))) return false;
+        }
         string? failure = apply(proposed);
         Message.Text = failure ?? "";
         if (failure == null) Value = proposed;
@@ -458,7 +561,7 @@ internal partial class ShortcutEditor : Window
 
     private void ApplyClick(object sender, RoutedEventArgs e)
     {
-        if (TryApply(sender == RemoveUnused)) DialogResult = true;
+        if (TryApply(sender == RemoveUnused)) Close();
     }
 
     private void DragHeader(object sender, MouseButtonEventArgs e)
@@ -470,7 +573,10 @@ internal partial class ShortcutEditor : Window
 
     private void FilterChanged(object sender, TextChangedEventArgs e)
     {
-        EndSelection();
+        // UpdateFilter refreshes every row after applying the new visibility.
+        CancelGesture();
+        selectedRows.Clear();
+        selectionAnchor = null;
         UpdateFilter();
         ListScroll.ScrollToTop();
     }
@@ -483,13 +589,16 @@ internal partial class ShortcutEditor : Window
 
     private KeyMap ResetKeys()
     {
-        var reset = KeyMap.Default.WithPins(Value.Pins).WithRemoval(Value.Removed) with
+        var reset = KeyMap.Default with
         {
+            ChineseLabels = Value.ChineseLabels, EnglishLabels = Value.EnglishLabels,
+            Favorites = Value.Favorites, Removed = Value.Removed,
             HomeOrder = Value.HomeOrder, HeaderOrder = Value.HeaderOrder, IconPositions = Value.IconPositions,
-            InMore = Value.InMore, FromMore = Value.FromMore, InHeader = Value.InHeader, FavoriteOrder = Value.FavoriteOrder
+            InMore = Value.InMore, FromMore = Value.FromMore, InHeader = Value.InHeader, FavoriteOrder = Value.FavoriteOrder,
+            KeptInMore = Value.KeptInMore, MoreOrder = Value.MoreOrder
         };
         if (Features.TranslationAvailable) return reset;
-        reset = reset with { Favorites = Value.Favorites, ShortcutOrder = KeepTranslationSlot(Value.ShortcutOrder, null) };
+        reset = reset with { ShortcutOrder = KeepTranslationSlot(Value.ShortcutOrder, null) };
         if (Value.Bindings == null || !Value.Bindings.TryGetValue(Feature.Translate, out var parked)) return reset;
         reset = reset.WithKeys(Feature.Translate, parked);
         // A Full user may have reassigned several keys in a chain to make

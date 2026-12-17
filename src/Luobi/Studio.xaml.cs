@@ -9,12 +9,14 @@ namespace Luobi;
 internal partial class Studio : Window
 {
     internal Appearance Result { get; private set; }
+    internal bool Accepted { get; private set; }
     private readonly List<Appearance> history = new();
 
     internal Studio(Appearance initial)
     {
         Result = initial;
         InitializeComponent();
+        Cancel.Click += (_, _) => Close();
         SizeChanged += (_, e) =>
         {
             bool compact = e.NewSize.Width < 550;
@@ -25,8 +27,14 @@ internal partial class Studio : Window
         };
         AppearancePreview.Data = FeatureIcons.For(Feature.Appearance);
         PinPreview.Data = FeatureIcons.For(Feature.Pin);
-        if (Features.TranslationAvailable) TranslationPreview.Data = FeatureIcons.For(Feature.Translate);
-        else TranslationPreview.Visibility = Visibility.Collapsed;
+#if !LEFTY_LITE
+        var translation = new System.Windows.Shapes.Path
+        {
+            Data = FeatureIcons.For(Feature.Translate), Style = (Style)Resources["Glyph"], Stretch = Stretch.Uniform
+        };
+        RegisterName("TranslationPreview", translation);
+        ((Panel)PinPreview.Parent).Children.Add(translation);
+#endif
         TypingPreview.Data = FeatureIcons.For(Feature.StartTyping);
         VoicePreview.Data = FeatureIcons.For(Feature.Voice);
         CapturePreview.Data = FeatureIcons.For(Feature.Scan);
@@ -53,6 +61,13 @@ internal partial class Studio : Window
     private void Refresh()
     {
         Palette.Apply(this, Result);
+        FeatureIcons.SetHeading(AppearanceHeader, Feature.Appearance, Features.Name(Feature.Appearance,Result.English));
+        SymbolButtons.Show(Reset, "↺");
+        SymbolButtons.Show(LightMode, "☀");
+        SymbolButtons.Show(DarkMode, "☾");
+        SymbolButtons.Show(IvoryMode, "◐");
+        SymbolButtons.Show(Cancel, "×");
+        SymbolButtons.Show(Apply, "✓");
         Resources["Subtle"] = Resources["Secondary"];
         Resources["Wash"] = Resources["Layer"];
         Chinese.Background = Result.English ? Brushes.Transparent : (Brush)Resources["Paper"];
@@ -83,5 +98,9 @@ internal partial class Studio : Window
     private void ResetClick(object sender, RoutedEventArgs e) =>
         Change(Result with { Dark = false, Ivory = false, Accent = Appearance.Default.Accent });
 
-    private void ApplyClick(object sender, RoutedEventArgs e) => DialogResult = true;
+    private void ApplyClick(object sender, RoutedEventArgs e)
+    {
+        Accepted = true;
+        Close();
+    }
 }

@@ -10,6 +10,12 @@ internal static partial class Checks
 {
     private static async Task TypingChecks(Desk panel)
     {
+        var confirm = KeyMap.Default.Simulate;
+        const int ctrl5 = (0x35 << 16) | 2;
+        Expect(confirm.MatchesHotkey(ctrl5) && !confirm.MatchesHotkey(ctrl5 | 4) &&
+            !confirm.MatchesHotkey((0x47 << 16) | 2) && !confirm.MatchesHotkey(0) &&
+            !default(Chord).MatchesHotkey(0) && !confirm.MatchesHotkey(ctrl5 | 0x4000),
+            "typing confirmation requires its exact virtual key and modifiers, without registration-only flags");
         const string sample = "草稿🌙abc";
         Expect(SimulatedTyping.Rejection(sample) == null, "single-line simulated typing available by default");
         Expect(SimulatedTyping.Rejection("甲\r\n\r\n乙\n丙\r丁\u2028字\u2029") == null,
@@ -30,13 +36,33 @@ internal static partial class Checks
             Task SelectField(string kind) => FocusReceiver(child, window, kind, "focused " + kind + " fixture");
 
             await SelectField("edit");
+            const string resumeDraft = "abcdefghijklmno";
+            var checkpoint = new SimulatedTyping.Progress();
+            var partial = SimulatedTyping.Run(resumeDraft,window,default,checkpoint);
+            for (int n = 0; n < 200 && !partial.IsCompleted && checkpoint.Sent < 2; ++n) await Task.Delay(12);
+            checkpoint.PauseRequested = true;
+            var paused = await partial;
+            Expect(paused == "" && checkpoint.Paused && checkpoint.Offset == checkpoint.Sent &&
+                checkpoint.Offset > 0 && checkpoint.Offset < resumeDraft.Length,
+                "a capture handoff stops at the next verified character boundary");
+            checkpoint.PauseRequested = checkpoint.Paused = false;
+            Expect(await SimulatedTyping.Run(resumeDraft,window,default,checkpoint) == "",
+                "explicit reconfirmation continues only the verified suffix");
+            await CheckText("甲" + resumeDraft + "乙");
+            await SelectField("reset");
+            Expect((await SimulatedTyping.Run(resumeDraft,window,default,checkpoint)).Contains("停止"),
+                "a changed target after capture cannot receive the rest of an old draft");
+            await CheckText("甲乙");
             const string lines = "A\r\n\r\n中\n🌙\rC\u2028末\u2029";
             async Task<string> Multiline() => await Task.Run(() => SimulatedTyping.Run(lines, window, default));
             async Task CheckText(string expected)
             {
                 child.StandardInput.WriteLine("check-lines");
                 string reply = await Read() ?? "";
-                Expect(reply == "0:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(expected)),
+                var reference = "0:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(expected));
+                if (reply != reference)
+                    Console.WriteLine($"Synthetic receiver: noEnter={reply.StartsWith("0:",StringComparison.Ordinal)}, expectedSize={reply.Length == reference.Length}, foreground={Native.GetForegroundWindow() == window}");
+                Expect(reply == reference,
                     "exact text, selection, empty lines and zero Enter key events");
             }
             await SelectField("single");
@@ -106,7 +132,7 @@ internal static partial class Checks
             Expect(panel.HandleKey(key, ModifierKeys.Control, repeat: true) == (key != Key.Q || Features.TranslationAvailable) &&
                 !panel.HandleKey(key, ModifierKeys.Control, imeActive: true) && !panel.Drawer.IsVisible &&
                 panel.Editor.SelectedText == "替换", "local shortcuts leave the selection intact during composition " + key);
-        Expect(!panel.HandleKey(Key.F, ModifierKeys.Control) && !panel.Drawer.IsVisible &&
+        Expect(!panel.HandleKey(Key.D5, ModifierKeys.Control) && !panel.Drawer.IsVisible &&
             panel.Editor.SelectedText == "替换", "confirmation is not an editor shortcut");
         panel.Editor.SelectedText = "你好，Lefty";
         Expect(panel.Editor.Text == "甲你好，Lefty乙", "mixed text replaces selection in native editor");

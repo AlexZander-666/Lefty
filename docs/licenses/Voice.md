@@ -1,10 +1,12 @@
 # 左助 1.3 可选语音组件 · Optional voice packs
 
-普通输入、取词、截图均无需语音包。通过应用下载或导入下表所列原始文件，不要改名、解压或混用不同版本。安装一份对应平台的引擎和所需模型即可。模型优先使用 HF Mirror 国内镜像，原站为 Hugging Face，Windows C# 版引擎优先通过 [GH-Proxy](https://gh-proxy.com/) 获取 GitHub 发布的原始 ZIP。镜像失败时尝试官方源，只有长度与内置 SHA-256 均匹配的文件才会安装。录音不会随请求发送。
+普通输入、取词、截图均无需语音包。通过应用下载或导入下表所列原始文件，不要改名、解压或混用不同版本。安装一份对应平台的引擎和所需模型即可。只有长度与内置 SHA-256 均匹配的文件才会安装。录音不会随请求发送。
+
+Windows 1.3.4 在「语音设置」的模型行点「下载」后选择来源。缺少共享引擎时会从同一组选定来源先获取引擎。选「国内链接」使用 HF Mirror 下载模型、[GH-Proxy](https://gh-proxy.com/) 下载引擎。选「国外链接」使用 Hugging Face 和 GitHub。失败后可重试或自行改选来源，应用不会自动换源。每个文件校验通过后自动导入。已有文件时，点「下载 → 导入本地文件…」，分别选择引擎 ZIP 和模型 GGUF。
 
 国内模型镜像 · [Qwen3-ASR 0.6B Q4](https://hf-mirror.com/cstr/qwen3-asr-0.6b-GGUF/resolve/9583ae4cc0f74c1d1fa0e82f85657dbf876deb30/qwen3-asr-0.6b-q4_k.gguf) · [Transcribe 2 Nano Q8](https://hf-mirror.com/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf)。与原站使用相同的版本、文件长度和 SHA-256。
 
-On Windows, Lefty uses HF Mirror for models and GH-Proxy for the engine, then retries via Hugging Face or GitHub if needed. Choose the engine for your platform and one or more model files. Import the original archive without unpacking it. Lefty verifies the file size and SHA-256 at installation and before recognition. Audio is sent to a disposable local process through a pipe.
+On Windows 1.3.4, click **Download** next to a model. Choose **China mirror** for HF Mirror and GH-Proxy or **Original source** for Hugging Face and GitHub. The same choice covers the shared engine if missing. Lefty imports each verified file automatically. To change sources after a failure, choose again. To install offline, use **Download → Import local file…** on each row, keeping the engine archive intact. Lefty verifies the file size and SHA-256 at installation and before recognition. Audio is sent to a disposable local process through a pipe.
 
 | 组件 | 原始文件 | 字节数 |
 | --- | --- | ---: |

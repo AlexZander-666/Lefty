@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -103,11 +105,70 @@ internal static partial class ScrollCapture
         private DispatcherTimer? sampler;
         private byte[]? lastProbe;
         private bool probing, tracking;
-        private bool aligning;
-        private Task<BitmapSource>? nextView;
+        private CancellationTokenSource? collecting;
         private int unchanged;
-        private static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(28);
-        private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(60);
+        private static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(18);
+        private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(42);
+
+        // Use one serial screen reader independent of WPF's dispatcher and
+        // the stitcher. When full, wait for space BEFORE taking another frame.
+        // A completed read always has a slot, even when Finish stops collection.
+        private async Task CollectFrames(ChannelWriter<BitmapSource> writer, CancellationToken stop)
+        {
+            Exception? failure = null;
+            int interval = Math.Clamp(area.Width * area.Height / 300_000, 16, 40);
+            try
+            {
+                while (await writer.WaitToWriteAsync(stop).ConfigureAwait(false))
+                {
+                    stop.ThrowIfCancellationRequested();
+                    long start = Environment.TickCount64;
+                    var frame = read(area);
+                    if (!frame.IsFrozen || !writer.TryWrite(frame)) throw new InvalidOperationException();
+                    int delay = interval - (int)(Environment.TickCount64 - start);
+                    if (delay > 0) await Task.Delay(delay, stop).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (Exception ex) { failure = ex; }
+            finally { writer.TryComplete(failure); }
+        }
+
+        private async Task CaptureBurst()
+        {
+            // Without capture exclusion the controller may cover the document.
+            // The dispatcher must hide it before each read in that case.
+            if (!backgroundReader || (!controlsExcluded && read == Snip.Read))
+            {
+                await ReadAndJoin();
+                return;
+            }
+            long bytes = ((area.Width * 3L + 3) & ~3L) * area.Height;
+            int capacity = (int)Math.Clamp(64L * 1024 * 1024 / bytes, 1, 4);
+            var queue = Channel.CreateBounded<BitmapSource>(new BoundedChannelOptions(capacity)
+                { SingleReader = true, SingleWriter = true });
+            using var stop = collecting = new CancellationTokenSource();
+            var reader = Task.Run(() => CollectFrames(queue.Writer, stop.Token));
+            try
+            {
+                int still = 0;
+                await foreach (var frame in queue.Reader.ReadAllAsync())
+                {
+                    if (!IsCurrent || limitReached) break;
+                    tracking = false;
+                    await ReadAndJoin(buffered:frame);
+                    if (tracking) still = 0;
+                    else if (retryNeeded || ++still >= 2) stop.Cancel();
+                }
+            }
+            catch (Exception) { ReadFailed(); }
+            finally
+            {
+                stop.Cancel();
+                await reader;
+                collecting = null;
+            }
+        }
 
         private void StartAuto()
         {
@@ -121,6 +182,7 @@ internal static partial class ScrollCapture
 
         private void StopAuto()
         {
+            collecting?.Cancel();
             wheel.Stop();
             UpdateButtons();
             if (sampler == null) return;
@@ -143,12 +205,6 @@ internal static partial class ScrollCapture
                     CanSample && !probing && !tracking && !retryNeeded && !autoScroll.IsPressed, PostWheel);
                 if (!wheel.Active) UpdateButtons();
             }
-            // A fractional scroll can take longer to align than one sample
-            // interval. Keep one intermediate frame, without ever overlapping
-            // screen reads or modifying the stitcher from two threads.
-            if (aligning && nextView == null && !finishing && !retryNeeded && controlsExcluded &&
-                backgroundReader && (long)area.Width * area.Height * 3 <= 32_000_000)
-                nextView = Task.Run(() => read(area), closed.Token);
             if (probing || !CanSample) return;
             probing = true;
             try

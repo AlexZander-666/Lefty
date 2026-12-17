@@ -124,6 +124,18 @@ internal static partial class ScrollCapture
             // A fading thumb or low-amplitude antialiasing refresh is not a
             // failed scroll. Keep the original reference untouched.
             int edgeWidth = edgeRight - edgeLeft + 1, edgeHeight = edgeBottom - edgeTop + 1;
+            // A one-pixel thumb step changes only its two end rows. Count all
+            // changed pixels, even sub-threshold ones, then verify the complete
+            // track in both frames before treating this as stationary content.
+            if (rows == 2 && changed == edgePixels && edgeWidth >= 3 && edgePixels == 2 * edgeWidth &&
+                edgeHeight >= 9 && width - edgeRight - 1 is >= 1 and <= 3)
+            {
+                int bytes = (width - edgeLeft) * 3;
+                var priorThumb = InsetThumb(before, a, bytes);
+                var nextThumb = InsetThumb(after, b, bytes);
+                if (nextThumb == (priorThumb.Top + 1, priorThumb.Height, priorThumb.Margin,
+                    priorThumb.Track, priorThumb.Thumb)) return false;
+            }
             bool quietEdge = edgePixels == 0 || (edgeWidth >= 2 && edgeHeight >= 3 * edgeWidth &&
                 edgePixels >= edgeWidth * edgeHeight / 2);
             if (quietEdge && rows >= 4 && changed >= 24 && substantial == 0) return false;

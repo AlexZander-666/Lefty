@@ -15,6 +15,8 @@
 #include "../ui/tour.h"
 #include "../core/core.h"
 #include "../core/typing.h"
+#include "draft_target.h"
+#include "recognition.h"
 #include <shellapi.h>
 #include <ole2.h>
 #include <cstdio>
@@ -28,6 +30,10 @@ using ui::Action;
 using ui::Page;
 using services::Job;
 constexpr UINT trayEvent=WM_APP+10;
+constexpr UINT_PTR trayRetry=87;
+constexpr UINT_PTR typingAnimation=88;
+constexpr UINT_PTR voicePoll=89;
+constexpr UINT voiceReadyMessage=WM_APP+22;
 constexpr UINT reopen=WM_APP+11;
 constexpr auto appClass=L"Luobi.Lefty.NativePreview.Session.v3";
 constexpr auto previousClass=L"Luobi.Lefty.NativePreview.Session.v2";
@@ -63,6 +69,23 @@ std::wstring urlEncode(const std::wstring& value) {
     }
     return result;
 }
+struct JobSlot {
+    std::unique_ptr<services::Task> task;
+    std::atomic_bool done{};
+    std::jthread worker;
+    void launch(HWND router,UINT message,std::unique_ptr<services::Task> next) {
+        done=false;
+        task=std::move(next);
+        worker=std::jthread([this,router,message](std::stop_token token) {
+            task->execute(token);
+            done=true;
+            PostMessageW(router,message,0,0);
+        });
+    }
+    void stop() {
+        if (worker.joinable()) { worker.request_stop();worker.join(); }
+    }
+};
 struct Host {
     core::Model model;
     core::Typing typing;
@@ -72,24 +95,30 @@ struct Host {
     ui::Avatar avatar;
     Translation translation;
     Capture capture;
+    Capture snapshotCapture;
+    bool finishingSnapshot{};
+    unsigned testSnapshots{};
     HWND router{};
     NOTIFYICONDATAW icon{};
+    decltype(&Shell_NotifyIconW) notify=Shell_NotifyIconW;
+    UINT retryDelay{};
+    bool trayActive{};
+    bool pulsePending{};
     UINT taskbar{};
     bool testing{},syncing{},modal{},quitting{};
     std::array<bool,commands.size()> registered{};
     Page previous{Page::Desk};
     core::Copy copy;
-    std::unique_ptr<services::Task> task;
-    std::jthread worker;
-    Page origin{};
-    DWORD start{},last{};
-    std::wstring snapshot;
+    JobSlot background,voice;
+    DraftTarget voiceTarget;
     VoiceOptions speech;
     unsigned relayCount{};
     unsigned testTricks{};
     std::wstring testSearchUrl;
-    std::atomic_bool jobDone{};
-    bool dictating() const { return task && task->job==Job::Dictate; }
+    bool dictating() const { return voice.task!=nullptr; }
+    bool selecting() const {
+        return snapshotCapture.active() || finishingSnapshot || (capture.active() && !capture.recording());
+    }
     const wchar_t* tr(const wchar_t* zh,const wchar_t* en) const { return config.english?en:zh; }
     void warn(const std::wstring& s) { view.status(s); }
     bool setup(bool isolated,bool measure=false) {
@@ -121,9 +150,31 @@ struct Host {
         }
         return true;
     }
-    void attachDesktop() {
-        if (icon.hWnd && !Shell_NotifyIconW(NIM_ADD,&icon))
+    void refreshTray() {
+        if (!trayActive || !icon.hWnd) return;
+        // Keep uID=1 and the existing portable identity. Explorer can broadcast
+        // TaskbarCreated before it accepts icons, or with the old icon still live.
+        if (retryDelay) KillTimer(router,trayRetry);
+        if (notify(NIM_MODIFY,&icon) || notify(NIM_ADD,&icon)) {
+            retryDelay=0;
+            return;
+        }
+        retryDelay=retryDelay ? std::min(8000u,retryDelay*2) : 250u;
+        if (!SetTimer(router,trayRetry,retryDelay,nullptr)) {
+            retryDelay=0;
             warn(tr(L"托盘未就绪，重新运行可唤回工作台",L"Tray not ready. Relaunch to reopen."));
+        }
+    }
+    void detachTray() {
+        trayActive=false;
+        if (retryDelay) KillTimer(router,trayRetry);
+        retryDelay=0;
+        if (icon.hWnd) notify(NIM_DELETE,&icon);
+        icon.hWnd=nullptr;
+    }
+    void attachDesktop() {
+        trayActive=true;
+        refreshTray();
         if (!testing) speech.load();
         avatar.preferences(!testing);
         avatar.host(router);
@@ -131,17 +182,20 @@ struct Host {
     ~Host() {
         quitting=true;
         translation.close();
-        if (worker.joinable()) { worker.request_stop();worker.join(); }
+        voice.stop();
+        background.stop();
         stopTyping();
+        snapshotCapture.cancel();
         capture.cancel();
         if (!testing) media::pins(2);
         unbind();
-        if (icon.hWnd) Shell_NotifyIconW(NIM_DELETE,&icon);
+        detachTray();
         if (router) DestroyWindow(router);
         model.clear();
     }
-    void unbind() {
+    void unbind(bool keepSnap=false) {
         for (int i=0;i<static_cast<int>(commands.size());++i) if (registered[i]) {
+            if (keepSnap && commands[i].id==Snap) continue;
             UnregisterHotKey(router,i+1);
             registered[i]=false;
         }
@@ -165,8 +219,7 @@ struct Host {
         } else if (!conflict.empty()) warn(tr(L"快捷键被占用，可在「一键搞定」中修改",L"Unavailable. Rebind in Hotkeys")+conflict);
     }
     void show(Page page) {
-        if (quitting || capture.active()) return;
-        if (dictating()) cancelJob();
+        if (quitting || selecting()) return;
         syncing=true;
         if (page==Page::History) {
             if (view.page()!=Page::History) previous=view.page();
@@ -174,14 +227,16 @@ struct Host {
         }
         view.prepare(page);
         if (page!=Page::History) view.text(model.draft(page==Page::Quick));
-        view.status(L"");
+        view.status(dictating()?voiceStatus():L"");
+        translation.change(config.english!=0,450,nullptr,true);
         if (!testing) view.reveal();
         syncing=false;
-        translation.change(config.english!=0);
     }
     void save(bool note) {
-        if (dictating()) { warn(tr(L"请先完成听写或按 Esc 取消",L"Finish dictation or press Esc first"));return; }
         bool quick=view.page()==Page::Quick;
+        if (dictating() && !note && view.page()==voiceTarget.page) {
+            warn(tr(L"请先完成听写或按 Esc 取消",L"Finish dictation or press Esc first"));return;
+        }
         if (!note && view.page()==Page::History) return;
         auto result=note?model.copyNote(view.selection(),copy):model.save(quick,copy);
         switch (result) {
@@ -189,7 +244,8 @@ struct Host {
         case core::Result::CopyFailed: warn(tr(L"剪贴板不可用，内容已保留",L"Clipboard busy. Text retained.")); break;
         case core::Result::Saved:
             if (quick && !note) view.text(L"");
-            if (note || quick) {translation.pause();view.hide();}
+            if (dictating()) show(voiceTarget.page);
+            else if (note || quick) {translation.pause();view.hide();}
             else warn(L"");
             break;
         default: warn(tr(L"文本无效或超过 32767 个字符",L"Invalid text or over 32,767 characters"));
@@ -199,7 +255,7 @@ struct Host {
         avatar.language(config.english!=0);
         if (icon.hWnd) {
             wcscpy_s(icon.szTip,tr(L"左助 · 原生版 0.3",L"Lefty · Native 0.3"));
-            Shell_NotifyIconW(NIM_MODIFY,&icon);
+            refreshTray();
         }
         updateBindings();
         view.appearance(config.english!=0,static_cast<int>(config.theme));
@@ -211,7 +267,9 @@ struct Host {
         if (a!=Action::Changed) stopTyping();
         switch (a) {
         case Action::Changed:
-            if (!testing && avatar.visible()) avatar.pulse();
+            // Coalesce layered pet frames outside the edit notification.
+            if (!testing && !pulsePending && avatar.visible())
+                pulsePending=SetTimer(router,typingAnimation,50,nullptr)!=0;
             if (waiting) stopTyping();
             if (view.page()!=Page::History) {
                 const bool quick=view.page()==Page::Quick;
@@ -225,7 +283,9 @@ struct Host {
         case Action::Hide:
             stopTyping();
             translation.pause();
-            if (task && task->job==Job::Dictate) cancelJob();
+            // Never leave the microphone running invisibly. Hiding finishes the
+            // recording; explicit cancellation is reserved for Escape.
+            if (dictating()) voice.task->finish=true;
             view.hide();
             break;
         case Action::Quick: run(Quick); break;
@@ -305,6 +365,7 @@ struct Host {
             sep();
             for (auto id:{Favorites,Hotkeys,Theme,VoiceSettings,Reset,Tutorial,Updates}) item(id);
             if (media::pinsNeedRestore()) item(RestorePins);
+            const auto& task=background.task;
             if (task && task->job==Job::Download) {
                 item(PauseDownload,task->paused?tr(L"继续下载",L"Resume download"):tr(L"暂停下载",L"Pause download"));
                 item(CancelJob,tr(L"取消下载",L"Cancel download"));
@@ -318,7 +379,7 @@ struct Host {
         return m;
     }
     void menu(bool tray=false) {
-        if (modal || testing || quitting) return;
+        if (modal || testing || quitting || selecting()) return;
         HMENU m=buildMenu(tray);
         if (!m) return;
         view.menuIcons({{Desk,Action::Desk},{Quick,Action::Quick},{Recent,Action::History},
@@ -392,7 +453,7 @@ struct Host {
     }
     void preferences(bool pins) {
         bool hadAvatar=config.enabled(Character);
-        unbind();
+        unbind(true);
         try {
             if (!config.edit(view.window(),pins)) {bind();return;}
         } catch (...) {bind();throw;}
@@ -404,51 +465,82 @@ struct Host {
         translation.allow(config.enabled(Translate),config.english!=0);
         apply();bind();
     }
+    // A dialog has its own message loop. Its screenshot must not run the
+    // normal hide/reopen sequence or take over the recorder's window/worker.
+    void independentSnap() {
+        if (testing) { ++testSnapshots; return; }
+        HWND owner=GetActiveWindow(),focus=GetFocus();
+        snapshotCapture.settings=config;
+        snapshotCapture.snapshotOnly=true;
+        snapshotCapture.excludeFromRecording=capture.recording();
+        bool ok=snapshotCapture.start(Mode::Snap,config.english!=0,[this,owner,focus](auto& message,auto& text) {
+            if (quitting) return;
+            finishingSnapshot=true;
+            struct ResetFlag { bool& flag; ~ResetFlag(){flag=false;} } reset{finishingSnapshot};
+            bool valid=owner && GetWindowThreadProcessId(owner,nullptr)==GetCurrentThreadId() &&
+                IsWindowEnabled(owner) && IsWindowVisible(owner);
+            if (valid && GetWindowThreadProcessId(GetForegroundWindow(),nullptr)==GetCurrentThreadId()) {
+                SetActiveWindow(owner);
+                if (IsChild(owner,focus) && IsWindowVisible(focus) && IsWindowEnabled(focus)) SetFocus(focus);
+            }
+            // There may be a password box, a settings field or a live dictation
+            // behind this selection. No implicit text delivery to any of them.
+            if (!text.empty()) {
+                showRecognition(valid?owner:nullptr,config.english!=0,config.theme,false,text);
+            }
+            if (!message.empty()) warn(message);
+        });
+        if (!ok) warn(tr(L"无法启动独立截图",L"Could not start a separate screenshot"));
+    }
     void begin(Mode mode) {
+        if (capture.active() || snapshotCapture.active()) return;
         auto page=view.page();
         if (page==Page::History) page=previous;
         if (view.page()!=page) view.prepare(page);
-        DWORD a{},b{};
-        SendMessageW(view.editor(),EM_GETSEL,reinterpret_cast<WPARAM>(&a),reinterpret_cast<LPARAM>(&b));
-        auto original=view.text();
+        auto target=DraftTarget::read(view);
         capture.settings=config;
         capture.original=view.window();
         capture.originalVisible=IsWindowVisible(view.window())!=FALSE;
         translation.pause();
         view.hide();
-        bool ok=capture.start(mode,config.english!=0,[this,page,a,b,original](auto& message,auto& text) {
+        bool ok=capture.start(mode,config.english!=0,[this,page,target=std::move(target)](auto& message,auto& text) {
             if (quitting) return;
+            if (text.empty() && (modal || selecting() || view.page()!=page || dictating())) {
+                if (!message.empty()) warn(message);
+                return;
+            }
             show(page);
-            if (!text.empty()) {
-                DWORD x{},y{};
-                SendMessageW(view.editor(),EM_GETSEL,reinterpret_cast<WPARAM>(&x),reinterpret_cast<LPARAM>(&y));
-                if (view.text()!=original || x!=a || y!=b || original.size()-(b-a)+text.size()>core::Model::noteLimit) {
-                    services::Task result;
-                    result.output=text;
-                    result.english=config.english!=0;
-                    modal=true;
-                    DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(203),view.window(),resultDialog,reinterpret_cast<LPARAM>(&result));
-                    modal=false;
-                    return;
-                }
-                SendMessageW(view.editor(),EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(text.c_str()));
+            if (!text.empty() && !target.insert(view,model,text)) {
+                modal=true;
+                showRecognition(view.window(),config.english!=0,config.theme,false,text);
+                modal=false;
+                return;
             }
             warn(message);
         });
         if (!ok) { show(page); warn(tr(L"无法启动捕获",L"Capture unavailable")); }
     }
     void cancelJob() {
-        if (!task) return;
-        worker.request_stop();
+        if (!background.task) return;
+        background.worker.request_stop();
         warn(tr(L"正在取消…",L"Cancelling…"));
     }
+    void cancelVoice() {
+        voice.worker.request_stop();
+        warn(tr(L"正在取消听写…",L"Cancelling dictation…"));
+    }
+    std::wstring voiceStatus() const {
+        if (voice.task->progress) return tr(L"正在本机转写…",L"Transcribing locally…");
+        if (voice.task->finish) return tr(L"正在结束录音…",L"Finishing audio…");
+        return tr(L"● 录音中 · ",L"● Recording · ")+keyName(config.key(Voice))+tr(L" 转写 · Esc 取消",L" finish · Esc cancel");
+    }
     void poll() {
-        if (!task || worker.get_stop_token().stop_requested()) return;
+        const auto& task=background.task;
+        if (!task || background.worker.get_stop_token().stop_requested() || dictating() || selecting()) return;
         if (task->job==Job::Update)
             warn(std::wstring(tr(L"下载并核验更新包  ",L"Verifying update  "))+std::to_wstring(task->progress.load())+L"%  ·  Esc");
         if (task->job==Job::Download)
             warn(std::wstring(task->paused?tr(L"下载已暂停  ",L"Paused  "):tr(L"下载并校验组件  ",L"Downloading and verifying  "))+std::to_wstring(task->progress.load())+L"%  ·  Esc");
-        if (task->job==Job::Dictate && task->progress) warn(tr(L"正在本机转写…",L"Transcribing locally…"));
     }
     std::vector<std::wstring> chooseFiles(bool models) {
         std::vector<std::wstring> paths;
@@ -476,10 +568,15 @@ struct Host {
         begin(id==Snap?Mode::Snap:id==Scroll?Mode::Scroll:Mode::Record);
     }
     void voiceMenu() {
-        if (testing || task) return;
+        if (testing) return;
         int id=voiceOptions(view.window(),config.english!=0,config.theme,speech);
         if (id!=IDOK && id!=1520 && id!=1521) return;
         speech.save();
+        if (id!=IDOK && (dictating() || background.task)) {
+            warn(tr(L"设置已保存。当前任务完成后可安装或导入语音组件。",
+                L"Settings saved. Install or import voice files after the current task finishes."));
+            return;
+        }
         if (id==1520) request(Job::Download);
         else if (id==1521) {
             auto files=chooseFiles(true);
@@ -491,86 +588,99 @@ struct Host {
     }
     void request(Job job) {
         if (testing) return;
-        if (task) {
-            if (job==Job::Dictate && task->job==job) { task->finish=true;warn(tr(L"正在结束录音…",L"Finishing audio…")); }
-            else warn(tr(L"已有任务，按 Esc 取消",L"Busy. Press Esc to cancel."));
+        if (job==Job::Dictate && dictating()) {
+            voice.task->finish=true;
+            warn(voiceStatus());
+            return;
+        }
+        if (job==Job::Dictate && capture.usingMicrophone()) {
+            warn(tr(L"录屏正在使用麦克风，结束录屏后可听写。",L"The recorder is using the microphone."));
             return;
         }
         bool nano=speech.nano();
         if (job==Job::Dictate && !services::voiceReady(nano)) job=Job::Download;
+        if (background.task && (job!=Job::Dictate || background.task->job==Job::Download ||
+            background.task->job==Job::Import)) {
+            warn(tr(L"已有任务，按 Esc 取消",L"Busy. Press Esc to cancel."));
+            return;
+        }
         if (job==Job::Download) {
-            auto msg=speech.model==2?tr(L"从 GitHub 和 Hugging Face 下载双模型与引擎（约 1.18 GB）？",L"Download both models and engine from GitHub and Hugging Face (~1.18 GB)?"):
-                nano?tr(L"从 GitHub 和 Hugging Face 下载 Nano 模型与引擎（约 515 MB）？",L"Download Nano and engine from GitHub and Hugging Face (~515 MB)?"):
-                tr(L"从 GitHub 和 Hugging Face 下载 Qwen3 模型与引擎（约 680 MB）？",L"Download Qwen3 and engine from GitHub and Hugging Face (~680 MB)?");
-            if (MessageBoxW(view.window(),msg,tr(L"左助",L"Lefty"),MB_YESNO|MB_DEFBUTTON2)!=IDYES) return;
+            std::wstring msg=speech.model==2?tr(L"下载双模型与引擎（约 1.18 GB）？",L"Download both models and the engine (~1.18 GB)?"):
+                nano?tr(L"下载 Nano 模型与引擎（约 515 MB）？",L"Download Nano and the engine (~515 MB)?"):
+                tr(L"下载 Qwen3 模型与引擎（约 680 MB）？",L"Download Qwen3 and the engine (~680 MB)?");
+            msg+=tr(L"\n\n模型优先从 HF Mirror 下载，失败后尝试 Hugging Face。引擎来自 GitHub。安装前核对 SHA-256。",
+                    L"\n\nModels use HF Mirror first, then Hugging Face. The engine comes from GitHub. SHA-256 is verified before installation.");
+            if (MessageBoxW(view.window(),msg.c_str(),tr(L"左助",L"Lefty"),MB_YESNO|MB_DEFBUTTON2)!=IDYES) return;
         }
         auto next=std::make_unique<services::Task>();
         next->job=job;
         next->english=config.english!=0;
         next->nano=nano;
         next->language=speech.lang();next->mic=speech.mic;next->seconds=speech.seconds;next->dual=speech.model==2;
-        origin=view.page();
         if (job==Job::Dictate) {
-            if (origin==Page::History) return;
-            snapshot=view.text();
-            SendMessageW(view.editor(),EM_GETSEL,reinterpret_cast<WPARAM>(&start),reinterpret_cast<LPARAM>(&last));
+            voiceTarget=DraftTarget::read(view);
+            if (voiceTarget.page==Page::History) return;
         }
         beginTask(std::move(next));
     }
     void beginTask(std::unique_ptr<services::Task> next) {
-        jobDone=false;
-        if (next->job==Job::Dictate)
-            warn(tr(L"● 录音中 · ",L"● Recording · ")+keyName(config.key(Voice))+tr(L" 转写 · Esc 取消",L" finish · Esc cancel"));
-        else warn(tr(L"处理中 · Esc 取消",L"Working · Esc to cancel"));
-        task=std::move(next);
+        auto job=next->job;
+        auto& slot=job==Job::Dictate?voice:background;
+        if (slot.task) return;
         try {
-            worker=std::jthread([this,job=task.get()](std::stop_token token) {
-                job->execute(token);
-                jobDone=true;
-                PostMessageW(router,WM_APP+21,0,0);
-            });
-            if (task->job==Job::Download || task->job==Job::Dictate || task->job==Job::Update) SetTimer(router,81,500,nullptr);
-        } catch (...) { task.reset();warn(tr(L"无法创建任务",L"Cannot start task")); }
+            slot.launch(router,job==Job::Dictate?voiceReadyMessage:WM_APP+21,std::move(next));
+        } catch (...) {
+            slot.task.reset();
+            if (job==Job::Dictate) voiceTarget={};
+            warn(tr(L"无法创建任务",L"Cannot start task"));
+            return;
+        }
+        if (job==Job::Dictate) {
+            SetTimer(router,voicePoll,300,nullptr);
+            warn(voiceStatus());
+        } else {
+            if (job==Job::Download || job==Job::Update) SetTimer(router,81,500,nullptr);
+            if (!dictating()) warn(tr(L"处理中 · Esc 取消",L"Working · Esc to cancel"));
+        }
     }
-    static INT_PTR CALLBACK resultDialog(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept {
-        if (msg==WM_INITDIALOG) {
-            auto t=reinterpret_cast<services::Task*>(lp);
-            SetWindowLongPtrW(w,DWLP_USER,lp);
-            SetWindowTextW(w,t->english?L"Lefty · Recognized text":L"左助 · 识别结果");
-            SetDlgItemTextW(w,1400,t->output.c_str());
-            SetDlgItemTextW(w,IDOK,t->english?L"Copy":L"复制");
-            SetDlgItemTextW(w,IDCANCEL,t->english?L"Close":L"关闭");
-            return TRUE;
+    void finishVoice() {
+        if (!dictating() || !voice.worker.joinable()) return;
+        if (modal || selecting() || view.composing()) return;
+        bool cancelled=voice.worker.get_stop_token().stop_requested();
+        if (!voice.done) {
+            if (!cancelled) warn(voiceStatus());
+            return;
         }
-        if (msg!=WM_COMMAND) return FALSE;
-        int id=LOWORD(wp);
-        if (id==IDOK) {
-            auto t=reinterpret_cast<services::Task*>(GetWindowLongPtrW(w,DWLP_USER));
-            if (!clipboard(w,CF_UNICODETEXT,t->output.c_str(),(t->output.size()+1)*2)) {
-                MessageBoxW(w,t->english?L"Clipboard busy":L"剪贴板不可用",t->english?L"Lefty":L"左助",MB_ICONWARNING);
-                return TRUE;
-            }
+        KillTimer(router,voicePoll);
+        voice.worker.join();
+        auto t=std::move(voice.task);
+        auto target=std::exchange(voiceTarget,{});
+        warn(L"");
+        if (cancelled) return;
+        if (FAILED(t->status) || t->output.empty()) {
+            warn(tr(L"录音或转写失败，检查麦克风与组件",L"Check the microphone and voice files"));
+            return;
         }
-        if (id==IDOK || id==IDCANCEL) { EndDialog(w,id);return TRUE; }
-        return FALSE;
+        if (target.insert(view,model,t->output)) return;
+        modal=true;
+        showRecognition(view.window(),config.english!=0,config.theme,true,t->output);
+        modal=false;
     }
     void finished() {
-        if (!task || !worker.joinable() || !jobDone.load()) return;
-        if (modal || capture.active()) {
+        if (!background.task || !background.worker.joinable() || !background.done) return;
+        if (modal || selecting() || dictating() || (capture.recording() && background.task->job==Job::Release)) {
             KillTimer(router,81);
             SetTimer(router,82,300,nullptr);
             return;
         }
         KillTimer(router,81);
         KillTimer(router,82);
-        bool cancelled=worker.get_stop_token().stop_requested();
-        worker.join();
-        auto t=std::move(task);
-        auto before=std::move(snapshot);
+        bool cancelled=background.worker.get_stop_token().stop_requested();
+        background.worker.join();
+        auto t=std::move(background.task);
         if (cancelled) { warn(L"");return; }
         if (FAILED(t->status)) {
-            warn(t->job==Job::Dictate?tr(L"录音或转写失败，检查麦克风与组件",L"Check the microphone and voice files"):
-                tr(L"请求或校验失败，已保留旧版本",L"Request or verification failed"));
+            warn(tr(L"请求或校验失败，已保留旧版本",L"Request or verification failed"));
             return;
         }
         if (t->job==Job::Import || t->job==Job::Download) {
@@ -588,8 +698,8 @@ struct Host {
                 warn(tr(L"正式版 ",L"Stable ")+t->output+tr(L" · 没有匹配的原生更新",L" · No compatible native update"));return;
             }
             auto prompt=t->asset.name+L"\n"+std::to_wstring(t->asset.bytes)+L" bytes\n"+
-                tr(L"下载到“下载”目录并核对 SHA-256？不会自动安装。",
-                   L"Save to Downloads and verify SHA-256? Installation is manual.");
+                tr(L"下载到“下载”目录并核对 SHA-256？不会自动安装。\n\n为保留托盘设置，请先保存草稿并退出，将旧目录改名备份，再把解压好的新目录放回原位置并沿用原目录名。",
+                   L"Save to Downloads and verify SHA-256? Installation is manual.\n\nTo keep tray settings, save drafts and quit. Rename the old folder as a backup, then put the extracted folder at the original path with the original name.");
             modal=true;
             int reply=MessageBoxW(view.window(),prompt.c_str(),tr(L"左助 · 检查更新",L"Lefty · Update"),MB_YESNO|MB_DEFBUTTON2);
             modal=false;
@@ -598,29 +708,23 @@ struct Host {
             return;
         }
         if (t->job==Job::Update) {
-            warn(L"");
+            warn(tr(L"已核验。备份旧目录后沿用原路径。",L"Verified. Back up and reuse the old path."));
             return;
         }
-        DWORD a{},b{};
-        SendMessageW(view.editor(),EM_GETSEL,reinterpret_cast<WPARAM>(&a),reinterpret_cast<LPARAM>(&b));
-        warn(L"");
-        if (t->job==Job::Dictate && view.page()==origin && view.text()==before && a==start && b==last &&
-            GetForegroundWindow()==view.window() && GetFocus()==view.editor() &&
-            before.size()-(b-a)+t->output.size()<=core::Model::noteLimit) {
-            SendMessageW(view.editor(),EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(t->output.c_str()));
-            return;
-        }
-        modal=true;
-        DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(203),view.window(),resultDialog,reinterpret_cast<LPARAM>(t.get()));
-        modal=false;
     }
     void run(int id) {
-        if (modal || quitting) return;
+        if (quitting) return;
         if (!config.enabled(static_cast<Command>(id))) return;
+        const bool snap=id==Snap || (id==ImageTools && config.captureEntry()==Snap);
+        if (snap && !selecting() && (modal || dictating() || background.task || capture.recording())) {
+            stopTyping();
+            independentSnap();
+            return;
+        }
+        if (modal || (selecting() && id!=Exit)) return;
         stopTyping();
-        if (capture.active() && id!=Exit) return;
-        if (dictating() && id!=Exit && id!=Voice && id!=CancelJob) {
-            warn(tr(L"请先完成听写或按 Esc 取消",L"Finish dictation or press Esc first"));
+        if ((capture.recording() || dictating()) && (id==Record || id==Scroll || id==ImageTools)) {
+            warn(tr(L"请先结束当前录制，再开始新的录制或长截图。",L"Finish recording before starting another recording or scrolling capture."));
             return;
         }
         struct Guard { bool& flag; ~Guard(){ flag=false; } } guard{modal};
@@ -643,7 +747,8 @@ struct Host {
         case Voice: request(Job::Dictate); break;
         case VoiceSettings: voiceMenu(); break;
         case PauseDownload:
-            if (task && task->job==Job::Download) task->paused=!task->paused.load();
+            if (background.task && background.task->job==Job::Download)
+                background.task->paused=!background.task->paused.load();
             break;
         case Updates: request(Job::Release); break;
         case Translate: translation.toggle(config.english!=0);break;
@@ -691,12 +796,17 @@ struct Host {
         case Hotkeys: preferences(false);break;
         case Tutorial: ui::tour(w,config.english!=0,static_cast<int>(config.theme));break;
         case Thanks: ui::thanks(w,config.english!=0,static_cast<int>(config.theme));break;
-        case Exit:
-            if (!testing && (!model.draft(false).empty() || !model.draft(true).empty() || !model.history().empty()) &&
-                MessageBoxW(IsWindowVisible(w)?w:nullptr,tr(L"退出将清除草稿和全部快写记录，确定退出吗？",
-                    L"Quit and clear all drafts and recent entries?"),tr(L"左助",L"Lefty"),
+        case Exit: {
+            bool busy=dictating() || capture.active() || background.task;
+            if (!testing && (busy || !model.draft(false).empty() || !model.draft(true).empty() || !model.history().empty()) &&
+                MessageBoxW(IsWindowVisible(w)?w:nullptr,busy?
+                    tr(L"退出会中断当前任务并清除草稿和快写记录。确定退出吗？",
+                       L"Quit, stop active tasks and clear drafts and recent entries?"):
+                    tr(L"退出将清除草稿和全部快写记录，确定退出吗？",
+                       L"Quit and clear all drafts and recent entries?"),tr(L"左助",L"Lefty"),
                     MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES) break;
             quitting=true;PostQuitMessage(0);break;
+        }
         }
     }
     bool key(MSG& msg) {
@@ -705,11 +815,13 @@ struct Host {
     }
     bool dispatchChord(const MSG& msg,WORD k) {
         if (msg.wParam==VK_ESCAPE && !HIBYTE(k)) {
-            if (task) {cancelJob();return true;}
+            if (dictating()) {cancelVoice();return true;}
+            if (background.task) {cancelJob();return true;}
             stopTyping();
             action(Action::Hide);return true;
         }
         int cmd=config.find(k,view.page()==Page::History?Scope::History:Scope::Editor);
+        if (!cmd && dictating() && k && k==config.key(Voice)) cmd=Voice;
         if (!cmd && view.page()==Page::Desk) cmd=config.find(k,Scope::Workspace);
         if (!cmd && k && k==config.key(Trick) && !registered.back()) cmd=Trick;
         if (!cmd) {
@@ -724,20 +836,29 @@ struct Host {
         if (msg==WM_NCCREATE) SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
         auto p=reinterpret_cast<Host*>(GetWindowLongPtrW(w,GWLP_USERDATA));
         if (p && !p->quitting) {
+            if (msg==WM_TIMER && wp==typingAnimation) {
+                KillTimer(w,typingAnimation);
+                if (p->pulsePending) {
+                    p->pulsePending=false;
+                    if (IsWindowVisible(p->view.window())) p->avatar.pulse();
+                }
+                return 0;
+            }
             if (msg==WM_TIMER && wp==86) {
-                if (!p->modal && !p->capture.active() && !FindWindowW(previousClass,nullptr)) {
+                if (!p->modal && !p->selecting() && !FindWindowW(previousClass,nullptr)) {
                     p->warn(L"");p->bind();
                 }
                 return 0;
             }
             if (msg==WM_APP+44) {
-                if (!p->testing && !p->modal && !p->capture.active()) {p->show(Page::Desk);p->request(Job::Looks);}
+                if (!p->testing && !p->modal && !p->selecting()) {p->show(Page::Desk);p->request(Job::Looks);}
                 return 0;
             }
             if (msg==Translation::message) {p->translation.receive();return 0;}
             if (msg==WM_TIMER && wp==Translation::timer) {p->translation.fire();return 0;}
             if (msg==WM_TIMER && wp==Translation::idle) {p->translation.unload();return 0;}
             if (msg==WM_APP+21) { p->finished();return 0; }
+            if (msg==voiceReadyMessage || (msg==WM_TIMER && wp==voicePoll)) {p->finishVoice();return 0;}
             if (msg==WM_TIMER && wp==81) { p->poll();return 0; }
             if (msg==WM_TIMER && wp==82) { p->finished();return 0; }
             if (msg==WM_TIMER && wp==80) { p->progress(p->typing.tick());return 0; }
@@ -750,7 +871,7 @@ struct Host {
                 p->progress(p->typing.confirm());
                 return 0;
             }
-            if (msg==reopen) { ++p->relayCount;p->run(Desk); return 0; }
+            if (msg==reopen) { ++p->relayCount;p->run(Desk);p->refreshTray(); return 0; }
             if (msg==trayEvent) {
                 if (lp==WM_RBUTTONUP && !p->modal) p->menu(true);
                 if (lp==WM_LBUTTONUP) p->run(Desk);
@@ -759,20 +880,26 @@ struct Host {
             if (msg==WM_HOTKEY && wp>=1 && wp<=commands.size()) {
                 if (!p->registered[wp-1] || HIWORD(lp)!=LOBYTE(p->config.keys[wp-1]) ||
                     LOWORD(lp)!=(registration(p->config.keys[wp-1])&~MOD_NOREPEAT)) return 0;
+                if (commands[wp-1].id==Snap && p->modal && captureShortcutForSettings(p->config.keys[wp-1])) return 0;
                 p->stopTyping();
                 if (commands[wp-1].id==Trick) {
-                    if (!p->capture.active() && !p->modal) {
+                    if (!p->selecting() && !p->modal) {
                         if (p->testing) ++p->testTricks;
                         else p->avatar.randomTrick(p->config.english!=0);
                     }
                     return 0;
                 }
+                if (p->selecting() || (p->modal && commands[wp-1].id!=Snap)) return 0;
                 if (wp==3 && p->view.page()==Page::Desk && IsWindowVisible(p->view.window()) &&
                     GetForegroundWindow()==p->view.window()) p->action(Action::Hide);
                 else p->run(commands[wp-1].id);
                 return 0;
             }
-            if (p->taskbar && msg==p->taskbar) { Shell_NotifyIconW(NIM_ADD,&p->icon); return 0; }
+            if (msg==WM_TIMER && wp==trayRetry) {
+                if (p->retryDelay) p->refreshTray();
+                return 0;
+            }
+            if (p->taskbar && msg==p->taskbar) { p->refreshTray(); return 0; }
         }
         return DefWindowProcW(w,msg,wp,lp);
     } catch (...) { return 0; }
@@ -848,6 +975,47 @@ bool menuChecks(Host& h) {
 }
 int test(Host& h) {
 #define REQUIRE(x) do { if (!(x)) { std::printf("FAIL line %d\n",__LINE__); return __LINE__; } } while(false)
+    // Simulate Explorer broadcasting before it accepts icons. Never contact the real tray.
+    static bool ready, present;
+    static unsigned adds, calls;
+    h.notify=[](DWORD op,PNOTIFYICONDATAW data)->BOOL {
+        ++calls;
+        if (!ready || data->uID!=1) return FALSE;
+        if (op==NIM_MODIFY) return present;
+        if (op!=NIM_ADD || present) return FALSE;
+        present=true;
+        ++adds;
+        return TRUE;
+    };
+    h.icon.hWnd=h.router;
+    h.icon.uID=1;
+    h.trayActive=true;
+    h.taskbar=WM_APP+120;
+    SendMessageW(h.router,h.taskbar,0,0);
+    REQUIRE(!present && h.retryDelay==250);
+    SendMessageW(h.router,WM_TIMER,trayRetry,0);
+    REQUIRE(!present && h.retryDelay==500);
+    ready=true;
+    SendMessageW(h.router,WM_TIMER,trayRetry,0);
+    REQUIRE(present && adds==1 && !h.retryDelay);
+    SendMessageW(h.router,h.taskbar,0,0);
+    REQUIRE(present && adds==1);
+    auto completed=calls;
+    SendMessageW(h.router,WM_TIMER,trayRetry,0);
+    REQUIRE(calls==completed);
+    present=false;
+    SendMessageW(h.router,h.taskbar,0,0);
+    REQUIRE(present && adds==2);
+    ready=false;
+    SendMessageW(h.router,h.taskbar,0,0);
+    h.detachTray();
+    completed=calls;
+    SendMessageW(h.router,WM_TIMER,trayRetry,0);
+    REQUIRE(!h.retryDelay && calls==completed);
+    h.icon={};
+    h.taskbar=0;
+    h.notify=Shell_NotifyIconW;
+    std::puts("PASS tray retry, duplicate broadcast and Explorer restart");
     REQUIRE(testSearch());
     REQUIRE(services::test());
     REQUIRE(testCapture());
@@ -875,6 +1043,8 @@ int test(Host& h) {
     h.registered.back()=false;
     REQUIRE(h.testTricks==1);
     REQUIRE(checkSettings(h.router));
+    REQUIRE(checkDevicePanels(h.router));
+    REQUIRE(checkRecognition(h.router));
     for (auto& binding:commands) REQUIRE(h.config.find(binding.key,binding.scope)==binding.id);
     Keys invalid=defaults;
     invalid[3]=invalid[0];
@@ -882,6 +1052,71 @@ int test(Host& h) {
     REQUIRE(urlEncode(L"雪 +")==L"%E9%9B%AA%20%2B");
     std::wstring copied;
     h.copy=[&](auto& s){copied=s;return true;};
+    h.show(Page::Desk);
+    REQUIRE(testDraftTarget(h.view,h.model));
+    h.registered[slot(Snap)]=true;
+    auto snapHotkey=[&]{SendMessageW(h.router,WM_HOTKEY,slot(Snap)+1,MAKELPARAM(MOD_CONTROL,'4'));};
+    h.modal=true;
+    snapHotkey();
+    REQUIRE(h.modal && h.testSnapshots==1);
+    h.modal=false;
+    h.background.task=std::make_unique<services::Task>();
+    h.background.task->job=Job::Update;
+    snapHotkey();
+    REQUIRE(h.testSnapshots==2 && h.background.task->job==Job::Update);
+    h.voiceTarget=DraftTarget::read(h.view);
+    h.voice.task=std::make_unique<services::Task>();
+    h.voice.task->job=Job::Dictate;
+    h.voice.task->output=L"听写成功";
+    h.voice.worker=std::jthread([]{});
+    h.voice.done=true;
+    h.background.task.reset();
+    snapHotkey();
+    REQUIRE(h.testSnapshots==3 && h.dictating() && !h.voice.worker.get_stop_token().stop_requested());
+    h.registered[slot(Snap)]=false;
+    h.run(Quick);
+    h.action(Action::Hide);
+    REQUIRE(h.voice.task->finish && !h.voice.worker.get_stop_token().stop_requested());
+    h.modal=true;
+    h.finishVoice();
+    REQUIRE(h.dictating() && h.model.draft(false).empty());
+    h.modal=false;
+    SendMessageW(h.view.editor(),WM_IME_STARTCOMPOSITION,0,0);
+    h.finishVoice();
+    REQUIRE(h.dictating());
+    SendMessageW(h.view.editor(),WM_IME_ENDCOMPOSITION,0,0);
+    h.finishVoice();
+    REQUIRE(!h.dictating() && h.model.draft(false)==L"听写成功" && h.view.page()==Page::Quick && h.view.text().empty());
+    h.show(Page::Desk);
+    REQUIRE(h.view.text()==L"听写成功");
+    SetWindowTextW(h.view.editor(),L"");
+    std::puts("PASS isolated screenshot routing and dictation to the original draft");
+    // Drive the real hotkey route on the isolated router, without registering
+    // a global key or taking focus. Exercise both drafts and an active preview.
+    h.registered[0]=true;
+    SendMessageW(h.router,WM_HOTKEY,1,MAKELPARAM(MOD_CONTROL,'1'));
+    h.registered[0]=false;
+    REQUIRE(h.view.page()==Page::Quick);
+    h.translation.toggle(false);
+    auto input=h.view.editor();
+    std::wstring expected;
+    LARGE_INTEGER freq{},start{},end{};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&start);
+    for (int i=0;i<512;++i) {
+        wchar_t ch=i%5==0?L'写':L'a';
+        SendMessageW(input,WM_CHAR,ch,1);
+        expected+=ch;
+        MSG queued{};
+        while (PeekMessageW(&queued,h.view.window(),WM_APP,0xBFFF,PM_REMOVE)) DispatchMessageW(&queued);
+    }
+    QueryPerformanceCounter(&end);
+    std::printf("quick 512 synthetic edits incl. queued layout %.2f ms\n",
+        1000.*static_cast<double>(end.QuadPart-start.QuadPart)/static_cast<double>(freq.QuadPart));
+    REQUIRE(h.view.text()==expected && h.model.draft(true)==expected && h.model.draft(false).empty());
+    REQUIRE(!(GetWindowLongPtrW(h.view.window(),GWL_EXSTYLE)&WS_EX_LAYERED));
+    h.translation.toggle(false);
+    SetWindowTextW(input,L"");
     h.show(Page::Desk);
     MSG searchMsg{h.view.editor(),WM_KEYDOWN,'F'};
     SetWindowTextW(h.view.editor(),L"A 雪 +");
@@ -1128,7 +1363,7 @@ int launch(std::wstring_view args) {
         app.view.hide();
         if (!measure) return input?0:6;
         // Release the normal instance namespace before the timed sleep.
-        if (app.icon.hWnd) { Shell_NotifyIconW(NIM_DELETE,&app.icon);app.icon.hWnd=nullptr; }
+        app.detachTray();
         DestroyWindow(app.router);
         app.router=nullptr;
         owner.reset();

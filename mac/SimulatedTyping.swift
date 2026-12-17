@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 // Non-activating confirmation keeps the selected text field in the foreground.
 private final class TypingPanel: NSPanel {
@@ -11,10 +12,45 @@ private final class TypingPanel: NSPanel {
 final class SimulatedTyping: NSObject {
     private var controls: NSPanel?
     private var operation: Task<Void, Never>?
+    var isActive: Bool { controls != nil || operation != nil }
+    private static weak var awaiting: SimulatedTyping?
+    private static var generation: UInt32 = 0
+    private var keyRef: EventHotKeyRef?
+    private var keyID: UInt32 = 0
+    private var promptKey: KeyChord?
+
+    // An id belongs to one visible request. Never install the confirmation
+    // in the permanent global map or accept a stale event from a prior draft.
+    private func arm(_ key: KeyChord?) {
+        guard let key, key.valid, Self.awaiting == nil else { return }
+        Self.generation = (Self.generation &+ 1) & 0x3fff_ffff
+        keyID = 0x8000_0000 | Self.generation
+        let id = EventHotKeyID(signature: 0x4C756F42, id: keyID)
+        guard RegisterEventHotKey(key.code, key.mask, id, GetApplicationEventTarget(), 0, &keyRef) == noErr else {
+            keyRef = nil
+            return
+        }
+        Self.awaiting = self
+        promptKey = key
+    }
+
+    private func disarm() {
+        if let keyRef { UnregisterEventHotKey(keyRef) }
+        keyRef = nil
+        promptKey = nil
+        if Self.awaiting === self { Self.awaiting = nil }
+    }
+
+    static func handleConfirmation(_ id: UInt32) -> Bool {
+        guard let owner = awaiting, owner.keyID == id, owner.keyRef != nil,
+              owner.controls?.isVisible == true, owner.startButton.isEnabled else { return false }
+        owner.confirm()
+        return true
+    }
     private var draft = ""
     private var notify: ((String) -> Void)?
     private var style = Appearance.standard
-    private let startButton = NSButton(title: "", target: nil, action: nil)
+    private let startButton = StudioButton(frame: .zero)
     private let hint = NSTextField(wrappingLabelWithString: "")
 
     static func rejection(_ text: String, style: Appearance = .standard) -> String? {
@@ -31,7 +67,7 @@ final class SimulatedTyping: NSObject {
         return nil
     }
 
-    func start(text: String, style: Appearance, owner: NSWindow, status: @escaping (String) -> Void) {
+    func start(text: String, style: Appearance, owner: NSWindow, confirmationKey: KeyChord?, status: @escaping (String) -> Void) {
         cancel()
         self.style = style
         if let error = Self.rejection(text, style: style) { status(error); return }
@@ -42,7 +78,8 @@ final class SimulatedTyping: NSObject {
         }
         draft = text
         notify = status
-        let panel = confirmation(at: owner.frame.origin, count: text.count)
+        arm(confirmationKey)
+        let panel = confirmation(at: owner.frame.origin)
         panel.setFrame(panel.constrainFrameRect(panel.frame, to: owner.screen), display: true)
         controls = panel
         panel.orderFrontRegardless()
@@ -54,7 +91,7 @@ final class SimulatedTyping: NSObject {
         }
     }
 
-    private func confirmation(at origin: NSPoint, count: Int) -> NSPanel {
+    private func confirmation(at origin: NSPoint) -> NSPanel {
         let frame = NSRect(x: origin.x, y: origin.y - 145, width: 388, height: 104)
         let panel = TypingPanel(contentRect: frame, styleMask: [.titled, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -66,27 +103,29 @@ final class SimulatedTyping: NSObject {
         panel.backgroundColor = style.paper
         panel.titlebarAppearsTransparent = true
         panel.title = LeftyCommand.simulate.name(style)
-        let unit = count == 1 ? "character" : "characters"
-        hint.stringValue = style.l("先点目标输入框，再确认逐字输入 \(count) 个字符。",
-                                   "Click another app’s text field, then confirm to type \(count) \(unit).")
+        panel.titleVisibility = .hidden
+        if let chord = promptKey {
+            hint.stringValue = style.l("按 \(chord.label) 进行输入", "Press \(chord.label) to type")
+        } else {
+            hint.stringValue = style.l("点 ✓ 进行输入", "Click ✓ to type")
+        }
         hint.textColor = style.ink
         hint.frame = NSRect(x: 18, y: 52, width: 352, height: 42)
-        startButton.title = style.l("确认输入", "Confirm typing")
+        startButton.style = style
+        startButton.primary = true
+        startButton.setSymbol("checkmark", label: style.l("确认输入", "Confirm typing"))
         startButton.target = self
         startButton.action = #selector(confirm)
         startButton.frame = NSRect(x: 232, y: 12, width: 140, height: 32)
         startButton.isBordered = false
-        startButton.wantsLayer = true
-        startButton.layer?.backgroundColor = style.accent.cgColor
-        startButton.layer?.cornerRadius = 12
-        startButton.attributedTitle = NSAttributedString(string: startButton.title,
-            attributes: [.foregroundColor: style.onAccent, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
         startButton.alphaValue = 1
         startButton.isEnabled = true
-        let stop = NSButton(title: style.l("停止", "Stop"), target: self, action: #selector(cancel))
-        stop.frame = NSRect(x: 130, y: 12, width: 94, height: 32)
+        let stop = StudioButton(frame: NSRect(x: 130, y: 12, width: 94, height: 32))
+        stop.target = self
+        stop.action = #selector(cancel)
+        stop.style = style
+        stop.setSymbol("stop.fill", label: style.l("停止", "Stop"))
         stop.isBordered = false
-        stop.contentTintColor = style.ink
         panel.contentView?.addSubview(hint)
         panel.contentView?.addSubview(startButton)
         panel.contentView?.addSubview(stop)
@@ -97,6 +136,7 @@ final class SimulatedTyping: NSObject {
         finish(style.l("模拟输入已停止，请核对目标内容。", "Typing stopped. Check the target field."))
     }
     private func finish(_ result: String) {
+        disarm()
         operation?.cancel()
         operation = nil
         controls?.close()
@@ -144,13 +184,21 @@ final class SimulatedTyping: NSObject {
                                        "Choose a regular, editable text field in another app.")
             return
         }
+        disarm()
         operation?.cancel()
         startButton.isEnabled = false
         startButton.alphaValue = 0.5
-        hint.stringValue = style.l("正在逐字输入，切换焦点或点击停止可中断。",
-                                   "Typing… Click Stop or switch focus to interrupt.")
+        hint.stringValue = style.l("正在输入…", "Typing…")
         operation = Task { [weak self] in
             guard let self else { return }
+            for _ in 0..<50 {
+                if NSEvent.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty { break }
+                guard !Task.isCancelled, let current = Self.field(for: pid), CFEqual(initial, current) else {
+                    if !Task.isCancelled { self.cancel() }
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 30_000_000)
+            }
             for character in self.draft {
                 try? await Task.sleep(nanoseconds: 45_000_000)
                 if Task.isCancelled { return }
@@ -178,15 +226,22 @@ final class SimulatedTyping: NSObject {
     fileprivate static func checkConfirmation(_ style: Appearance) -> Bool {
         let fixture = SimulatedTyping()
         fixture.style = style
-        let panel = fixture.confirmation(at: .zero, count: 4096)
+        fixture.promptKey = KeyChord("5")
+        let panel = fixture.confirmation(at: .zero)
         guard let view = panel.contentView else { return false }
         let valid = !panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
-            panel.title == LeftyCommand.simulate.name(style) && fixture.hint.stringValue.contains("4096") &&
+            panel.title == LeftyCommand.simulate.name(style) && fixture.hint.stringValue == style.l("按 ⌃5 进行输入", "Press ⌃5 to type") &&
+            fixture.startButton.symbolName == "checkmark" &&
+            NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) != nil &&
+            fixture.startButton.toolTip == fixture.startButton.title &&
             fixture.startButton.title == style.l("确认输入", "Confirm typing") &&
             fixture.startButton.target === fixture && fixture.startButton.action == #selector(SimulatedTyping.confirm) &&
             fixture.startButton.keyEquivalent.isEmpty &&
             view.subviews.allSatisfy { view.bounds.contains($0.frame) }
         var results: [String] = []
+        if !valid {
+            print("Confirmation fixture: passive=\(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible), title=\(panel.title == LeftyCommand.simulate.name(style)), chord=\(fixture.promptKey?.label == "⌃5"), symbol=\(fixture.startButton.symbolName == "checkmark"), action=\(fixture.startButton.action == #selector(SimulatedTyping.confirm)), noImplicitKey=\(fixture.startButton.keyEquivalent.isEmpty), fits=\(view.subviews.allSatisfy { view.bounds.contains($0.frame) })")
+        }
         fixture.notify = { results.append($0) }
         fixture.controls = panel
         fixture.draft = "sample"

@@ -16,8 +16,10 @@ internal readonly record struct DictationAnchor(string Text, int Start, int Leng
 
     internal static bool Insert(TextBox field, string value)
     {
+        if (!field.IsEnabled || field.IsReadOnly || string.IsNullOrWhiteSpace(value) || value.Contains('\0')) return false;
         value = value.ReplaceLineEndings("\r\n");
-        if (field.Text.Length - field.SelectionLength + value.Length > 32767) return false;
+        int limit = field.MaxLength > 0 ? Math.Min(field.MaxLength, 32767) : 32767;
+        if (value.Length > limit - (field.Text.Length - field.SelectionLength)) return false;
         int start = field.SelectionStart;
         field.BeginChange();
         try
@@ -39,14 +41,16 @@ internal partial class DictationBar : UserControl
     private Action<string> error = null!;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(90) };
     private long started;
-    private Microphone? recorder;
+    private IVoiceRecording? recorder;
     private VoiceOptions? options;
     private DictationAnchor anchor;
-    private CancellationTokenSource? processing;
+    private CancellationTokenSource? opening, processing;
     private bool english, starting;
     internal Func<Appearance>? CurrentAppearance { get; set; }
     internal event Action? SettingsRequested;
-    internal bool Active => Visibility == Visibility.Visible;
+    internal bool Active { get; private set; }
+    internal Action<string> CopyText { get; set; } = Program.Testing ? _ => { } : Clipboard.SetText;
+    internal Func<VoiceOptions, byte[], CancellationToken, Task<string>> Recognize { get; set; } = VoiceStore.TranscribeAsync;
 
     public DictationBar()
     {
@@ -61,9 +65,22 @@ internal partial class DictationBar : UserControl
         mic = button;
         composing = imeActive;
         error = fail;
-        owner.Deactivated += (_, _) => Cancel();
-        field.IsVisibleChanged += (_, _) => { if (!field.IsVisible) Cancel(); };
-        field.SelectionChanged += (_, _) => { if (Review.IsVisible) UpdateReviewAction(); };
+        owner.Deactivated += (_, _) => FinishRecording();
+        owner.StateChanged += (_, _) => { if (owner.WindowState == WindowState.Minimized) FinishRecording(); };
+        field.IsVisibleChanged += (_, _) =>
+        {
+            if (!field.IsVisible) FinishRecording();
+            // Quick shares its window with the history page. Only the editor
+            // that owns this transcript should display it.
+            ShowBar(Active);
+        };
+        field.SelectionChanged += (_, _) => { if (Review.Visibility == Visibility.Visible) UpdateReviewAction(); };
+    }
+
+    private void ShowBar(bool active)
+    {
+        Active = active;
+        Visibility = active && field.IsVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private string L(string zh, string en) => english ? en : zh;
@@ -71,8 +88,10 @@ internal partial class DictationBar : UserControl
     internal void Configure(bool isEnglish, string hint)
     {
         english = isEnglish;
+        SymbolButtons.Show(CancelButton, "×", L("取消听写", "Cancel dictation"));
         AutomationProperties.SetAcceleratorKey(mic, hint);
         UpdateHint();
+        if (Review.Visibility == Visibility.Visible) UpdateReviewAction();
     }
 
     private void UpdateHint()
@@ -90,7 +109,7 @@ internal partial class DictationBar : UserControl
 
     internal void OpenSettings()
     {
-        Cancel();
+        FinishRecording();
         SettingsRequested?.Invoke();
         if (owner.IsActive) field.Focus();
     }
@@ -105,7 +124,8 @@ internal partial class DictationBar : UserControl
 
     internal async void Toggle()
     {
-        if (recorder != null) { Finish(); return; }
+        if (opening != null) { Cancel(); return; }
+        if (recorder != null) { FinishRecording(); return; }
         if (starting || Active || !owner.IsActive || !field.IsVisible || Program.Testing || composing()) return;
         starting = true;
         try
@@ -119,24 +139,64 @@ internal partial class DictationBar : UserControl
             var selected = VoiceStore.Load();
             if (!EnsureReady(selected)) return;
             field.Focus();
-            anchor = DictationAnchor.Capture(field);
-            options = selected;
-            var input = VoiceInputs.Resolve(selected.InputId);
-            recorder = Microphone.Start(input);
-            InputName.Text = input.Name.Length > 0 ? input.Name : L("系统默认麦克风", "System default microphone");
-            InputName.Visibility = Visibility.Visible;
-            started = Stopwatch.GetTimestamp();
-            clock.Start();
-            Tick(null, EventArgs.Empty);
+            await OpenMicrophone(selected);
         }
         catch (VoiceInputUnavailableException)
         {
             Cancel();
-            error(L("所选麦克风已断开。请在语音设置中重新选择。", "Microphone disconnected. Choose an input in Voice Settings."));
+            error(L("所选麦克风已断开。\n请在语音设置中重新选择。", "Microphone disconnected.\nChoose an input in Voice Settings."));
         }
         catch (OperationCanceledException) { Cancel(); }
         catch (Exception) { MicrophoneError(); }
         finally { starting = false; }
+    }
+
+    private async Task OpenMicrophone(VoiceOptions selected)
+    {
+        using var request = new CancellationTokenSource();
+        opening = request;
+        var start = DictationAnchor.Capture(field);
+        State.Text = L("正在准备麦克风…", "Preparing microphone…");
+        Action.Visibility = Visibility.Collapsed;
+        ShowBar(true);
+        Microphone? prepared = null;
+        try
+        {
+            var (input, device) = await Task.Run(() =>
+            {
+                var source = VoiceInputs.Resolve(selected.InputId);
+                return (source, Microphone.Prepare(source, selected.Seconds, request.Token));
+            }, request.Token);
+            prepared = device;
+            if (request.IsCancellationRequested || !owner.IsActive || !field.IsVisible || !field.IsKeyboardFocused ||
+                field.IsReadOnly || !field.IsEnabled || composing() || !start.Matches(field))
+            {
+                Cancel();
+                return;
+            }
+            opening = null;
+            prepared.Start();
+            BeginRecording(selected, input.Name, prepared);
+            prepared = null;
+        }
+        catch (Exception) when (request.IsCancellationRequested) { }
+        finally
+        {
+            opening = null;
+            prepared?.Dispose();
+        }
+    }
+
+    internal void BeginRecording(VoiceOptions selected, string deviceName, IVoiceRecording recording)
+    {
+        anchor = DictationAnchor.Capture(field);
+        options = selected;
+        recorder = recording;
+        Wave.ToolTip = deviceName.Length > 0 ? deviceName : L("系统默认麦克风", "System default microphone");
+        AutomationProperties.SetName(Wave, (string)Wave.ToolTip);
+        started = Stopwatch.GetTimestamp();
+        clock.Start();
+        Tick(null, EventArgs.Empty);
     }
 
     private void MicrophoneError()
@@ -149,40 +209,46 @@ internal partial class DictationBar : UserControl
     {
         if (recorder == null) return;
         var elapsed = Stopwatch.GetElapsedTime(started);
-        if (elapsed.TotalSeconds >= 60) { Finish(); return; }
+        if (elapsed.TotalSeconds >= options!.Seconds) { FinishRecording(); return; }
         ShowLevel(elapsed, recorder.Level);
     }
 
     internal void ShowLevel(TimeSpan elapsed, double level)
     {
-        if (!Active)
+        if (Wave.Visibility != Visibility.Visible)
         {
             Action.Content = L("转写", "Transcribe");
-            Action.Visibility = Wave.Visibility = Visibility = Visibility.Visible;
+            SymbolButtons.Show(Action,"■",L("结束并转写", "Stop and transcribe"));
+            Action.Visibility = Wave.Visibility = Visibility.Visible;
+            ShowBar(true);
             UpdateHint();
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < 32; i++)
             {
-                var bar = new Border { Width = 3, Height = 3, Margin = new Thickness(1, 0, 1, 0),
-                    CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center };
+                var bar = new Border { MaxWidth = 6, Height = 5, Margin = new Thickness(1, 0, 1, 0),
+                    CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center };
                 bar.SetResourceReference(Border.BackgroundProperty, "Ink");
                 Wave.Children.Add(bar);
             }
             BringIntoView();
         }
-        State.Text = L("录音中  ", "Recording  ") + elapsed.ToString(@"mm\:ss") + " / 01:00";
+        State.Text = elapsed.ToString(@"mm\:ss") +
+            " / " + TimeSpan.FromSeconds(options?.Seconds ?? 60).ToString(@"mm\:ss");
         for (int i = 1; i < Wave.Children.Count; i++)
             ((Border)Wave.Children[i - 1]).Height = ((Border)Wave.Children[i]).Height;
-        ((Border)Wave.Children[Wave.Children.Count - 1]).Height = 3 + 18 * Math.Sqrt(level);
+        ((Border)Wave.Children[Wave.Children.Count - 1]).Height = 5 + 32 * Math.Sqrt(Math.Clamp(level, 0, 1));
     }
 
-    private async void Finish()
+    internal async void FinishRecording()
     {
+        if (opening != null) { Cancel(); return; }
         if (recorder == null || options == null) return;
         clock.Stop();
-        byte[] wav;
-        try { wav = recorder.Stop(); }
-        catch (Exception) { MicrophoneError(); return; }
+        var recording = recorder;
         recorder = null;
+        byte[] wav;
+        try { wav = recording.Stop(); }
+        catch (Exception) { MicrophoneError(); return; }
+        finally { recording.Dispose(); }
         if (wav.Length == 0)
         {
             Cancel();
@@ -190,18 +256,18 @@ internal partial class DictationBar : UserControl
             return;
         }
         var selected = options;
-        await TranscribeAsync(anchor, wav, token => VoiceStore.TranscribeAsync(selected, wav, token));
+        await TranscribeAsync(anchor, wav, token => Recognize(selected, wav, token));
     }
 
     internal async Task TranscribeAsync(DictationAnchor start, byte[] wav, Func<CancellationToken, Task<string>> recognize)
     {
         using var request = new CancellationTokenSource();
         processing = request;
-        Action.Visibility = Wave.Visibility = InputName.Visibility = Visibility.Collapsed;
+        Action.Visibility = Wave.Visibility = Visibility.Collapsed;
         UpdateHint();
         State.Text = L("本机转写中…", "Transcribing on this device…");
         mic.IsEnabled = false;
-        field.Focus();
+        if (owner.IsActive && field.IsVisible && !composing()) field.Focus();
         try
         {
             string result = await recognize(request.Token);
@@ -209,27 +275,32 @@ internal partial class DictationBar : UserControl
             string? message = null;
             if (string.IsNullOrWhiteSpace(result))
             {
-                string name = InputName.Text;
                 bool inEnglish = english;
-                message = await Task.Run(() => VoiceSignal.EmptyMessage(wav, name, inEnglish), request.Token);
+                message = await Task.Run(() => VoiceSignal.EmptyMessage(wav, inEnglish), request.Token);
                 if (processing != request) return;
             }
             processing = null;
-            if (!owner.IsActive || !field.IsVisible) { Cancel(); return; }
             if (message != null)
             {
                 Cancel();
                 error(message);
             }
-            else if (start.Matches(field) && field.IsKeyboardFocused && !composing()) Commit(result);
-            else Preview(result);
+            else
+            {
+                // The field belongs to the original editor for its whole lifetime.
+                // A hidden editor can accept an unchanged draft without stealing focus.
+                bool hidden = !field.IsVisible || owner.WindowState == WindowState.Minimized;
+                if ((hidden || owner.IsActive && field.IsKeyboardFocused) && !composing() &&
+                    start.Matches(field) && DictationAnchor.Insert(field, result)) Cancel();
+                else Preview(result);
+            }
         }
         catch (Exception)
         {
             if (request.IsCancellationRequested) return;
             Cancel();
-            error(L("本机转写失败。请在语音设置中检查引擎和模型，重新下载或导入校验失败的文件。",
-                "Transcription failed. Open Voice Settings to check the engine and model. Redownload or import any file that failed verification."));
+            error(L("本机转写失败。\n请在语音设置中检查引擎和模型。",
+                "Transcription failed.\nCheck the engine and model in Voice Settings."));
         }
         finally { Array.Clear(wav); }
     }
@@ -238,19 +309,37 @@ internal partial class DictationBar : UserControl
     {
         anchor = default;
         Transcript.Text = text;
-        State.Text = L("位置已变，请核对后插入", "Position changed. Review before inserting.");
         UpdateReviewAction();
-        Review.Visibility = Action.Visibility = Visibility = Visibility.Visible;
+        Review.Visibility = Action.Visibility = CopyTranscript.Visibility = Visibility.Visible;
+        ShowBar(true);
         Review.ScrollToTop();
-        BringIntoView();
+        if (IsVisible && owner.IsActive) BringIntoView();
     }
 
-    private void UpdateReviewAction() =>
+    private void UpdateReviewAction()
+    {
+        State.Text = L("请核对听写结果", "Review transcript");
+        CopyTranscript.Content = L("复制", "Copy");
+        SymbolButtons.Show(CopyTranscript,"⧉");
         Action.Content = field.SelectionLength == 0 ? L("插入", "Insert") : L("替换选区", "Replace");
+        SymbolButtons.Show(Action,"↩");
+    }
+
+    private void CopyClick(object sender, RoutedEventArgs e)
+    {
+        if (!Review.IsVisible) return;
+        try
+        {
+            CopyText(Transcript.Text);
+            CopyTranscript.Content = L("已复制", "Copied");
+            SymbolButtons.Show(CopyTranscript,"✓");
+        }
+        catch (Exception) { error(L("剪贴板正忙，请重试。", "Clipboard busy. Try again.")); }
+    }
 
     private void Commit(string text)
     {
-        if (!owner.IsActive || !field.IsVisible || composing()) return;
+        if (!owner.IsActive || !field.IsVisible || composing() || field.IsReadOnly || !field.IsEnabled) return;
         field.Focus();
         if (DictationAnchor.Insert(field, text)) Cancel();
         else
@@ -262,7 +351,7 @@ internal partial class DictationBar : UserControl
 
     private void ActionClick(object sender, RoutedEventArgs e)
     {
-        if (recorder != null) Finish();
+        if (recorder != null) FinishRecording();
         else if (Review.IsVisible) Commit(Transcript.Text);
     }
 
@@ -273,6 +362,8 @@ internal partial class DictationBar : UserControl
         bool wasActive = Active;
         if (!wasActive && options == null) return false;
         clock.Stop();
+        opening?.Cancel();
+        opening = null;
         var request = processing;
         processing = null;
         request?.Cancel();
@@ -280,8 +371,11 @@ internal partial class DictationBar : UserControl
         recorder = null;
         options = null;
         anchor = default;
-        State.Text = Transcript.Text = InputName.Text = "";
-        Visibility = Review.Visibility = Wave.Visibility = Action.Visibility = InputName.Visibility = Visibility.Collapsed;
+        State.Text = Transcript.Text = "";
+        Wave.ToolTip = null;
+        AutomationProperties.SetName(Wave, "");
+        Review.Visibility = Wave.Visibility = Action.Visibility = CopyTranscript.Visibility = Visibility.Collapsed;
+        ShowBar(false);
         Wave.Children.Clear();
         mic.IsEnabled = true;
         UpdateHint();

@@ -2,29 +2,44 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Luobi;
 
-// Owned by the recording window on its dispatcher thread. Queue one bounded
-// minute up front so a slow UI cannot drop blocks or extend a recording.
-internal sealed class Microphone : IDisposable
+internal interface IVoiceRecording : IDisposable
+{
+    double Level { get; }
+    byte[] Stop();
+}
+
+// Queue the selected duration before starting. A busy dispatcher cannot
+// extend the recording, and no file is used to buffer the audio.
+internal sealed class Microphone : IVoiceRecording
 {
     private const int Rate = 16000;
     private const int Block = Rate / 10;
-    private const int Blocks = Rate * 60 / Block;
     private const uint Done = 1; // WHDR_DONE
     private static readonly int HeaderSize = Marshal.SizeOf<Header>();
-    private readonly Header[] headers = new Header[Blocks];
-    private readonly short[] samples = new short[Blocks * Block];
+    private readonly Header[] headers;
+    private readonly short[] samples;
     private GCHandle audioPin, headerPin;
     private nint device;
     private int prepared, completed;
+    private bool reset;
 
-    private Microphone() { }
-
-    internal static Microphone Start(VoiceInput selected)
+    private Microphone(int seconds)
     {
-        var capture = new Microphone();
+        if (!VoiceOptions.Limits.Contains(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        samples = new short[seconds * Rate];
+        headers = new Header[samples.Length / Block];
+    }
+
+    // Preparing up to 3,000 WinMM buffers runs off the UI thread. The caller
+    // must recheck the original window and selection before starting capture.
+    internal static Microphone Prepare(VoiceInput selected, int seconds, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var capture = new Microphone(seconds);
         try
         {
             var format = new WaveFormat
@@ -37,15 +52,15 @@ internal sealed class Microphone : IDisposable
                 throw new VoiceInputUnavailableException();
             capture.audioPin = GCHandle.Alloc(capture.samples, GCHandleType.Pinned);
             capture.headerPin = GCHandle.Alloc(capture.headers, GCHandleType.Pinned);
-            for (int i = 0; i < Blocks; i++)
+            for (int i = 0; i < capture.headers.Length; i++)
             {
+                token.ThrowIfCancellationRequested();
                 capture.headers[i].Data = capture.audioPin.AddrOfPinnedObject() + i * Block * 2;
                 capture.headers[i].Length = Block * 2;
                 Check(waveInPrepareHeader(input, capture.Pointer(i), HeaderSize));
                 capture.prepared++;
                 Check(waveInAddBuffer(input, capture.Pointer(i), HeaderSize));
             }
-            Check(waveInStart(input));
             return capture;
         }
         catch
@@ -55,14 +70,16 @@ internal sealed class Microphone : IDisposable
         }
     }
 
+    internal void Start() => Check(waveInStart(device));
+
     private nint Pointer(int index) => headerPin.AddrOfPinnedObject() + index * HeaderSize;
 
-    internal double Level
+    public double Level
     {
         get
         {
             if (device == 0) return 0;
-            while (completed < Blocks && (Volatile.Read(ref headers[completed].Flags) & Done) != 0)
+            while (completed < headers.Length && (Volatile.Read(ref headers[completed].Flags) & Done) != 0)
                 completed++;
             return completed == 0 ? 0 : VoiceSignal.Level(samples.AsSpan((completed - 1) * Block, Block));
         }
@@ -75,24 +92,21 @@ internal sealed class Microphone : IDisposable
         return peak / 32768d;
     }
 
-    internal byte[] Stop()
+    public byte[] Stop()
     {
         ObjectDisposedException.ThrowIf(device == 0, this);
-        try
+        // Reset returns even a partially filled last block to the application.
+        Check(waveInReset(device));
+        reset = true;
+        int count = 0;
+        for (int i = 0; i < headers.Length; i++)
         {
-            // Reset returns even a partially filled last block to the application.
-            Check(waveInReset(device));
-            int count = 0;
-            for (int i = 0; i < Blocks; i++)
-            {
-                int length = Math.Min(Block, (int)(headers[i].Recorded / 2));
-                if (length == 0) break;
-                if (count != i * Block) Array.Copy(samples, i * Block, samples, count, length);
-                count += length;
-            }
-            return Wave(samples.AsSpan(0, count));
+            int length = Math.Min(Block, (int)(headers[i].Recorded / 2));
+            if (length == 0) break;
+            if (count != i * Block) Array.Copy(samples, i * Block, samples, count, length);
+            count += length;
         }
-        finally { Dispose(); }
+        return Wave(samples.AsSpan(0, count));
     }
 
     internal static byte[] Wave(ReadOnlySpan<short> pcm)
@@ -119,14 +133,22 @@ internal sealed class Microphone : IDisposable
 
     public void Dispose()
     {
-        if (device == 0) return;
-        waveInReset(device);
+        var input = Interlocked.Exchange(ref device, 0);
+        if (input == 0) return;
+        // Stop acquisition before returning to the UI. A long recording has
+        // up to 3,000 headers to unprepare, all owned by this instance.
+        if (!reset) waveInReset(input);
+        if (Thread.CurrentThread.IsThreadPoolThread) ReleaseBuffers(input);
+        else _ = Task.Run(() => ReleaseBuffers(input));
+    }
+
+    private void ReleaseBuffers(nint input)
+    {
         bool released = true;
         for (int i = 0; i < prepared; i++)
-            released &= waveInUnprepareHeader(device, Pointer(i), HeaderSize) == 0;
+            released &= waveInUnprepareHeader(input, Pointer(i), HeaderSize) == 0;
         // Never unpin memory while a failing driver may still own a buffer.
-        if (waveInClose(device) != 0 && !released) return;
-        device = 0;
+        if (waveInClose(input) != 0 && !released) return;
         Array.Clear(samples);
         if (headerPin.IsAllocated) headerPin.Free();
         if (audioPin.IsAllocated) audioPin.Free();

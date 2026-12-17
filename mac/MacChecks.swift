@@ -11,6 +11,20 @@ func macChecks(arguments: [String]) throws {
 
     // Exercise offscreen sample views only. No microphone, downloads, status item, hotkeys, user
     // settings, screen access, accessibility calls, or system clipboard.
+    try quickPerformanceChecks(check)
+    try checkHomePlacement(check)
+    try check(verifyVoiceTarget(), "offline dictation is bound to its original editor and selection")
+    try check(CaptureSession.checkIsolation(), "independent screenshot and animation lifetimes")
+    try check(MenuBarItem.accepts(.scan, editingShortcuts: true, modal: true) &&
+              !MenuBarItem.accepts(.write, editingShortcuts: true, modal: false) &&
+              MenuBarItem.accepts(.write, editingShortcuts: false, modal: false) &&
+              MenuBarItem.accepts(.workspace, editingShortcuts: false, modal: false) &&
+              !MenuBarItem.accepts(.restore, editingShortcuts: false, modal: true) &&
+              MenuBarItem.preferences == [.settings, .appearance, .voicePacks, .restore],
+              "settings only suppress shortcuts while focused and capture stays available")
+    try check(MenuBarItem.workspace.rawValue == "Lefty.Workspace" &&
+              MenuBarItem.capture.rawValue == "Lefty.Capture",
+              "workspace and recording countdown retain separate menu bar identities across upgrades")
     guard let pets = PetArchive.bundled else { throw OutlineError.invalid }
     let petArea = CGRect(x: -900, y: 35, width: 900, height: 580)
     var idleSkins = Set<Data>()
@@ -70,14 +84,32 @@ func macChecks(arguments: [String]) throws {
     let updateJSON = """
     {"tag_name":"v1.10","draft":false,"prerelease":false,"assets":[
         {"name":"Lefty-v1.10-win-x64.zip","id":7,"size":3},
-        {"name":"Lefty-v1.10-macos-universal.zip","id":8,"size":3,
+        {"name":"Lefty-v1.10-macos-universal.zip","id":8,"size":3,"state":"uploaded",
          "digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]}
     """
     func update(_ json: String, _ current: String = "1.9.9") throws -> MacUpdate? {
         try MacUpdate.available(in: Data(json.utf8), current: current)
     }
     guard let package = try update(updateJSON) else { throw OutlineError.invalid }
+    let windowsOnly = #"{"tag_name":"native-v0.3.0","draft":false,"prerelease":false,"assets":[]}"#
+    let beta = updateJSON.replacingOccurrences(of: "v1.10", with: "v2.0")
+        .replacingOccurrences(of: "\"prerelease\":false", with: "\"prerelease\":true")
+    try check(try update("[\(windowsOnly),\(beta),\(updateJSON)]")?.id == 8 &&
+              update("[\(windowsOnly)]") == nil, "independent Windows releases do not mask a Mac update")
     try check(package.id == 8 && package.name == "Lefty-v1.10-macos-universal.zip", "numeric update and exact Mac package")
+    let mirror = try MacUpdateSource.mirror.url(for: package)
+    let official = try MacUpdateSource.github.url(for: package)
+    try check(mirror.absoluteString == "https://gh-proxy.com/https://github.com/AlexZander-666/Lefty/releases/download/v1.10/Lefty-v1.10-macos-universal.zip" &&
+              official.absoluteString == "https://api.github.com/repos/AlexZander-666/Lefty/releases/assets/8" &&
+              (try? MacUpdateSource.mirror.url(for: nil)) == nil,
+              "only verified release metadata supplies the mirror path and GitHub asset ID")
+    let bareTag = updateJSON.replacingOccurrences(of: "\"v1.10\"", with: "\"1.10\"")
+    guard let barePackage = try update(bareTag) else { throw OutlineError.invalid }
+    try check(try MacUpdateSource.mirror.url(for: barePackage).path.hasSuffix("/1.10/Lefty-v1.10-macos-universal.zip"),
+              "the mirror uses the actual release tag, including an absent v prefix")
+    try check((try? update("[\(updateJSON),\(updateJSON)]")) == nil &&
+              (try? update(updateJSON.replacingOccurrences(of: "uploaded", with: "starter"))) == nil,
+              "ambiguous releases and unfinished assets cannot select an update")
     try check(try update(updateJSON, "1.10.0") == nil && update(updateJSON, "2.0") == nil,
               "equal and older releases never prompt for download")
     try check(try update(updateJSON.replacingOccurrences(of: "v1.10", with: "v1.10.1")
@@ -111,6 +143,15 @@ func macChecks(arguments: [String]) throws {
                   !UpdateRedirectPolicy.allows(URL(string: "http://objects.githubusercontent.com/file")!) &&
                   !UpdateRedirectPolicy.allows(URL(string: "https://user@objects.githubusercontent.com/file")!),
                   "allow only secure GitHub asset redirects")
+        try check(!UpdateRedirectPolicy.allows(URL(string: "https://asset.cnb.cool/fixture")!, source: .mirror) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://gh-proxy.com/fixture")!, source: .mirror) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://asset.cnb.cool/fixture")!) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://release-assets.githubusercontent.com/fixture")!, source: .mirror) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://asset.cnb.cool.example.org/fixture")!, source: .mirror) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://user@asset.cnb.cool/fixture")!, source: .mirror) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "https://asset.cnb.cool:4433/fixture")!, source: .mirror) &&
+                  !UpdateRedirectPolicy.allows(URL(string: "http://asset.cnb.cool/fixture")!, source: .mirror),
+                  "the mirror never follows redirects")
     }
     let desk = Desk(style: .standard)
     func fullSuggestionRows(_ tools: DraftTools, count: Int) -> Bool {
@@ -161,6 +202,12 @@ func macChecks(arguments: [String]) throws {
               "editor tracks panel width")
     try snapshot("start")
     let adaptive = Desk(style: .standard)
+    guard let backing = adaptive.panel.contentView?.subviews.compactMap({ $0 as? PaperGlass }).first else {
+        throw OutlineError.invalid
+    }
+    try check(backing.isHidden == !PaperGlass.allowed && backing.hitTest(.zero) == nil &&
+              backing.blendingMode == .behindWindow && (backing.layer?.cornerRadius ?? 0) > 16,
+              "rounded workspace material respects contrast, transparency and pointer hit testing")
     let originalFrame = adaptive.panel.frame
     let manyLines = String(repeating: "一段文字。 A wrapped line.\n", count: 48)
     adaptive.insert(manyLines)
@@ -189,32 +236,33 @@ func macChecks(arguments: [String]) throws {
     }
     grip.mouseDown(with: try gripEvent(.leftMouseDown))
     grip.mouseDragged(with: try gripEvent(.leftMouseDragged, 24))
+    let resizeContour = adaptive.paperContour
     grip.mouseUp(with: try gripEvent(.leftMouseUp))
+    try check(adaptive.paperContour === resizeContour, "resize release reuses the final drag layout")
     try check(adaptive.panel.frame.width == manual.width + 24 && adaptive.editor.string == manyLines &&
               adaptive.editor.selectedRange() == selectionBeforeResize, "synthetic grip drag resizes without changing the draft")
     grip.mouseDown(with: try gripEvent(.leftMouseDown, clicks: 2))
     try check(adaptive.panel.frame.height > manual.height, "double-click restores automatic height")
+    try check(adaptive.paperContour !== resizeContour, "automatic height rebuilds the resized outline")
     adaptive.clearDraft()
     try check(adaptive.panel.frame.size == originalFrame.size, "short drafts return to compact size")
     var everything = Shortcuts()
     everything.favorites = LeftyCommand.allCases.filter { $0.parent == nil }
     adaptive.shortcuts = everything
-    let menuCommands: [LeftyCommand] = [.voicePacks, .tutorial, .updates, .restore]
-    let excluded: [LeftyCommand] = [.workspace, .save, .settings, .pin, .appearance]
+    let menuCommands: [LeftyCommand] = [.voicePacks, .tutorial, .updates, .restore, .downloadLink]
+    let excluded: [LeftyCommand] = [.workspace, .hide, .settings, .pin, .appearance]
     let allMenu = adaptive.toolMenu().items.compactMap { $0.representedObject as? String }
-    try check(adaptive.favoriteButtons.count == everything.favorites.count - menuCommands.count - LeftyCommand.captureTools.count - excluded.count &&
+    try check(adaptive.favoriteButtons.count == everything.favorites.count - excluded.count &&
               excluded.allSatisfy { !everything.toolbar.contains($0) && !allMenu.contains($0.rawValue) } &&
               !adaptive.languageTheme.isHidden && !adaptive.pinWindow.isHidden && !adaptive.settings.isHidden &&
               adaptive.languageTheme.frame.maxX < adaptive.pinWindow.frame.minX &&
               adaptive.pinWindow.frame.maxX < adaptive.settings.frame.minX &&
-              everything.toolbar.filter(\.isCaptureEntry) == [.scan] &&
-              !allMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true } &&
-              menuCommands.allSatisfy { action in
-                  !everything.toolbar.contains(action) && allMenu.filter { $0 == action.rawValue }.count == 1
-              }, "menu-only favorites stay reachable without taking toolbar slots")
-    try check(adaptive.panel.frame.width == originalFrame.width &&
+              Set(everything.toolbar.filter(\.isCaptureEntry)) == Set([.scan] + LeftyCommand.captureTools) &&
+              allMenu.isEmpty && menuCommands.allSatisfy(everything.toolbar.contains),
+              "starred launchers occur only on Home, including capture and secondary tools")
+    try check(adaptive.panel.frame.width <= monitor.width && adaptive.panel.frame.width >= originalFrame.width &&
               adaptive.favoriteButtons.allSatisfy { $0.isHidden || !$0.frame.intersects(adaptive.resizeHandle.frame) },
-              "remaining favorites fit at the original width without covering resize controls")
+              "favorites fit the available screen without covering resize controls")
     try snapshot("adaptive-favorites", view: adaptive.panel.contentView)
     do {
         let home = Desk(style: .standard)
@@ -240,8 +288,7 @@ func macChecks(arguments: [String]) throws {
         capture.mouseUp(with: try event(.leftMouseUp, capture, 1.1))
         capture.mouseDown(with: try event(.leftMouseDown, capture, 1))
         capture.mouseUp(with: try event(.leftMouseUp, capture, 1.7))
-        try move(capture, home.settings)
-        try check(saves == 0 && dispatched == [.scan], "short click activates, long hold and cross-row drop cancel")
+        try check(saves == 0 && dispatched == [.scan], "a short click activates and a stationary hold never dispatches")
         try move(capture, home.favoriteButtons[2])
         try move(home.settings, home.languageTheme)
         let restored = Shortcuts.decode(try JSONEncoder().encode(home.shortcuts))
@@ -252,10 +299,10 @@ func macChecks(arguments: [String]) throws {
         var limited = Shortcuts()
         limited.favoritesOnly = true
         limited.favorites = [.voice, .recordGIF, .revise, .wrap]
-        limited.moveIcon(.scan, to: .revise)
-        try check(limited.toolbar == [.voice, .revise, .scan] && !limited.enabled(.scan) &&
-                  limited.favorites == [.voice, .recordGIF, .revise, .wrap],
-                  "moving grouped capture never enables removed commands or rearranges child actions")
+        limited.moveIcon(.recordGIF, to: .revise)
+        try check(limited.toolbar == [.voice, .revise, .recordGIF] && !limited.enabled(.scan) &&
+                  limited.favorites.contains(.wrap) && !limited.toolbar.contains(.wrap),
+                  "moving recording never enables removed commands or exposes child actions")
     }
     let defaults = Shortcuts()
     let priorFavorites = Shortcuts.decode(Data(#"""
@@ -269,11 +316,141 @@ func macChecks(arguments: [String]) throws {
               "discard the retired copy command while retaining custom keys, favorites and positions")
     let chords = LeftyCommand.allCases.flatMap { defaults[$0] }
     let leftKeys = Set("12345QWERTASDFGZXCVB".map(String.init))
-    try check(LeftyCommand.allCases.count == 44 && LeftyCommand.allCases.allSatisfy { defaults[$0].count == 1 } &&
-              Set(chords).count == 44 && Set(chords.map(\.id)).count == 44 &&
+    try check(LeftyCommand.allCases.count == 45 && LeftyCommand.allCases.allSatisfy { defaults[$0].count == 1 } &&
+              Set(chords).count == 45 && Set(chords.map(\.id)).count == 45 &&
               chords.allSatisfy { leftKeys.contains($0.name) && $0.mask & UInt32(controlKey) != 0 } &&
-              defaults.global.count == 16 && defaults.global.allSatisfy { $0.mask & UInt32(optionKey) == 0 },
-              "every command has a unique left-hand shortcut and global keys avoid the VoiceOver modifier")
+              defaults.global.count == 17 && defaults.global.allSatisfy { $0.mask & UInt32(optionKey) == 0 },
+              "one-hand shortcuts stay unique and global bindings avoid the VoiceOver modifier")
+    do {
+        let link = "https://example.org/movie?v=1&lang=en"
+        let hotkey = KeyChord("B", UInt32(controlKey | shiftKey))
+        try check(defaults.globalCommand(hotkey.id) == .downloadLink &&
+                  defaults.globalCommand(KeyChord("X", UInt32(controlKey | shiftKey)).id) == .recordAPNG,
+                  "link downloads have a distinct global shortcut")
+        var legacy = defaults
+        legacy[.downloadLink] = []
+        legacy.typingConfirmation = hotkey
+        let data = try JSONEncoder().encode(legacy)
+        var old = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        var bindings = old?["bindings"] as? [String: Any]
+        bindings?.removeValue(forKey: "downloadLink")
+        old?["bindings"] = bindings
+        let restored = Shortcuts.decode(try JSONSerialization.data(withJSONObject: old ?? [:]))
+        try check(restored == legacy, "an existing typing confirmation takes priority over the new global default")
+        let settings = LinkDownload.Settings(quality: .p1080, folder: "/tmp/Lefty sample")
+        let encoded = try JSONEncoder().encode(settings)
+        try check(LinkDownload.Settings.decode(encoded) == settings &&
+                  LinkDownload.Settings.decode(Data(#"{"quality":500,"folder":"relative"}"#.utf8)) == .init() &&
+                  LinkDownload.Settings().quality == .best && LinkDownload.Settings().folder == nil,
+                  "remember only quality and destination, defaulting to best quality and Downloads")
+        try check(LinkDownload.Quality.allCases.map(\.rawValue) == [0, 2160, 1440, 1080, 720, 480],
+                  "the settings menu provides the six supported resolutions")
+        for quality in LinkDownload.Quality.allCases {
+            let limit = quality == .best ? "" : "[height<=\(quality.rawValue)]"
+            let video = LinkDownload.Kind.video.arguments(link, quality: quality)
+            let all = LinkDownload.Kind.all.arguments(link, quality: quality)
+            try check(video.contains("bv*\(limit)+ba/b\(limit)/bv\(limit)") &&
+                      all.contains("bv*\(limit)+ba/b\(limit)") &&
+                      LinkDownload.Kind.audio.arguments(link, quality: quality) == LinkDownload.Kind.audio.arguments(link) &&
+                      LinkDownload.Kind.subtitles.arguments(link, quality: quality) == LinkDownload.Kind.subtitles.arguments(link),
+                      "every video fallback honors the selected cap without filtering audio or subtitles")
+        }
+        for (english, dark, ivory) in [(false, false, false), (false, true, false), (false, false, true),
+                                       (true, false, false), (true, true, false), (true, false, true)] {
+            var style = Appearance.standard
+            style.english = english
+            style.dark = dark
+            style.ivory = ivory
+            let quickDownload = LinkDownloadPanel(style: style, compact: true, settings: settings)
+            let fullDownload = LinkDownloadPanel(style: style, settings: settings)
+            for panel in [quickDownload, fullDownload] {
+                let items = panel.settingsMenu().items
+                try check(items.contains { $0.title == "1080p" && $0.state == .on } &&
+                          items.contains { $0.toolTip == settings.folder } &&
+                          (panel.initialFirstResponder as? NSTextField)?.font?.pointSize == 18,
+                          "both entry points expose the same saved settings and larger link field")
+            }
+            let logo = fullDownload.contentView?.subviews.compactMap { $0 as? NSImageView }.first
+            let footer = fullDownload.contentView?.subviews.compactMap { $0 as? StudioSegments }.first
+            let actions = fullDownload.contentView?.subviews.compactMap { $0 as? StudioButton }
+                .filter { $0.symbolName != "ellipsis" } ?? []
+            try check(actions.count == 3 && actions.contains { $0.symbolName == "folder" } &&
+                      actions.allSatisfy { $0.frame.midY == footer?.frame.midY } &&
+                      (logo?.frame.minY ?? 0) > (fullDownload.initialFirstResponder?.superview?.frame.maxY ?? .infinity),
+                      "logo, input and the download controls occupy three distinct rows")
+            try check(quickDownload.styleMask == .borderless &&
+                      logo?.image != nil && logo?.toolTip == fullDownload.title && !quickDownload.isVisible &&
+                      quickDownload.initialFirstResponder is NSTextField &&
+                      quickDownload.contentView?.subviews.filter({ !$0.isHidden }).count == 1,
+                      "the hotkey starts with only a link field and the full panel has a labeled logo")
+            quickDownload.submitLink("file:///tmp/media")
+            try check(quickDownload.contentView?.subviews.filter({ !$0.isHidden }).count == 2 && !quickDownload.busy,
+                      "invalid links keep input visible with feedback")
+            quickDownload.submitLink(link)
+            let visible = quickDownload.contentView?.subviews.compactMap { $0 as? StudioButton }.filter { !$0.isHidden } ?? []
+            let choices = visible.filter { !$0.keyEquivalent.isEmpty }
+            try check(visible.contains { $0.symbolName == "ellipsis" } &&
+                      choices.map(\.keyEquivalent) == ["1", "2", "3", "4"] &&
+                      choices.compactMap(\.symbolName) == LinkDownload.Kind.allCases.map(\.symbol) &&
+                      choices.allSatisfy { $0.toolTip?.isEmpty == false } &&
+                      choices.allSatisfy { $0.isEnabled && quickDownload.contentView?.bounds.contains($0.frame) == true } &&
+                      !quickDownload.busy, "Return offers four kinds before touching disk or network")
+            quickDownload.cancelOperation(nil)
+            try check(quickDownload.contentView?.subviews.filter({ !$0.isHidden }).count == 1 &&
+                      !quickDownload.busy, "Escape returns to the link field")
+        }
+        let progress = DownloadDots(style: .standard)
+        let dots = progress.layer?.sublayers ?? []
+        progress.animate(true)
+        let times = dots.compactMap { $0.animation(forKey: "jump")?.beginTime }
+        try check(times.count == 6 && zip(times, times.dropFirst()).allSatisfy { $0.0 < $0.1 },
+                  "six download dots animate in sequence")
+        progress.animate(false)
+        try check(dots.allSatisfy { $0.animation(forKey: "jump") == nil }, "hidden download dots stop animating")
+        try check(LinkDownload.accepts(link) && ["file:///tmp/test", "https://user:pass@example.org/v",
+            link + "\n" + link, "https://localhost/a", "http://127.0.0.1/test", "--exec", "https://[::1]/a",
+            "https://192.168.1.1/a", "https://127.1/a", "http://10.0.0.1/video"].allSatisfy {
+            !LinkDownload.accepts($0)
+        }, "media downloads accept one public HTTP(S) URL without credentials")
+        let diagnostic = Pipe()
+        try diagnostic.fileHandleForWriting.write(contentsOf: Data("ERROR: Requested format is not available".utf8))
+        try diagnostic.fileHandleForWriting.close()
+        try check(LinkDownload.Failure.read(diagnostic.fileHandleForReading) == .unavailable,
+                  "missing content produces a specific message without displaying raw tool output")
+        for kind in LinkDownload.Kind.allCases {
+            let args = kind.arguments(link)
+            try check(args.suffix(2).elementsEqual(["--", link]) && args.contains("--ignore-config") &&
+                      args.contains("--no-cookies-from-browser") && args.contains("--no-playlist") &&
+                      args.contains("--no-plugin-dirs") && args.contains("--no-overwrites") &&
+                      args.contains("--skip-download") == (kind == .subtitles) &&
+                      args.contains("--extract-audio") == (kind == .audio || kind == .all) &&
+                      args.contains("--keep-video") == (kind == .all) &&
+                      args.contains("--write-subs") == (kind == .subtitles || kind == .all),
+                      "link download isolates arguments and selects the requested media")
+        }
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let stage = folder.appendingPathComponent("staging")
+        try files.createDirectory(at: stage, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let previous = folder.appendingPathComponent("song.mp3")
+        try Data([1]).write(to: previous)
+        for name in ["song.mp3", "other.mp4", "partial.mp3.part"] {
+            try Data([2]).write(to: stage.appendingPathComponent(name))
+        }
+        try Data().write(to: stage.appendingPathComponent("empty.mp3"))
+        try files.createSymbolicLink(at: stage.appendingPathComponent("symlink.mp3"), withDestinationURL: previous)
+        let result = try LinkDownload.save(.audio, from: stage, to: folder)
+        let unchanged = try Data(contentsOf: previous)
+        try check(unchanged == Data([1]) && result.map(\.lastPathComponent) == ["song (2).mp3"],
+                  "save only finished regular media, preserving existing files")
+        for name in ["movie.mp4", "movie.f137.mp4", "movie.f140.m4a", "movie.mp3", "movie.zh.vtt"] {
+            try Data([3]).write(to: stage.appendingPathComponent(name))
+        }
+        let all = try LinkDownload.save(.all, from: stage, to: folder)
+        try check(Set(all.map(\.lastPathComponent)) == ["movie.mp4", "movie.mp3", "movie.zh.vtt"],
+                  "all saves only the merged video, MP3 and available subtitles")
+    }
     try check(defaults.global.prefix(4).map(\.label) == ["⌃1", "⌃2", "⌃3", "⌃4"] &&
               defaults.problem(.standard) == nil && [LeftyCommand.save, .voice, .appearance, .revise, .showWorkspace, .simulate].map({
                 defaults[$0].first?.label
@@ -334,6 +511,18 @@ func macChecks(arguments: [String]) throws {
     invalidKeys.favorites = [.voice, .voice]
     try check(invalidKeys.problem(.standard) != nil, "reject duplicate favorites")
     let catalog = VoiceFile.catalog
+    try check(VoiceSelection.durations == [30,60,120,300] && VoicePCM.limit == 300 &&
+              catalog.allSatisfy { $0.downloadURL(domestic: false) == $0.url } &&
+              VoiceFile.engine?.downloadURL(domestic: true)?.host == "gh-proxy.com" &&
+              catalog.filter { ["qwen","nano8"].contains($0.id) }.allSatisfy {
+                  $0.downloadURL(domestic: true)?.host == "hf-mirror.com"
+              }, "explicit speech source selection keeps separate model and engine routes")
+    try check(catalog.allSatisfy { file in
+        if ["qwen", "nano8"].contains(file.id) {
+            return file.mirrorURL?.host == "hf-mirror.com" && file.mirrorURL?.path == file.url.path
+        }
+        return file.mirrorURL == nil
+    }, "voice mirrors keep pinned GGUF revisions and do not redirect engines")
     try check(Set(catalog.map(\.id)).isSuperset(of: ["arm", "intel", "qwen", "nano8"]) &&
               VoiceSelection.models == ["qwen", "nano8", "dual"] &&
               catalog.allSatisfy { $0.sha256.count == 64 && $0.url.scheme == "https" && $0.size > 0 },
@@ -434,7 +623,11 @@ func macChecks(arguments: [String]) throws {
         hints[.scan] = [KeyChord("4"), KeyChord("5")]
         let note = Quick(style: .standard, shortcuts: hints)
         let home = Desk(style: .standard, shortcuts: hints)
-        let menuItem = home.toolMenu().items.first { $0.representedObject as? String == "revise" }
+        var unstarred = hints
+        unstarred.toggleFavorite(.revise)
+        let menuItem = Desk(style: .standard, shortcuts: unstarred).toolMenu().items.first {
+            $0.representedObject as? String == "revise"
+        }
         try check(menuItem?.title == "改个字  ⌃G" && menuItem?.toolTip == "改个字  ⌃G" &&
                   menuItem?.keyEquivalent == "" && home.favoriteButtons.last?.toolTip == menuItem?.toolTip &&
                   home.voice.button.toolTip == "听我说  ⌃B" &&
@@ -452,7 +645,7 @@ func macChecks(arguments: [String]) throws {
         hints[.save] = []
         home.shortcuts = hints
         note.shortcuts = hints
-        try check(home.toolMenu().items.contains { $0.title == "改个字" } &&
+        try check(!home.toolMenu().items.contains { $0.title == "改个字" } &&
                   home.favoriteButtons.last?.toolTip == "改个字" && note.voice.button.toolTip == "听我说" &&
                   note.panel.contentView?.subviews.contains { $0.toolTip == "保存" } == true,
                   "clearing keys refreshes existing controls without stale hints")
@@ -465,15 +658,15 @@ func macChecks(arguments: [String]) throws {
     try check(workspaceKeys.mode == .draft && !workspaceKeys.panel.isVisible, "AppKit Control E closes revision offscreen")
     workspaceKeys.shortcuts = expanded
     try sendControl(KeyChord("U"), to: workspaceKeys.panel)
-    try check(workspaceKeys.mode == .correction && workspaceKeys.favoriteButtons.count == 2,
+    try check(workspaceKeys.mode == .correction && workspaceKeys.favoriteButtons.count == 3,
               "reassigned local key runs and custom toolbar replaces defaults")
     try sendControl(KeyChord("U"), to: workspaceKeys.panel)
     var minimal = expanded
     minimal.favorites = []
     workspaceKeys.shortcuts = minimal
     let minimalData = try JSONEncoder().encode(minimal)
-    try check(minimal.toolbar == [.scan] && workspaceKeys.voice.button.superview == nil &&
-              Shortcuts.decode(minimalData) == minimal, "empty favorites preserve a single enabled capture entry")
+    try check(minimal.toolbar.isEmpty && minimal.moreTools.contains(.scan) && workspaceKeys.voice.button.superview == nil &&
+              Shortcuts.decode(minimalData) == minimal, "empty favorites keep capture available in More")
     let regularHeight = workspaceKeys.panel.frame.height
     minimal.favoritesOnly = true
     workspaceKeys.shortcuts = minimal
@@ -482,9 +675,9 @@ func macChecks(arguments: [String]) throws {
     try check(Shortcuts.decode(stripped) == minimal && minimal.global == defaults[.settings] &&
               minimal.localVoice == nil && minimal.hint(.save).isEmpty &&
               !minimal.matches(.revise, UInt16(KeyChord("U").code), [.control]) &&
-              workspaceKeys.panel.frame.height < regularHeight && strippedMenu.items.isEmpty &&
-              workspaceKeys.more.isHidden && !workspaceKeys.settings.isHidden,
-              "only the recovery route remains, no empty toolbar or stale bindings")
+              workspaceKeys.panel.frame.height == regularHeight && strippedMenu.items.isEmpty &&
+              !workspaceKeys.more.isHidden && !workspaceKeys.settings.isHidden,
+              "recovery and the fixed drop target remain without a toolbar or stale bindings")
     var recovered = false
     workspaceKeys.runGlobal = { recovered = $0 == .settings }
     workspaceKeys.settings.performClick(nil)
@@ -492,10 +685,10 @@ func macChecks(arguments: [String]) throws {
     try check(recovered, "header settings still dispatches recovery when all optional commands are removed")
     minimal.favorites = [.voicePacks]
     workspaceKeys.shortcuts = minimal
-    try check(workspaceKeys.favoriteButtons.isEmpty && workspaceKeys.languageTheme.isHidden && workspaceKeys.pinWindow.isHidden &&
+    try check(workspaceKeys.favoriteButtons.count == 1 && workspaceKeys.languageTheme.isHidden && workspaceKeys.pinWindow.isHidden &&
               !workspaceKeys.more.isHidden &&
-              workspaceKeys.toolMenu().items.compactMap { $0.representedObject as? String } == ["voicePacks"],
-              "a menu-only favorite remains reachable after removing unused commands")
+              workspaceKeys.toolMenu().items.isEmpty && minimal.toolbar == [.voicePacks],
+              "a single restored favorite remains on Home after removing unused commands")
     minimal.favorites = []
     minimal.toggleFavorite(.showWorkspace)
     try check(minimal.enabled(.write) && minimal.enabled(.showWorkspace) && !minimal.enabled(.recent),
@@ -505,7 +698,8 @@ func macChecks(arguments: [String]) throws {
     workspaceKeys.shortcuts = defaults
     let toolsMenu = workspaceKeys.toolMenu()
     let defaultMenu = (toolsMenu.items + toolsMenu.items.flatMap { $0.submenu?.items ?? [] }).compactMap { $0.representedObject as? String }
-    try check(!defaultMenu.contains { LeftyCommand(rawValue: $0)?.isCaptureEntry == true }, "More excludes all capture commands")
+    try check(!defaultMenu.contains("scan") && LeftyCommand.captureTools.allSatisfy { defaultMenu.contains($0.rawValue) },
+              "More includes independent capture tools without repeating the starred snip")
     try check(excluded.allSatisfy { !defaultMenu.contains($0.rawValue) } &&
               !toolsMenu.items.contains { $0.title == LeftyCommand.settings.name(.standard) }, "More excludes header and shortcut-only actions")
     try check(menuCommands.allSatisfy { defaultMenu.contains($0.rawValue) }, "default More menu lists secondary tools directly")
@@ -534,7 +728,7 @@ func macChecks(arguments: [String]) throws {
         keys[.simulate] = []
         fixture.shortcuts = keys
         try check(LeftyCommand.simulate.matches(name) && LeftyCommand.simulate.matches(original) &&
-                  fixture.toolMenu().items.map(\.title) == [name] &&
+                  fixture.toolMenu().items.isEmpty &&
                   fixture.favoriteButtons.first?.toolTip == original,
                   "the single menu alias and original typing favorite stay searchable without a shortcut")
     }
@@ -585,7 +779,7 @@ func macChecks(arguments: [String]) throws {
     filtered.favoritesOnly = true
     workspaceKeys.shortcuts = filtered
     let retainedTools = workspaceKeys.captureToolMenu()
-    try check(filtered.toolbar == [.scan, .revise] && !filtered.enabled(.scan) &&
+    try check(filtered.toolbar == [.recordGIF, .revise, .whiteboard] && !filtered.enabled(.scan) &&
               retainedTools.items.compactMap { $0.representedObject as? String } == ["recordGIF", "whiteboard"],
               "one capture launcher keeps only enabled tools when screen capture is removed")
     var retainedAction: LeftyCommand?
@@ -632,7 +826,7 @@ func macChecks(arguments: [String]) throws {
             adaptive.setWorkspaceSize(CGSize(width: 352, height: 210))
             let tip = adaptive.tip
             let neighbors = adaptive.panel.contentView?.subviews.compactMap { $0 as? NSButton } ?? []
-            try check(tip.title == style.l("赏你了", "Tip") && !tip.isHidden && tip.action != nil &&
+            try check(tip.title == style.l("赏你了", "Tip") && tip.symbolName == "heart.fill" && !tip.isHidden && tip.action != nil &&
                       tip.frame.maxX == adaptive.panel.frame.width - 17 &&
                       neighbors.allSatisfy { $0 === tip || $0.isHidden || !$0.frame.intersects(tip.frame) },
                       "fixed tip button fits the narrow workspace and stays separate from reorderable tools")
@@ -657,14 +851,25 @@ func macChecks(arguments: [String]) throws {
             }
             adaptive.resetWorkspaceSize()
             let updates = UpdatePanel(style: style, current: "1.9.9")
+            try check(updates.sourcePicker.isHidden, "download source stays hidden until a newer release is available")
             updates.offer(package)
             guard let updateView = updates.window?.contentView else { throw OutlineError.invalid }
             let updateActions = updateView.subviews.compactMap { $0 as? StudioButton }
             try check(updates.window?.backgroundColor == style.paper && updates.window?.isVisible == false &&
                       updateActions.count == 2 && updateActions.allSatisfy { $0.isEnabled && updateView.bounds.contains($0.frame) },
                       "localized update offer without network access")
+            let sourcePicker = updates.sourcePicker
+            try check(!sourcePicker.isHidden && sourcePicker.isEnabled && sourcePicker.segmentCount == 2 &&
+                      sourcePicker.selectedSegment == MacUpdateSource.github.rawValue &&
+                      sourcePicker.label(forSegment: 0) == MacUpdateSource.mirror.name(style) &&
+                      sourcePicker.label(forSegment: 1) == MacUpdateSource.github.name(style) &&
+                      updateView.bounds.contains(sourcePicker.frame) &&
+                      updateActions.allSatisfy { !$0.frame.intersects(sourcePicker.frame) },
+                      "only the verified offer has an unobstructed two-source picker defaulting to GitHub")
             try snapshot("updates-\(theme)-\(english ? "en" : "zh")", view: updateView)
             let packs = VoicePacks(style: style, selection: VoiceSelection(model: "qwen", language: "auto"), fixture: true)
+            let transcript = VoiceResultPanel(style.l("左助 · 这是一条短句", "Lefty · A short note"), style: style)
+            try snapshot("dictation-result-\(theme)-\(english ? "en" : "zh")", view: transcript.window?.contentView)
             guard let voiceView = packs.window?.contentView else { throw OutlineError.invalid }
             let packActions = voiceView.subviews.compactMap { $0 as? StudioButton }
             let downloads = voiceView.subviews.compactMap { $0 as? VoiceModelButton }
@@ -677,7 +882,11 @@ func macChecks(arguments: [String]) throws {
                               button.attributedTitle.string == names[index] + "   ·   " + style.l("下载此模型", "Download model") &&
                               button.isEnabled && voiceView.bounds.contains(button.frame)
                       }, "plain speech model names with direct in-app downloads")
-            try check(packs.window?.backgroundColor == style.paper && packs.window?.isVisible == false &&
+            try check([voiceView, updateView].allSatisfy { view in
+                          view.subviews.compactMap { $0 as? PaperGlass }.contains {
+                              $0.isHidden == !PaperGlass.allowed && $0.frame == view.bounds
+                          }
+                      } && packs.window?.backgroundColor == style.paper && packs.window?.isVisible == false &&
                       packActions.count == 6 && packActions.filter(\.isEnabled).count == 3 &&
                       voiceView.subviews.compactMap({ $0 as? NSTextField }).allSatisfy {
                           !$0.stringValue.contains(" MB") && !$0.stringValue.contains("/Luobi/Voice")
@@ -708,7 +917,7 @@ func macChecks(arguments: [String]) throws {
             let tour = Tutorial(style: style, shortcuts: custom, active: Set(registry.active.keys)) { dismissed += 1 }
             guard let surface = tour.contentView else { throw OutlineError.invalid }
             try check(!tour.isVisible && tour.stepIndex == 0 && tour.backgroundColor == style.paper &&
-                      tour.command.stringValue.contains(custom[.write][0].label) && tour.detail.stringValue.contains(custom[.save][0].label),
+                      tour.command.stringValue.contains(custom[.write][0].label) && tour.detail.contains(custom[.save][0].label),
                       "tour opens with configured write and save keys, English = \(english), theme = \(theme)")
             tour.goBack()
             tour.advance()
@@ -741,7 +950,7 @@ func macChecks(arguments: [String]) throws {
                 LeftyCommand.simulate.name(style), LeftyCommand.appearance.name(style)
             ]
             for (step, expected) in lessons.enumerated() {
-                let copy = tour.command.stringValue + " " + tour.detail.stringValue
+                let copy = tour.command.stringValue + " " + tour.detail
                 try check(copy.contains(expected) && tour.command.fittingSize.width <= tour.command.bounds.width,
                           "tour lesson \(step + 1) has the expected route and fits the header")
                 if step == 4 {
@@ -752,9 +961,18 @@ func macChecks(arguments: [String]) throws {
                     try check(copy.contains(custom[.scan][0].label) && copy.contains("macOS"),
                               "recording starts from Capture and hands off to macOS")
                 }
+                let entries = tour.contentsMenu().items
+                try check(entries.count == lessons.count && entries[step].state == .on &&
+                          entries[step].title.hasSuffix(tour.heading.stringValue) &&
+                          entries.allSatisfy { !$0.title.contains("…") && !$0.title.isEmpty } &&
+                          tour.heading.toolTip == tour.detail && tour.heading.alignment == .center &&
+                          tour.heading.frame.midX == surface.bounds.midX && tour.meter.frame.midX == surface.bounds.midX &&
+                          tour.meter.frame.height >= 10 && tour.meter.completed == step + 1,
+                          "the full lesson index, large centered progress and heading follow the current step")
                 guard tour.stepIndex == step, !english || !containsHan(surface),
                       surface.subviews.allSatisfy({ surface.bounds.contains($0.frame) }),
-                      tour.detail.cell?.cellSize(forBounds: tour.detail.bounds).height ?? .infinity <= tour.detail.bounds.height,
+                      !surface.subviews.compactMap({ $0 as? NSTextField }).contains(where: { $0.stringValue == tour.detail }),
+                      tour.heading.fittingSize.width <= tour.heading.bounds.width,
                       try tour.hasDistinctDemoFrames() else { throw OutlineError.invalid }
                 if theme == 0 || [2, 4, 5, lessons.count - 1].contains(step) {
                     try snapshot("tour-\(theme)-\(step + 1)-\(english ? "en" : "zh")", view: surface)
@@ -768,6 +986,9 @@ func macChecks(arguments: [String]) throws {
     let replay = Tutorial(style: .standard, shortcuts: custom, active: []) { skipped += 1 }
     try check(replay.stepIndex == 0 && replay.command.stringValue.contains("菜单栏") &&
               !replay.command.stringValue.contains(custom[.write][0].label), "replay starts at first step and avoids unavailable shortcuts")
+    let contents = replay.contentsMenu()
+    contents.performActionForItem(at: 8)
+    try check(replay.stepIndex == 8 && replay.meter.completed == 9, "the last lesson is reachable from Contents")
     replay.cancelOperation(nil)
     try check(skipped == 1, "Escape dismisses without stepping through the tutorial")
     var limited = defaults
@@ -776,28 +997,92 @@ func macChecks(arguments: [String]) throws {
     let limitedTour = Tutorial(style: .standard, shortcuts: limited, active: Set(limited.global.map(\.id))) {}
     for _ in 0..<2 { limitedTour.advance() }
     try check(limitedTour.command.stringValue.contains("单击菜单栏图标") &&
-              !limitedTour.detail.stringValue.contains("置顶"), "workspace stays accessible with the header tools removed")
+              !limitedTour.detail.contains("置顶"), "workspace stays accessible with the header tools removed")
     try check(try limitedTour.hasDistinctDemoFrames(), "compact workspace still shows resizing")
     for _ in 0..<2 { limitedTour.advance() }
     try check(limitedTour.command.stringValue.contains(LeftyCommand.settings.name(.standard)) &&
-              !limitedTour.detail.stringValue.contains(defaults[.voice][0].label),
+              !limitedTour.detail.contains(defaults[.voice][0].label),
               "removed dictation points to settings and hides the shortcut")
     limitedTour.advance()
     try check(limitedTour.command.stringValue.contains(LeftyCommand.recordScreen.name(.standard)) &&
               limitedTour.command.stringValue.contains(LeftyCommand.settings.name(.standard)) &&
-              limitedTour.detail.stringValue.contains("重新添加") && !limitedTour.detail.stringValue.contains("按 R"),
+              limitedTour.detail.contains("重新添加") && !limitedTour.detail.contains("按 R"),
               "removed recording points to the restore route")
     try check(try limitedTour.hasDistinctDemoFrames(), "show recovery instead of the unavailable Record shortcut")
     limitedTour.close()
     limited.favorites.append(.recordScreen)
     let compactTour = Tutorial(style: .standard, shortcuts: limited, active: Set(limited.global.map(\.id))) {}
     for _ in 0..<5 { compactTour.advance() }
-    try check(compactTour.detail.stringValue.contains("按 R") && !compactTour.detail.stringValue.contains("GIF"),
+    try check(compactTour.detail.contains("按 R") && !compactTour.detail.contains("GIF"),
               "recording remains available without disabled animation tools")
     try check(try compactTour.hasDistinctDemoFrames(), "animate a reduced capture toolbar")
     compactTour.close()
     var applied: Shortcuts?
     let editor = ShortcutEditor(style: .standard, current: custom) { applied = $0; return nil }
+    do {
+        var en = Appearance.standard
+        en.english = true
+        var named = custom
+        named.rename(.scan, in: .standard, to: "    截张图    ")
+        named.rename(.scan, in: en, to: "Grab a shot")
+        let archived = try JSONEncoder().encode(named)
+        try check(Shortcuts.decode(archived) == named && named.displayName(.scan, .standard) == "截张图" &&
+                  named.displayName(.scan, en) == "Grab a shot" && named.global == custom.global &&
+                  named.matches(.scan, query: "shot") && named.matches(.scan, query: LeftyCommand.scan.name(.standard)),
+                  "separate titles in each language preserve command IDs, original searches and bindings")
+        var damaged = named
+        damaged.rename(.scan, in: en, to: "broken\nlabel")
+        let repaired = Shortcuts.decode(try JSONEncoder().encode(damaged))
+        try check(damaged.problem(en) != nil && repaired.global == named.global &&
+                  repaired.displayName(.scan, .standard) == "截张图" && repaired.customName(.scan, en) == nil,
+                  "invalid names never discard unrelated preferences")
+        let desk = Desk(style: en, shortcuts: named)
+        guard let home = desk.favoriteButtons.first(where: { $0.toolTip?.hasPrefix("Grab a shot") == true }),
+              let context = home.menu else { throw OutlineError.invalid }
+        var invoked = false
+        var picked: LeftyCommand?
+        desk.runGlobal = { _ in invoked = true }
+        desk.editCommand = { command, _ in picked = command }
+        context.performActionForItem(at: 1)
+        try check(picked == .scan && !invoked && desk.settings.menu != nil,
+                  "a Home shortcut menu selects the tool without invoking it")
+        let more = WorkspaceMenuList(desk: desk, order: [.downloadLink], width: 240)
+        let row = more.subviews.compactMap { $0 as? CommandDragRow }.first
+        row?.menu?.performActionForItem(at: 0)
+        try check(picked == .downloadLink && !invoked, "right-clicking More never launches the target action")
+        var edited: Shortcuts?
+        let form = ShortcutEditor(style: en, current: named) { edited = $0; return nil }
+        form.edit(.scan, operation: .shortcut)
+        guard let picker = form.window?.contentView?.subviews.compactMap({ $0 as? NSPopUpButton }).first else {
+            throw OutlineError.invalid
+        }
+        picker.selectItem(withTitle: "3")
+        form.commit()
+        try check(edited == nil && form.read().problem(en) != nil, "context shortcuts use the same conflict checks as settings")
+        form.display(named)
+        form.edit(.scan, operation: .rename)
+        form.renameField.stringValue = "Quick capture"
+        form.edit(.scan, operation: .shortcut)
+        try check(form.read().displayName(.scan, en) == "Quick capture", "changing edit modes keeps the pending title")
+        form.edit(.scan, operation: .restore)
+        form.commit()
+        try check(edited?.displayName(.scan, en) == LeftyCommand.scan.name(en) &&
+                  edited?.displayName(.scan, .standard) == "截张图", "restoring a title preserves the other language")
+    }
+    do {
+        let homeFrame = NSRect(x: -1260, y: 360, width: 480, height: 210)
+        let area = NSRect(x: -1920, y: 0, width: 1920, height: 1040)
+        let size = NSSize(width: 700, height: 450)
+        let position = ShortcutEditor.placement(size, beside: homeFrame, in: area)
+        try check(area.contains(position) && !position.intersects(homeFrame) &&
+                  editor.window?.sheetParent == nil && editor.window?.hidesOnDeactivate == false,
+                  "settings can open beside Home on another display without a sheet")
+        let small = NSRect(x: 0, y: 0, width: 1280, height: 720)
+        let centered = NSRect(x: 400, y: 250, width: 480, height: 220)
+        let fallback = ShortcutEditor.placement(size, beside: centered, in: small)
+        try check(small.contains(fallback) && !fallback.contains(centered),
+                  "settings leave Home reachable when side-by-side placement does not fit")
+    }
     func checkFeatureTitle(_ editor: ShortcutEditor, _ title: String, _ heading: String) throws {
         let fields = editor.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
         let labels = fields.map(\.stringValue)
@@ -818,6 +1103,12 @@ func macChecks(arguments: [String]) throws {
         throw OutlineError.invalid
     }
     keyPicker.selectItem(withTitle: "K")
+    var rearranged = custom
+    rearranged.place([.scan], in: .more)
+    editor.syncLayout(rearranged)
+    try check(editor.read().moreTools.contains(.scan) && editor.read()[.write] == [KeyChord("K", UInt32(controlKey | shiftKey))],
+              "a workspace placement change preserves a pending shortcut edit")
+    editor.syncLayout(custom)
     try check(editor.read()[.write] == [KeyChord("K", UInt32(controlKey | shiftKey))] &&
               editor.read()[.recent] == custom[.recent], "picking a new key replaces the current shortcut")
     editor.clearKey()
@@ -953,8 +1244,27 @@ func macChecks(arguments: [String]) throws {
         try check(Bundle.main.url(forResource: "Lefty", withExtension: "icns").flatMap { NSImage(contentsOf: $0) } != nil,
                   "the application bundle contains a readable Lefty icon")
     }
-    try check(!quick.hasDraft && !quick.panel.isVisible && quick.panel.contentView is NSVisualEffectView && quick.mode == .write,
-              "Quick Note stays hidden until requested")
+    let quickGlass = quick.panel.contentView as? NSVisualEffectView
+    try check(!quick.hasDraft && !quick.panel.isVisible && quick.mode == .write &&
+              quickGlass?.layer?.cornerRadius == 21 &&
+              quickGlass?.blendingMode == (PaperGlass.allowed ? .behindWindow : .withinWindow),
+              "Quick Note stays hidden until requested and respects system transparency settings")
+    do {
+        let strip = RecordingStrip(frame: NSRect(x: 0, y: 0, width: 236, height: 40))
+        strip.begin()
+        for width: CGFloat in [236, 310, 490, 566, 800] {
+            strip.frame.size.width = width
+            strip.needsLayout = true
+            strip.layoutSubtreeIfNeeded()
+            strip.update(12, peak: 8)
+            try check(strip.bounds.contains(strip.stop.frame) && strip.bounds.contains(strip.cancel.frame) &&
+                      strip.stop.frame.maxX < strip.cancel.frame.minX && strip.stop.frame.minX > 120,
+                      "the recording controls leave room for time and waveform on a \(width)-point strip")
+        }
+        let brand = LuobiMark.brand(18, ink: Appearance.standard.ink, label: "Lefty")
+        try check(brand?.size == NSSize(width: 65, height: 18) && LuobiMark.wordmark(.black)?.width == 28,
+                  "the desktop symbol includes the complete pixel wordmark")
+    }
     let leftScreen = CGRect(x: -1600, y: 140, width: 1600, height: 900)
     let placement = LaunchMark.placement(on: leftScreen)
     try check(LaunchMark.make(on: leftScreen, reduceMotion: true) == nil,
@@ -1089,6 +1399,11 @@ func macChecks(arguments: [String]) throws {
     }
     try check(quick.history.count == 50 && quick.history.last == "记录 3", "everyone gets 50 recents, newest first")
     quick.prepare(.recent)
+    try check(quick.recentCount.stringValue == "1 / 50" &&
+              quick.recentCount.frame.midX == quick.recentCount.superview?.bounds.midX &&
+              quick.recentCount.superview?.subviews.compactMap { $0 as? NSTextField }
+                .allSatisfy { !$0.stringValue.contains(LeftyCommand.copyRecent.name(quick.style)) } == true,
+              "recent position is centered in the header without a persistent copy hint")
     quick.wheel(-4, precise: false)
     try check(quick.selected == 1, "one wheel event advances one entry")
     quick.wheel(-19, precise: true)
@@ -1101,7 +1416,8 @@ func macChecks(arguments: [String]) throws {
               "page keys, End and Home navigate the five visible recent rows without copying")
     _ = quick.key(126, modifiers: [])
     for _ in 0..<55 { _ = quick.key(125, modifiers: []) }
-    try check(quick.selected == 49, "keyboard history navigation stops at last item")
+    try check(quick.selected == 49 && quick.recentCount.stringValue == "50 / 50",
+              "keyboard history navigation stops at last item and updates position")
     var copied = ""
     notes.copy = { copied = $0; return false }
     _ = quick.key(36, modifiers: [])

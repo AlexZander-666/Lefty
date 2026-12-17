@@ -48,9 +48,12 @@
    <ProgressBar x:Name="Meter" Height="5" Maximum="1" Margin="0,12,0,0" Visibility="Collapsed"
                 BorderThickness="0" Background="{DynamicResource Layer}" Foreground="{DynamicResource Accent}"/>
    <WrapPanel Margin="-6,14,0,0" HorizontalAlignment="Right">
-    <Button x:Name="AppFolder" Click="AppFolderClick" Visibility="Collapsed"/>
+    <Button x:Name="AppFolder" Click="AppFolderClick" Width="64" Visibility="Collapsed"/>
     <Button x:Name="Dismiss" Background="Transparent" Click="CloseClick"/>
-    <Button x:Name="Primary" Click="PrimaryClick" Background="{DynamicResource Accent}"
+    <Button x:Name="Domestic" Visibility="Collapsed" Click="SourceClick" Width="88" FontSize="14"/>
+    <Button x:Name="International" Visibility="Collapsed" Click="SourceClick" Width="88" FontSize="14"
+            Background="{DynamicResource Ink}" Foreground="{DynamicResource Paper}" FontWeight="SemiBold"/>
+    <Button x:Name="Primary" Click="PrimaryClick" Width="64" Background="{DynamicResource Accent}"
             Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold"/>
    </WrapPanel>
   </StackPanel>

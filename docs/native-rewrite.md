@@ -1,12 +1,10 @@
 # 左助 Windows 原生重写计划
 
-本文记录重写时的选型和测试基线。现行构建入口见[仓库首页](../README.md)。
-
 ## 基准与交付边界
 
 以 [a009e16](https://github.com/AlexZander-666/Lefty/commit/a009e164808cd120c1b932df8f9278d631e4ca7e) 为准。新源码标签 v1.0 指向这个提交。发布的 Lefty v1.3 是另一个提交 db01d77。保留原 WPF 和 Swift 工程、用户设置、热键和回退路径。原生版本在独立工作树的 native/ 下开发。隔离应用实例、测试配置和包名，避免覆盖已安装版。最终面向用户的程序名仍为 Lefty。
 
-以 [实际可用命令](https://github.com/AlexZander-666/Lefty/blob/v1.3/src/Luobi/Features.cs)、[快捷键](https://github.com/AlexZander-666/Lefty/blob/v1.3/src/Luobi/KeyMap.cs)、[使用说明](https://github.com/AlexZander-666/Lefty/blob/v1.3/README.md)、[自测](https://github.com/AlexZander-666/Lefty/tree/v1.3/tests/App) 和可执行行为建立逐项对照表。标记已实现、缺失、已停用、需实机验证，并为每项附可重复的验收方法。注释和历史枚举不能代表当前入口。例如 Reading.cs 已删除，不按旧指南恢复双光标。免费输入及送达、Pro 预览切换、数据保留都需验证。macOS 保持 Swift + AppKit + Vision，不引入跨平台 UI 框架。
+以 [实际可用命令](../src/Luobi/Features.cs)、[快捷键](../src/Luobi/KeyMap.cs)、[使用说明](../README.md)、[自测](../tests/App) 和可执行行为建立逐项对照表。标记已实现、缺失、已停用、需实机验证，并为每项附可重复的验收方法。注释和历史枚举不能代表当前入口。例如 Reading.cs 已删除，不按旧指南恢复双光标。免费输入及送达、Pro 预览切换、数据保留都需验证。macOS 保持 Swift + AppKit + Vision，不引入跨平台 UI 框架。
 
 ## 分工与接口
 
@@ -24,7 +22,7 @@
 1. **原生闭环。** 启动、重开和托盘左击显示工作台。Ctrl+1 仅打开快写，Esc 隐藏保留草稿，Ctrl+S 保存并复制，Ctrl+2 找回，Ctrl+3 返回原草稿。热键冲突给出可恢复入口。先构建能实际运行的程序和可解压便携包，分别验证正常与自测入口。核查导入表和动态加载，不引入 Qt、Electron、Chromium、WebView2、.NET 或额外 VC++ 安装。没有实现的功能明确列缺口。
 2. **输入与外观。** 对照 Desk、Quick、DesktopSession 和主题资源。使用系统 Unicode 编辑控件承载 IME、选区、撤销、辅助功能。DirectComposition 负责过渡，DWM 负责系统材质，关闭透明、降低动画、失去渲染设备时可回退。检查高对比度、100% 至 200% 缩放、跨屏负坐标、首字不丢、英文默认输入和用户显式选择。保留中英文标点、快捷键设置、收藏、教程和外观恢复。
 3. **安全送达。** 对照 src/Delivery 及测试。仅在用户确认后重新核验进程、目标身份、焦点、可写性、密码状态和内容版本。目标不明、变化或超时即拒绝。每次尝试后解除绑定，禁止代按回车。只用专用合成目标测试。草稿、正文、截图、识别结果只在内存处理，不记录全局按键。未通过拒绝用例前关闭实际送达。
-4. **屏幕与媒体。** Windows Graphics Capture 和 D3D11 处理选区、标注、贴图和滚动拼接，C++/WinRT 做系统 OCR。现有 [Ocr.cpp](../native/media/winrt/Ocr.cpp) 可复用。现有 [Mp4.cpp](../native/media/winrt/Mp4.cpp) 采用 MediaTranscoder 并关闭音轨，先复用无声路径，再用 Media Foundation 与 WASAPI 验证带声录制、时间戳、暂停、取消、无权限和清理。检查遮挡、设备丢失、空白帧、长图、内存峰值、音画同步及解码结果。
+4. **屏幕与媒体。** Windows Graphics Capture 和 D3D11 处理选区、标注、贴图和滚动拼接，C++/WinRT 做系统 OCR。现有 [Ocr.cpp](../src/Screen/Ocr.cpp) 可复用。现有 [Mp4.cpp](../src/Screen/Mp4.cpp) 采用 MediaTranscoder 并关闭音轨，先复用无声路径，再用 Media Foundation 与 WASAPI 验证带声录制、时间戳、暂停、取消、无权限和清理。检查遮挡、设备丢失、空白帧、长图、内存峰值、音画同步及解码结果。
 5. **工具与按需组件。** 对照实际命令逐项实现原生文件搜索、语音、翻译、更新、其他工具。WinHTTP 按用户选择获取组件，校验清单、哈希和兼容性后原子启用，失败保留旧组件。ONNX Runtime C++、模型和语音引擎分别统计体积，按需加载和释放。无网、未安装、下载中断和损坏均不阻塞基本输入。不自行改变云端服务、支付或权限策略。
 6. **切换条件。** 功能清单逐项有证据，安全用例全部通过，视效、输入法、无障碍与性能经对照，干净 Windows 11 x64 环境验证无额外安装。保留原版，版本切换可回退。发布、合并和改更新通道另行授权。
 

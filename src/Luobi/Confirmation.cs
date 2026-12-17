@@ -3,7 +3,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 
 namespace Luobi;
 
@@ -68,6 +67,8 @@ internal static class Confirmation
             CancelAction = accept == null
                 ? Choice(appearance.English ? "OK" : "知道了", "Accent", "OnAccent")
                 : Choice((string)Resources["Text.Cancel"], "Layer", "Ink");
+            SymbolButtons.Set(CancelAction, accept == null ? "✓" : "×",
+                AutomationProperties.GetName(CancelAction));
             CancelAction.IsCancel = true;
             CancelAction.IsDefault = true;
             CancelAction.Click += (_, _) => Close();
@@ -99,30 +100,32 @@ internal static class Confirmation
         {
             // Use WPF's button semantics but keep the system's default blue
             // chrome and locale-specific labels out of this themed dialog.
-            var face = new Border
-            {
-                Background = Tone(background), CornerRadius = new CornerRadius(8),
-                BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
-                MinWidth = 88, Padding = new Thickness(16, 8, 16, 8),
-                Child = new TextBlock
-                {
-                    Text = text, Foreground = Tone(foreground), TextWrapping = TextWrapping.Wrap,
-                    TextAlignment = TextAlignment.Center
-                }
-            };
+            var face = new FrameworkElementFactory(typeof(Border), "Face");
+            face.SetValue(Border.BackgroundProperty, Tone(background));
+            face.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            face.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            face.SetValue(FrameworkElement.MinWidthProperty, 88d);
+            face.SetValue(Border.PaddingProperty, new Thickness(16,8,16,8));
             var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
             presenter.SetValue(ContentPresenter.ContentProperty, new TemplateBindingExtension(ContentControl.ContentProperty));
+            presenter.SetValue(ContentPresenter.ContentTemplateProperty, new TemplateBindingExtension(ContentControl.ContentTemplateProperty));
+            presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            face.AppendChild(presenter);
+            var template = new ControlTemplate(typeof(Button)) { VisualTree = face };
+            foreach (var property in new[] { IsKeyboardFocusedProperty, IsMouseOverProperty })
+            {
+                var highlight = new Trigger { Property = property, Value = true };
+                highlight.Setters.Add(new Setter(Border.BorderBrushProperty, Tone("Secondary"), "Face"));
+                template.Triggers.Add(highlight);
+            }
             var button = new Button
             {
-                Content = face, Cursor = Cursors.Hand,
-                Template = new ControlTemplate(typeof(Button)) { VisualTree = presenter }
+                // Destructive actions keep a visible description of their consequence.
+                Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+                Foreground = Tone(foreground), Cursor = Cursors.Hand, ToolTip = text, Template = template
             };
             AutomationProperties.SetName(button, text);
-            void Highlight() => face.BorderBrush = button.IsKeyboardFocused || button.IsMouseOver
-                ? Tone("Secondary") : Brushes.Transparent;
-            button.IsKeyboardFocusedChanged += (_, _) => Highlight();
-            button.MouseEnter += (_, _) => Highlight();
-            button.MouseLeave += (_, _) => Highlight();
             return button;
         }
     }

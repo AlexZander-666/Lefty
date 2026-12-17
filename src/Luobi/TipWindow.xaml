@@ -18,10 +18,8 @@
     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" IsHitTestVisible="False">
      <StackPanel Orientation="Horizontal" Height="44">
       <Canvas Width="48" Height="44" x:Name="HeartField">
-       <Path x:Name="Pulse" Canvas.Left="11" Canvas.Top="10" RenderTransformOrigin=".5,.55"
-             Data="M12 22C9 19 1 14 1 8C1 2 8 0 12 5C16 0 23 2 23 8C23 14 15 19 12 22Z">
-        <Path.Fill><SolidColorBrush Color="#F2384F"/></Path.Fill>
-       </Path>
+       <Path x:Name="Pulse" Canvas.Left="11" Canvas.Top="10" RenderTransformOrigin=".5,.55" Fill="{DynamicResource TipRed}"
+             Data="M12 22C9 19 1 14 1 8C1 2 8 0 12 5C16 0 23 2 23 8C23 14 15 19 12 22Z"/>
       </Canvas>
       <TextBlock x:Name="Thanks" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18"
                  AutomationProperties.LiveSetting="Polite"/>

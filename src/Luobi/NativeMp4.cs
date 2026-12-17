@@ -13,28 +13,61 @@ namespace Luobi;
 internal static class NativeMp4
 {
     private const int Fps = 24;
+    internal const int MaxSeconds = 600;
     private static TimeSpan Time(int frame) => TimeSpan.FromTicks(frame * TimeSpan.TicksPerSecond / Fps);
 
-    // Serialize pause with the actual screen read. Once Pause returns no
-    // additional pixels can enter the encoder until Resume is requested.
+    // The native bridge serializes frame requests. Keep slow driver calls
+    // outside the clock lock so the dispatcher can always pause or stop.
     internal sealed class Timeline
     {
         private readonly Stopwatch clock = new();
+        private bool reading;
+        private TaskCompletionSource? draining;
         internal TimeSpan Elapsed { get { lock (clock) return clock.Elapsed; } }
         internal bool Paused { get { lock (clock) return !clock.IsRunning; } }
-        internal void Pause() { lock (clock) clock.Stop(); }
-        internal void Resume()
-        {
-            lock (clock) { clock.Start(); Monitor.PulseAll(clock); }
-        }
-        internal bool Read(Action capture, CancellationToken token)
+        internal Task PauseAsync()
         {
             lock (clock)
             {
-                while (!clock.IsRunning && !token.IsCancellationRequested) Monitor.Wait(clock, 50);
-                if (token.IsCancellationRequested) return false;
-                capture();
-                return true;
+                clock.Stop();
+                if (!reading) return Task.CompletedTask;
+                return (draining ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            }
+        }
+        internal void Resume()
+        {
+            lock (clock)
+            {
+                if (draining != null) return;
+                clock.Start();
+                Monitor.PulseAll(clock);
+            }
+        }
+        internal bool Read(Action capture, CancellationToken token)
+        {
+            while (true)
+            {
+                lock (clock)
+                {
+                    while (!clock.IsRunning && !token.IsCancellationRequested) Monitor.Wait(clock, 50);
+                    if (token.IsCancellationRequested || clock.Elapsed.TotalSeconds >= MaxSeconds) return false;
+                    reading = true;
+                }
+                bool accepted;
+                try { capture(); }
+                finally
+                {
+                    lock (clock)
+                    {
+                        reading = false;
+                        accepted = draining == null;
+                        draining?.TrySetResult();
+                        draining = null;
+                    }
+                }
+                // A pause crossed this read. Never publish its pixels, even if
+                // the user immediately resumes. Overwrite them after resume.
+                if (accepted) return true;
             }
         }
     }
@@ -122,7 +155,7 @@ internal static class NativeMp4
                     // Advance the timeline past missed samples instead of
                     // taking a burst of duplicate frames to catch up.
                     slot = Math.Max(slot, (int)(elapsed().Ticks * Fps / TimeSpan.TicksPerSecond));
-                    if (token.IsCancellationRequested || slot >= 600 * Fps) return 0;
+                    if (token.IsCancellationRequested || slot >= MaxSeconds * Fps) return 0;
                     if (!timeline.Read(Capture, token)) return 0;
                 }
                 var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, bitmap.PixelFormat);

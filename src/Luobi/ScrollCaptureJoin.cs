@@ -126,7 +126,16 @@ internal static partial class ScrollCapture
             PictureTools.CheckSize(next.PixelWidth, Height + added);
             // Commit only after all checks and the copy succeed. Failed views
             // must leave the previous image and cached row hashes usable.
-            strips.Add(PictureTools.Crop(last, new Rect(0, lastStart, last.PixelWidth, rows)));
+            // The dispatcher may be rendering last. Constructing a writable
+            // crop locks that source through MediaContext startup, while the
+            // renderer can take those locks in the opposite order. Finish
+            // reading the source before creating any new WPF resource.
+            int stride = tail.Stride;
+            var pixels = GC.AllocateUninitializedArray<byte>(checked(rows * stride));
+            last.CopyPixels(new Int32Rect(0, lastStart, last.PixelWidth, rows), pixels, stride, 0);
+            var strip = BitmapSource.Create(last.PixelWidth, rows, 96, 96, PixelFormats.Bgr24, null, pixels, stride);
+            strip.Freeze();
+            strips.Add(strip);
             lastStart = seam;
             fraction = remainder;
             Height += added;
@@ -167,6 +176,8 @@ internal static partial class ScrollCapture
         internal BitmapSource Build()
         {
             if (strips.Count == 0) return last;
+            // Allocate a private destination without a source. All source
+            // CopyPixels calls have returned before Unlock touches WPF.
             var result = new WriteableBitmap(last.PixelWidth, Height, 96, 96, last.Format, null);
             result.Lock();
             try
@@ -194,7 +205,7 @@ internal static partial class ScrollCapture
     {
         int height = before.PixelHeight, width = before.PixelWidth;
         if (height < 80 || width < 96) throw new OverlapException();
-        int left = width, right = 0, changed = 0, last = -1, texture = 0;
+        int left = width, right = 0, changed = 0, last = -1, texture = 0, textureAbove = 0;
         bool clock = false;
         for (int y = 0; y < height; y += old.Rows)
         {
@@ -211,6 +222,7 @@ internal static partial class ScrollCapture
                     if (i > 0 && !row.SequenceEqual(a.Slice((i - 1) * old.Stride, old.Stride))) ++texture;
                     continue;
                 }
+                if (changed == 0) textureAbove = texture;
                 if (!clock && changed >= 3 && last < height / 5 && y + i > last + 4 &&
                     right - left <= width / 3 && right - left >= 6 && right <= width - 4)
                 {
@@ -230,6 +242,15 @@ internal static partial class ScrollCapture
         int columns = right - left;
         if (!clock && texture >= 24 && changed >= 3 && end <= height / 5 && columns >= 6 &&
             columns <= width / 3 && right <= width - 4) return 0;
+        // Like native/core/scroll.cpp localRefresh, ignore a small animated
+        // patch only on an otherwise byte-identical page. Require distinct
+        // rows on both sides, no scrollbar edits and no matchable pane.
+        int span = last - top + 1;
+        if (!clock && textureAbove >= 12 && texture - textureAbove >= 12 &&
+            changed >= 3 && span >= changed && span <= Math.Min(24,height/4) &&
+            columns is >= 6 and < 40 && columns <= width / 3 && left >= 4 &&
+            right <= width - Math.Min(24,width / 14) && span * columns <= width * height / 20)
+            return 0;
         if (changed < 16 || columns < 40 || (!clock && columns == width) ||
             end - top < minimum + 1 || last >= end) throw new OverlapException();
 

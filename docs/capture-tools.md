@@ -1,4 +1,4 @@
-# 左助 1.3 · 截图工具
+# 左助 1.3.6 · Windows 截图工具
 
 Windows 11 x64 [完整版和精简版](../README.md#选择安装包)都能用「截个der」截图、标注、保存 PNG、贴图和取词，也都支持[滚动长截图](scroll-capture.md)。这些功能免费使用，无需登录或翻译模型。在「动画教程」中，第 7–9 步分别演示截图、长截图和区域录屏。macOS 的按键、权限和录制范围见 [Mac 指南](../mac/README.md)。
 
@@ -6,21 +6,27 @@ Windows 11 x64 [完整版和精简版](../README.md#选择安装包)都能用「
 
 ## 截取窗口或区域
 
-录屏、听写、文件搜索或语音设置进行时，按 `Ctrl+4` 可单独截图。独立截图可以标注、保存、复制、贴图和取词，识别结果单独显示，不能直接插入草稿。录屏时排除截图遮罩，保存对话框和贴图仍可能被录进去。请先结束当前选区或长截图，再开始下一次框选。
+普通截图完成框选、长截图进入编辑后，可再按 `Ctrl+4` 截取当前桌面。改过「截个der」的快捷键时，请用新组合键。上一张编辑窗会暂时隐藏，完成或取消后恢复原选区、焦点、未提交的文字和撤销记录。新选区也可以继续标注和截图。为限制多屏位图占用，最多同时打开五个独立截图。等待框选、拖动、保存对话框或滚动采集期间不会叠开。
 
-During recording, dictation, file search or voice settings, press **Ctrl+4** for an independent snip. OCR results open separately without editing your draft. The selector is excluded from recording. Save dialogs and pins can still appear in the video.
+录屏、听写、文件搜索、快捷键设置或语音设置进行时，按 `Ctrl+4` 可单独截图。录入新键时优先接收按键。独立截图可以标注、保存、复制、贴图和取词，识别结果单独显示，不能直接插入草稿。录屏时排除截图遮罩，保存对话框和贴图仍可能被录进去。按 `O` 取词后可涂抹选择，`Ctrl+F` 可按原文或拼音首字母筛选，点击候选或按回车复制。清空筛选可恢复原选区。
+
+模拟输入等待确认时可按 `Ctrl+4` 独立截图，请求会保留。若已经在输入，截图后须回到原目标再次按当前确认键（默认 `Ctrl+5`）。正文或插入位置变化时，左助不会继续输入。截图时可按 `Ctrl+Space` 让角色执行动作。系统允许时，角色会从采集画面中排除。
+
+After selecting a region or finishing a scrolling capture, press **Ctrl+4** or your custom **Snap It** shortcut to capture again. Finishing or cancelling restores the prior selection, unfinished label and undo history. Up to five independent snips may be open. This also works during recording, dictation, file search and settings, except when recording a new shortcut. Press **O** for text selection and **Ctrl+F** to filter the result. Independent OCR results open separately without editing your draft. The selector is excluded from recording. Save dialogs and pins can still appear in the video.
+
+A screenshot preserves a pending **Type for Me** request. If typing has already started, return to the original target and confirm again with the current key (default `Ctrl+5`). A change to its text or insertion point prevents resumption. During capture, `Ctrl+Space` can trigger a character action. Lefty excludes the character where supported.
 
 1. 按 `Ctrl+4` 定格桌面，深色图标工具栏出现在鼠标所在屏幕的右下角。悬停可查看每个图标的名称和按键。可在「一键搞定 → 截个der」修改这个快捷键。按 `Ctrl+Shift+4` 直接进入长截图，按 `Ctrl+Shift+3` 直接进入区域录屏。
 2. 如果工作台或快写挡住目标，框选前按 `B` 隐藏原窗口，再按一次恢复。每次切换都会重新定格。按 `H` 或 `F1` 隐藏或显示工具栏。
 3. 单击鼠标下方的窗口，或按住左键拖出矩形。普通截图可以截取原来显示的工作台、快写或贴图。窗口截图只记录该矩形内实际可见的画面，其他窗口遮挡的部分也会入图。按退格键重选，Esc 或右键取消。
 
-4. 普通框选后，青色边框显示选区，选区旁的工具栏切换到标注和输出工具。标注前可拖动框内移动选区，拖动边或角调整大小。按回车或双击框内复制原图，也可以选择工具栏上的操作。
+4. 普通框选后，黑白双线框显示选区，选区旁的工具栏切换到标注和输出工具。标注前可拖动框内移动选区，拖动边或角调整大小。按回车或双击框内复制原图，也可以选择工具栏上的操作。
 
 | 时机 | 按键 | 作用 |
 | --- | --- | --- |
 | 选择前 | `A` | 「截个der」返回普通截图模式 |
 | 普通截图标注前 | `S` | 「一截到底」[滚动长截图](scroll-capture.md)，保留已画选区，自动隐藏工作台或快写 |
-| 普通截图标注前 | `R` | 「开录」[区域录屏](recording.md)，自动隐藏工作台或快写 |
+| 普通截图标注前 | `R` | 「开录」[区域录屏](recording.md)，保留选区并隐藏原窗口。按 Enter 或点 ● 立即录制无声 MP4。点 … 选择格式和声音后点 ●，倒计时 3 秒再开始 |
 | 普通截图选择前或后 | `C` | 「抄张图」复制截图，选好后也可按回车 |
 | 普通截图选择前或后 | `P` | 「贴这儿」置顶截图 |
 | 普通截图选择前或后 | `O` | 「薅文字」在本机取词 |
@@ -30,14 +36,14 @@ During recording, dictation, file search or voice settings, press **Ctrl+4** for
 
 ## 原位标注与本地保存
 
-框选后直接在图上操作，不用另开编辑器。工具栏提供矩形、椭圆、画笔、箭头、文字、序号、高亮、马赛克和实色遮挡。点色点选择颜色和粗细。再次点同一工具即可退出绘制。
+框选后直接在图上操作，不用另开编辑器。工具栏提供矩形、椭圆、画笔、箭头、文字、序号、高亮、马赛克和实色遮挡。点圆形色点选择 9 种彩色或 7 档灰阶，也可调整粗细。画笔、箭头、形状、文字和序号默认红色，高亮默认金黄，在同一次编辑中分别记住画笔和高亮用色。编辑器取色器直接使用采样的 RGB。实色遮挡固定为不透明黑色。选框、手柄和文字输入底板保持黑白灰，原图保留色彩。再次点同一工具即可退出绘制。
 
 | 操作 | 使用方法 |
 | --- | --- |
-| 插入文字 | 按 `T`，点击图中文字的起始位置，输入后按回车放置。编辑文字时可用系统输入法，按 Esc 放弃当前文字 |
+| 插入文字 | 按 `T` 后点图输入，拖动细边框或点状手柄移动。用 `Shift+回车` 换行，回车放置，Esc 只取消本次文字。框内右击可粘贴 |
 | 马赛克 | 按 `M` 并拖出矩形。马赛克只降低可辨认度，敏感内容请用「实色遮挡」 |
 | 撤销、重做 | 按 `Ctrl+Z` 撤销，`Ctrl+Y` 重做。输入文字时由文字框处理编辑快捷键 |
-| 保存 PNG | 点下载图标或按 `Ctrl+S`，在本地选择保存位置。图片包含已经画好的标注，不含工具栏或选框 |
+| 保存 PNG | 点下载图标或按 `Ctrl+S`，在本地选择保存位置。若把此键分配给了截图结果操作或全局功能，请用下载图标。图片包含已经画好的标注，不含工具栏或选框 |
 
 标注后选区固定。需要改选区域、切换长截图或录屏时，先按 Ctrl+Z 撤销全部标注，再按退格键重选。复制、贴图及取词使用合成后的图片。
 
@@ -45,9 +51,11 @@ During recording, dictation, file search or voice settings, press **Ctrl+4** for
 
 长截图完成后在原屏幕上直接编辑整张图。滚轮浏览，Ctrl+滚轮缩放，点「查看全图」检查拼接处。按 T 后点在图上输入文字，按 M 拖出马赛克，Ctrl+Z 撤销，Ctrl+Y 重做。Ctrl+S 保存 PNG，Ctrl+C 复制完整成图。关闭画布会放弃尚未导出的内容。只有点「取词到工作台」才把成图交给工作台。
 
+普通截图和长截图使用相同的文字框，边框、提示和拖动手柄不会导出。输入法选词时先完成候选确认。截图期间如果听写窗口失焦，麦克风会停止，已录内容继续在本机转写。
+
 在工作台的截图结果中，按 `Ctrl+Shift+C` 复制图片，`Ctrl+Shift+T` 置顶截图，`Ctrl+Shift+S` 复制识别全文。框选后同样支持这三项操作的自定义组合键。文字标注输入期间优先编辑文字。
 
-按 `O` 取词后，工作台会展开「涂抹选择文字」面板。点一个文字块可选中它，按住左键划过多个文字块可连选。松开后能再选另一段。点已选块可取消选择，从已选块开始拖动可连续取消。所选内容按原文顺序排列，同一段内保留原空格、标点和换行。
+普通截图按 `O` 取词后，工作台会展开「涂抹选择文字」面板。点一个文字块可选中它，按住左键划过多个文字块可连选。松开后能再选另一段。点已选块可取消选择，从已选块开始拖动可连续取消。所选内容按原文顺序排列，同一段内保留原空格、标点和换行。
 
 核对后点「复制」放进剪贴板，或点「插入」写入工作台草稿。若草稿已变化，请重新取词。点放大镜可按原文、英文片段或拼音首字母筛选。要直接复制全部识别文字，框选前后按 `X`。
 
@@ -85,17 +93,19 @@ Windows 的笔迹防抖移植自 [Snow Draw Engine](https://github.com/mg-chao/s
 
 [Full and Lite](../README.md#english-quick-start) share the same capture, annotation, PNG export, pinning and OCR tools. These work without translation models. In both editions, steps 7–9 of **Animated Tour** cover screenshots, scrolling capture and recording.
 
-Captures, pins, scrolling captures and silent MP4 work without FFmpeg. For audio or animated recordings, click **Download** if prompted to fetch missing components directly in the app. See the [recording guide](recording.md#recording-a-region).
+Captures, pins, scrolling captures and silent MP4 work without FFmpeg. For audio or animated recordings, click ↓ if prompted to fetch missing components directly in the app. See the [recording guide](recording.md#recording-a-region).
 
 Choose **Snap It** (**Ctrl+4**) to freeze the desktop, then click a visible window or drag across a region. The original workspace or Quick Note can be captured too. Before selecting, press **B** to hide or show that window and refresh the frozen image. **H** or **F1** toggles the toolbar. Press **Backspace** to reselect or **Esc** to cancel.
 
-Adjust the cyan outline before drawing. Drag inside to move it, or drag an edge or corner to resize. The dark toolbar lets you annotate directly on the image with boxes, ellipses, a pen, arrows, labels, numbers, highlighting, mosaic or solid redaction. Hover for names and keys. Use the color dot to change color and stroke size.
+Adjust the black-and-white outline before drawing. Drag inside to move it, or drag an edge or corner to resize. The dark toolbar lets you annotate directly on the image with boxes, ellipses, a pen, arrows, labels, numbers, highlighting, mosaic or solid redaction. Hover for names and keys. The dot offers nine colors, seven grays and stroke widths. Drawing ink starts red and highlighting starts gold. These selections are independent. The editor picker uses the sampled RGB value. Solid redaction remains opaque black. Controls stay neutral and unmarked source pixels retain their colors.
 
-Press **T**, click to position text, then press Enter to place it or Esc to drop the label. Press **M** and drag to pixelate an area. Use **Redact** for sensitive information. **Ctrl+Z** and **Ctrl+Y** undo and redo edits. Click the download icon or press **Ctrl+S** to save the composite as a local PNG.
+Press **M** and drag to pixelate an area. Use **Redact** for sensitive information. **Ctrl+Z** and **Ctrl+Y** undo and redo edits. Click the download icon to save a PNG. **Ctrl+S** also works unless assigned to a capture output or global action.
 
-Choose **Copy Pic** (**C** or **Enter**) to copy, **Stick It Here** (**P**) to pin or **Grab Text** (**O**) to recognize text locally. Choosing an output before selecting runs it immediately on release. Before annotating, choose **The Long Shot** (**S**) or **Roll Camera** (**R**) for live capture. Undo all marks before pressing Backspace to reselect. Scrolling capture and recording automatically hide the original workspace or Quick Note.
+Press **T** and click the image to type. Drag the border or handle to reposition the text, press **Shift+Enter** for a new line, **Enter** to place or **Esc** to discard that label. Editing controls stay out of the exported image. If dictation loses focus, the microphone stops and local transcription continues.
 
-Use **Ctrl+Shift+4** to open scrolling capture directly or **Ctrl+Shift+3** to select a recording region. For a [scrolling capture](scroll-capture.md), scroll down inside the selection. A blue preview appears on the right when space allows, with the latest view outlined in green. Enter or a double-click on the preview finishes. Esc or a right-click on the preview cancels. Annotate directly on the finished image. Use Ctrl+wheel to zoom, Ctrl+S to save or Ctrl+C to copy. If you choose **OCR in workspace**, press **Ctrl+Shift+C** to copy the image, **Ctrl+Shift+T** to pin it or **Ctrl+Shift+S** to copy all recognized text.
+Choose **Copy Pic** (**C** or **Enter**) to copy, **Stick It Here** (**P**) to pin or **Grab Text** (**O**) to recognize text locally. Choosing an output before selecting runs it immediately on release. Before annotating, choose **The Long Shot** (**S**) or **Roll Camera** (**R**) for live capture. Undo all marks before pressing Backspace to reselect. Scrolling capture and recording automatically hide the original workspace or Quick Note. In recording mode, Enter or ● immediately records silent MP4. For other formats or sound, open … and click ● after choosing options. Recording starts after a three-second countdown once setup finishes.
+
+Use **Ctrl+Shift+4** to open scrolling capture directly or **Ctrl+Shift+3** to select a recording region. For a [scrolling capture](scroll-capture.md), scroll down inside the selection. A preview appears on the right when space allows. A dashed black-and-white frame marks the latest view. Enter or a double-click on the preview finishes. Esc or a right-click on the preview cancels. Annotate directly on the finished image. Use Ctrl+wheel to zoom, Ctrl+S to save or Ctrl+C to copy. If you choose **OCR in workspace**, press **Ctrl+Shift+C** to copy the image, **Ctrl+Shift+T** to pin it or **Ctrl+Shift+S** to copy all recognized text.
 
 After **O**, click or drag across text blocks in the workspace panel. Start another selection to add a passage, or start on a selected block to deselect it and its neighbors as you drag. Passages follow the original reading order. Choose **Copy** or **Insert**. The magnifier lets you filter by text or pinyin initials. To copy all recognized text directly, choose **Grab All Text** (**X**) when selecting the capture area.
 

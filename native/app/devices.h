@@ -17,4 +17,5 @@ struct VoiceOptions {
 };
 bool recordingOptions(HWND owner,bool english,DWORD theme,RECT region,RecordingOptions& result);
 int voiceOptions(HWND owner,bool english,DWORD theme,VoiceOptions& result);
+bool checkDevicePanels(HWND owner,bool(*render)(HWND,int)=nullptr);
 }

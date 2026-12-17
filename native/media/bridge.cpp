@@ -5,9 +5,9 @@
 // Build the same native codecs as the stable host, without its managed shell
 // or a second DLL. Each source sets NOMINMAX itself.
 #undef NOMINMAX
-#include "winrt/Ocr.cpp"
+#include "../../src/Screen/Ocr.cpp"
 #undef NOMINMAX
-#include "winrt/Mp4.cpp"
+#include "../../src/Screen/Mp4.cpp"
 
 #pragma comment(lib, "windowsapp.lib")
 #pragma comment(lib, "oleaut32.lib")

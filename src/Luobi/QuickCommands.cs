@@ -18,7 +18,6 @@ internal partial class Quick
             Error(L("请先完成或取消听写。", "Finish or cancel dictation first."));
             return;
         }
-        if (command != Feature.StartTyping) CancelTyping();
         ResetFeedback();
         switch (command)
         {
@@ -48,4 +47,12 @@ internal partial class Quick
 
     private void CancelTypingClick(object sender, RoutedEventArgs e) => CancelTyping();
     internal bool CancelTyping() => typing?.Cancel() == true;
+    internal bool TypingActive => typing?.Active == true;
+    internal TypingSession? ActiveTyping => TypingActive ? typing : null;
+    internal void PreviewTypingForTest()
+    {
+        if (!Program.Testing) throw new InvalidOperationException();
+        typing ??= new TypingSession(this, Entry, TypingRow, TypingGuide, Notify);
+        typing.PreviewForTest(map, english);
+    }
 }

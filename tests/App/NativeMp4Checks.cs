@@ -30,8 +30,41 @@ internal static partial class Checks
         return new MemoryStream(bytes, 0, size, writable: false);
     });
 
+    private static async Task CheckSlowFramePause()
+    {
+        var timeline = new NativeMp4.Timeline();
+        using var release = new ManualResetEventSlim();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        timeline.Resume();
+        var pending = Task.Run(() => timeline.Read(() =>
+        {
+            if (Interlocked.Increment(ref reads) != 1) return;
+            entered.SetResult();
+            release.Wait(stop.Token);
+        }, stop.Token));
+        try
+        {
+            await entered.Task.WaitAsync(stop.Token);
+            var paused = timeline.PauseAsync();
+            var position = timeline.Elapsed;
+            Expect(!paused.IsCompleted && timeline.Paused && !pending.IsCompleted,
+                "pause and status return while a synthetic capture is still blocked");
+            release.Set();
+            await paused.WaitAsync(stop.Token);
+            Expect(!pending.IsCompleted && timeline.Elapsed == position && reads == 1,
+                "the frame overlapping pause is never delivered to the encoder");
+            timeline.Resume();
+            Expect(await pending.WaitAsync(stop.Token) && reads == 2,
+                "resume reads fresh pixels before supplying the next sample");
+        }
+        finally { release.Set(); stop.Cancel(); }
+    }
+
     private static async Task CheckNativeMp4()
     {
+        await CheckSlowFramePause();
         var folder = Directory.CreateTempSubdirectory("Lefty-native-mp4-");
         string path = Path.Combine(folder.FullName, "synthetic.mp4");
         try
@@ -92,8 +125,11 @@ internal static partial class Checks
                     pauseStop.Token, (g,index) =>
                     {
                         g.Clear(Color.Navy);
-                        Interlocked.Increment(ref captured);
-                        if (index == 1) { timeline.Pause(); paused.TrySetResult(); }
+                        if (Interlocked.Increment(ref captured) == 2)
+                        {
+                            _ = timeline.PauseAsync();
+                            paused.TrySetResult();
+                        }
                         if (index == 4) pauseStop.Cancel();
                     }, timeline: timeline));
                 await paused.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -101,14 +137,15 @@ internal static partial class Checks
                 await Task.Delay(300);
                 bool stopped = Volatile.Read(ref captured) == 2 && timeline.Elapsed == frozen;
                 timeline.Resume();
-                Expect(await clip && stopped && captured == 5, "pause freezes the MP4 clock and frame reads until resume");
+                Expect(await clip && stopped && captured == 6,
+                    "pause freezes the MP4 clock and replaces the interrupted frame on resume");
                 using var pausedEnd = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var second = new NativeMp4.Timeline();
                 int count = 0;
                 string stoppedFile = RegionRecorder.NewRecordingPath(folder.FullName,"mp4",DateTime.Now.AddHours(2));
                 bool saved = await Task.Run(() => NativeMp4.RecordAsync(new Rectangle(0,0,320,180),stoppedFile,
                     pausedEnd.Token, (g,_) => { count++; g.Clear(Color.Teal); },
-                    () => { second.Pause(); pausedEnd.CancelAfter(180); }, timeline: second));
+                    () => { _ = second.PauseAsync(); pausedEnd.CancelAfter(180); }, timeline: second));
                 Expect(saved && count == 1, "stop during pause drains the first frame without another capture");
             }
             using (var delayed = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
@@ -166,6 +203,20 @@ internal static partial class Checks
                     (g, _) => g.Clear(Color.Black), firstFrame: changed.Cancel, discard: () => true);
                 Expect(!kept && !File.Exists(cancelled) && folder.GetFiles().Length == 1,
                     "display change discards a pending MP4 and removes its staging file");
+            }
+            using (var discard = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            {
+                var choice = new RegionRecorder.RecordingDecision();
+                var clock = new NativeMp4.Timeline();
+                bool kept = await NativeMp4.RecordAsync(area, cancelled, discard.Token, (g, _) => g.Clear(Color.Teal),
+                    firstFrame: () =>
+                    {
+                        _ = clock.PauseAsync();
+                        choice.TryDiscard();
+                        discard.Cancel();
+                    }, discard: choice.ShouldDiscard, timeline: clock);
+                Expect(choice.Discarded && !kept && !File.Exists(cancelled) && folder.GetFiles().Length == 1 &&
+                    new FileInfo(path).Length == length, "discard during pause preserves earlier videos and leaves no new file");
             }
             Expect(!await NativeMp4.RecordAsync(area, path, CancellationToken.None, Draw) &&
                 frames == 24 && new FileInfo(path).Length == length, "native encoding refuses an existing destination");

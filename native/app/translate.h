@@ -77,10 +77,12 @@ public:
         if (worker.joinable()) worker.request_stop();
         output.clear();
     }
-    void change(bool en,unsigned delay=450,const std::wstring* edited=nullptr) {
+    void change(bool en,unsigned delay=450,const std::wstring* edited=nullptr,bool opening=false) {
         if (!owner) return;
         pause();english=en;
-        if (!showing()) {ui->translation(L"",false,false,false);return;}
+        if (!showing() && !(opening && active() && ui->page()!=ui::Page::History)) {
+            ui->translation(L"",false,false,false);return;
+        }
         auto& d=direction();
         // Borrow the just-synchronized draft only during this notification.
         // The worker always takes its own snapshot after the debounce interval.

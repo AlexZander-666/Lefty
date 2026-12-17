@@ -50,29 +50,22 @@ enum LeftyCommand: String, CaseIterable, Codable {
     case save, showWorkspace, copyRecent, clearRecent, voice, appearance
     case revise, simulate, pin, undo, clear, hide, guide, restore
     case comma, wrap, trim, pinCapture, copyImage, copyText, annotate, readTable, restoreText
-    case stitch, splitRows, splitColumns, saveCapture, readQR
+    case stitch, splitRows, splitColumns, saveCapture, readQR, downloadLink
 
     enum Scope { case global, quick, recent, editors, correction, capture }
-    var menuOnly: Bool {
-        switch self {
-        case .voicePacks, .tutorial, .updates, .restore:
-            return true
-        default: return false
-        }
-    }
 
     static let captureTools: [Self] = [.recordGIF, .recordAPNG, .recordScreen, .editClipboard, .pinClipboard,
                                        .pinText, .arrangePins, .whiteboard]
     var isCaptureEntry: Bool { self == .scan || Self.captureTools.contains(self) }
     static let header: [Self] = [.appearance, .pin, .settings]
     var inMore: Bool {
-        parent == nil && self != .workspace && self != .save && !isCaptureEntry && !Self.header.contains(self)
+        parent == nil && self != .workspace && self != .hide && self != .settings
     }
 
     var scope: Scope {
         switch self {
         case .write, .recent, .workspace, .scan, .editClipboard, .pinClipboard, .pinText, .arrangePins,
-             .whiteboard, .recordGIF, .recordAPNG, .recordScreen, .settings, .tutorial, .voicePacks, .updates:
+             .whiteboard, .recordGIF, .recordAPNG, .recordScreen, .settings, .tutorial, .voicePacks, .updates, .downloadLink:
             return .global
         case .showWorkspace: return .quick
         case .copyRecent, .clearRecent: return .recent
@@ -133,6 +126,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .splitColumns: return KeyChord("4", option)
         case .saveCapture: return KeyChord("S", option)
         case .readQR: return KeyChord("Q", option)
+        case .downloadLink: return KeyChord("B", shift)
         }
     }
 
@@ -192,6 +186,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .splitColumns: return l("左右分家", "Side by Side")
         case .saveCapture: return l("存张图", "Save a Pic")
         case .readQR: return l("扫个码", "Crack the QR")
+        case .downloadLink: return l("链接下载", "Download from Link")
         }
     }
 
@@ -243,7 +238,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .whiteboard: return l("全屏画板", "Whiteboard")
         case .recordGIF: return l("框选录制 5 秒 GIF", "Record 5s GIF")
         case .recordAPNG: return l("框选录制 5 秒 APNG", "Record 5s APNG")
-        case .recordScreen: return l("打开系统录屏工具", "macOS Recording")
+        case .recordScreen: return l("框选区域后录制屏幕", "Select a region to record")
         case .settings: return l("功能与快捷键", "Features & Shortcuts")
         case .tutorial: return l("新手教程", "Getting Started")
         case .voicePacks: return l("离线听写设置", "Dictation Settings")
@@ -276,6 +271,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .splitColumns: return l("左右切分并置顶", "Pin Left & Right")
         case .saveCapture: return l("存储截图", "Save Capture")
         case .readQR: return l("识别二维码", "Read QR Codes")
+        case .downloadLink: return l("下载视频、音频或字幕", "Download video, audio or subtitles")
         }
     }
 
@@ -325,7 +321,35 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .splitColumns: return "rectangle.split.2x1"
         case .saveCapture: return "square.and.arrow.down"
         case .readQR: return "qrcode"
+        case .downloadLink: return "arrow.down.to.line"
         }
+    }
+}
+
+enum CommandEdit: Int, CaseIterable {
+    case rename, shortcut, restore
+
+    @MainActor
+    static func menu(for command: LeftyCommand, style: Appearance, keys: Shortcuts,
+                     target: AnyObject, selector: Selector) -> NSMenu {
+        let menu = NSMenu()
+        for operation in allCases {
+            let name: String, symbol: String
+            switch operation {
+            case .rename: name = style.l("重命名…", "Rename…"); symbol = "pencil"
+            case .shortcut: name = style.l("设置快捷键…", "Set Shortcut…"); symbol = "keyboard"
+            case .restore:
+                guard keys.customName(command, style) != nil else { continue }
+                name = style.l("恢复默认名称", "Restore Default Name")
+                symbol = "arrow.counterclockwise"
+            }
+            let item = menu.addItem(withTitle: name, action: selector, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
+            item.tag = operation.rawValue
+            item.representedObject = command.rawValue
+            item.target = target
+        }
+        return menu
     }
 }
 
@@ -361,42 +385,167 @@ struct Shortcuts: Codable, Equatable {
         }
     }
     private var bindings = Bindings()
-    var favorites: [LeftyCommand] = [.voice, .scan, .revise]
+    // Keep names separate from identifiers used for placement, dispatch and global registration.
+    private var customNames: [String: String]?
+
+    private func nameKey(_ command: LeftyCommand, _ style: Appearance) -> String {
+        (style.english ? "en." : "zh.") + command.rawValue
+    }
+
+    func customName(_ command: LeftyCommand, _ style: Appearance) -> String? {
+        customNames?[nameKey(command, style)]
+    }
+
+    private static func validTitle(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= 40 && name.utf8.count <= 200 &&
+            name.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
+    }
+
+    func displayName(_ command: LeftyCommand, _ style: Appearance, inMore: Bool = false) -> String {
+        customName(command, style) ?? (inMore ? command.menuName(style) : command.name(style))
+    }
+
+    mutating func rename(_ command: LeftyCommand, in style: Appearance, to title: String) {
+        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = nameKey(command, style)
+        var names = customNames ?? [:]
+        if text.isEmpty || text == command.name(style) { names.removeValue(forKey: key) }
+        else { names[key] = text }
+        customNames = names.isEmpty ? nil : names
+    }
+
+    func matches(_ command: LeftyCommand, query: String) -> Bool {
+        if command.matches(query) { return true }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ["zh.", "en."].contains { customNames?[$0 + command.rawValue]?.localizedCaseInsensitiveContains(term) == true }
+    }
+    var favorites: [LeftyCommand] = [.voice, .scan, .revise, .appearance, .pin]
     private var headerOrder: [LeftyCommand]?
-    private var groupedCaptureIndex: Int?
+    private var moreOrder: [LeftyCommand]?
+    private var settingsOrder: [LeftyCommand]?
+    private var keptInMore: [LeftyCommand]?
+    // nil is an unmigrated profile, [] an explicit clear. This chord is
+    // registered only while awaiting an external typing confirmation.
+    private var confirmationOverride: [KeyChord]?
+    var typingConfirmation: KeyChord? {
+        get {
+            if let confirmationOverride { return confirmationOverride.first }
+            let candidate = KeyChord("5")
+            return LeftyCommand.allCases.contains { $0.scope == .global && self[$0].contains(candidate) } ? nil : candidate
+        }
+        set { confirmationOverride = newValue.map { [$0] } ?? [] }
+    }
+    private var headerSlots: [LeftyCommand] {
+        var seen = Set<LeftyCommand>()
+        var slots = (headerOrder ?? LeftyCommand.header).filter { ($0.inMore || $0 == .settings) && seen.insert($0).inserted }
+        if !slots.contains(.settings) { slots.append(.settings) }
+        return slots
+    }
     var header: [LeftyCommand] {
-        let defaults = LeftyCommand.header
-        guard let order = headerOrder, order.count == defaults.count, Set(order) == Set(defaults) else { return defaults }
-        return order
+        headerSlots.filter { $0 == .settings || favorites.contains($0) }
     }
     var toolbar: [LeftyCommand] {
-        var actions = favorites.filter { $0 == .scan || ($0.inMore && !$0.menuOnly) }
-        if !actions.contains(.scan) && (enabled(.scan) || LeftyCommand.captureTools.contains(where: enabled)) {
-            actions.insert(.scan, at: min(actions.count, max(0, groupedCaptureIndex ?? 0)))
+        let top = Set(header)
+        return favorites.filter { $0.inMore && !top.contains($0) }
+    }
+    private func ordered(_ saved: [LeftyCommand]?) -> [LeftyCommand] {
+        var seen = Set<LeftyCommand>()
+        return ((saved ?? []) + LeftyCommand.allCases).filter { seen.insert($0).inserted }
+    }
+    var moreTools: [LeftyCommand] {
+        ordered(moreOrder).filter { $0.inMore && enabled($0) && !favorites.contains($0) }
+    }
+    var commandRows: [LeftyCommand] { ordered(settingsOrder) }
+    enum Location { case header, toolbar, more }
+
+    // A placement edit never changes availability, registration or a contextual binding.
+    // Keep a reduced profile's moved actions enabled until explicit removal.
+    mutating func place(_ commands: [LeftyCommand], in location: Location, before target: LeftyCommand? = nil) {
+        var seen = Set<LeftyCommand>()
+        let moving = commands.filter { enabled($0) && ($0.inMore || ($0 == .settings && location == .header))
+            && seen.insert($0).inserted }
+        guard !moving.isEmpty, target.map({ !seen.contains($0) }) ?? true else { return }
+        func insert(into list: [LeftyCommand], tools: [LeftyCommand]) -> [LeftyCommand] {
+            var result = list.filter { !tools.contains($0) }
+            let at = target.flatMap { result.firstIndex(of: $0) } ?? result.count
+            result.insert(contentsOf: tools, at: at)
+            return result
         }
-        return actions
+        let tools = moving.filter { $0 != .settings }
+        var retained = keptInMore ?? []
+        switch location {
+        case .more:
+            let removed = favorites.filter { seen.contains($0) || $0.parent.map(seen.contains) == true }
+            if favoritesOnly {
+                for item in removed where !retained.contains(item) { retained.append(item) }
+            }
+            favorites.removeAll { removed.contains($0) }
+            moreOrder = insert(into: ordered(moreOrder), tools: tools)
+        case .header, .toolbar:
+            retained.removeAll { tools.contains($0) }
+            if location == .header {
+                headerOrder = insert(into: headerSlots, tools: moving)
+                for tool in tools where !favorites.contains(tool) { favorites.append(tool) }
+            } else {
+                headerOrder = headerSlots.filter { !seen.contains($0) }
+                favorites = insert(into: favorites, tools: tools)
+            }
+        }
+        keptInMore = retained.isEmpty ? nil : retained
+        for tool in tools { anchors.removeValue(forKey: tool.rawValue) }
     }
     mutating func moveIcon(_ source: LeftyCommand, to target: LeftyCommand) {
-        let top = header.contains(source)
-        var order = top ? header : toolbar
-        guard source != target, let from = order.firstIndex(of: source), let to = order.firstIndex(of: target),
-              (!top || (enabled(source) && enabled(target))) else { return }
-        order.remove(at: from)
-        order.insert(source, at: to)
-        if top { headerOrder = order; return }
-        // A recording-only setup still shows a grouped icon. Moving it must never enable OCR.
-        if !favorites.contains(.scan), let index = order.firstIndex(of: .scan) {
-            groupedCaptureIndex = index
-            order.remove(at: index)
-        }
-        let slots = favorites.indices.filter { order.contains(favorites[$0]) }
-        for (index, action) in zip(slots, order) { favorites[index] = action }
+        let top = header.contains(target)
+        let order = top ? header : toolbar
+        guard source != target, let to = order.firstIndex(of: target), toolbar.contains(source) || header.contains(source) else { return }
+        let at = to + ((order.firstIndex(of: source) ?? order.count) < to ? 1 : 0)
+        place([source], in: top ? .header : .toolbar, before: at < order.count ? order[at] : nil)
     }
-    var favoritesOnly = false
+    mutating func sortRows(_ commands: [LeftyCommand], before target: LeftyCommand?, filter: String) {
+        let all = commandRows
+        let visible = all.filter { matches($0, query: filter) }
+        let group = visible.filter(commands.contains)
+        guard !group.isEmpty, target.map({ !group.contains($0) }) ?? true else { return }
+        var revised = visible.filter { !group.contains($0) }
+        let index = target.flatMap { revised.firstIndex(of: $0) } ?? revised.count
+        revised.insert(contentsOf: group, at: index)
+        var indexInRows = 0
+        settingsOrder = all.map { item in
+            guard visible.contains(item) else { return item }
+            defer { indexInRows += 1 }
+            return revised[indexInRows]
+        }
+        let stars = group.filter(favorites.contains)
+        guard !stars.isEmpty else { return }
+        let next = revised.dropFirst(index + group.count).first(where: favorites.contains)
+        favorites.removeAll(where: stars.contains)
+        let slot = next.flatMap { favorites.firstIndex(of: $0) } ?? favorites.count
+        favorites.insert(contentsOf: stars, at: slot)
+    }
+    mutating func resetPositions() {
+        anchors.removeAll()
+        headerOrder = nil
+        moreOrder = nil
+        settingsOrder = nil
+    }
+    mutating func syncLayout(_ current: Shortcuts, since original: Shortcuts) {
+        let pending = favorites.filter { !original.favorites.contains($0) }
+        let off = original.favorites.filter { !favorites.contains($0) }
+        favorites = current.favorites.filter { !off.contains($0) }
+        for tool in pending where !favorites.contains(tool) { toggleFavorite(tool) }
+        headerOrder = current.headerOrder
+        moreOrder = current.moreOrder
+        keptInMore = current.keptInMore
+        anchors = current.anchors
+    }
+    var favoritesOnly = false { didSet { if !favoritesOnly { keptInMore = nil } } }
     var followShape = true
     var anchors: [String: CGPoint] = [:]
     mutating func toggleFavorite(_ command: LeftyCommand) {
-        if favorites.contains(command) {
+        let removing = favorites.contains(command)
+        keptInMore?.removeAll { $0 == command || (removing && $0.parent == command) }
+        if keptInMore?.isEmpty == true { keptInMore = nil }
+        if removing {
             favorites.removeAll { $0 == command || $0.parent == command }
         } else {
             if let parent = command.parent, !favorites.contains(parent) { favorites.append(parent) }
@@ -404,7 +553,7 @@ struct Shortcuts: Codable, Equatable {
         }
     }
     func enabled(_ command: LeftyCommand) -> Bool {
-        !favoritesOnly || command == .settings || favorites.contains(command)
+        !favoritesOnly || command == .settings || favorites.contains(command) || keptInMore?.contains(command) == true
     }
     subscript(_ command: LeftyCommand) -> [KeyChord] {
         get { bindings.byName[command.rawValue].map { [$0] } ?? [] }
@@ -438,6 +587,10 @@ struct Shortcuts: Codable, Equatable {
     }
 
     func problem(_ style: Appearance) -> String? {
+        if let names = customNames, !names.values.allSatisfy(Self.validTitle) {
+            return style.l("名称需在 40 个字符以内，不能包含换行或控制字符。",
+                           "Use up to 40 characters without line breaks or control characters.")
+        }
         guard bindings.byName.keys.allSatisfy({ LeftyCommand(rawValue: $0) != nil }),
               anchors.allSatisfy({ entry in
                   LeftyCommand(rawValue: entry.key) != nil &&
@@ -451,18 +604,27 @@ struct Shortcuts: Codable, Equatable {
         for action in LeftyCommand.allCases {
             for key in self[action] {
                 if !key.valid {
-                    return style.l("「\(action.name(style))」需要 Ctrl、Option 或 Cmd。",
-                                   "\(action.name(style)) needs Ctrl, Option or Cmd.")
+                    return style.l("「\(displayName(action, style))」需要 Ctrl、Option 或 Cmd。",
+                                   "\(displayName(action, style)) needs Ctrl, Option or Cmd.")
                 }
                 if let other = taken[key] {
-                    return style.l("\(key.label) 重复。请检查「\(other.name(style))」和「\(action.name(style))」。",
-                                   "\(key.label) is assigned twice. Check \(other.name(style)) and \(action.name(style)).")
+                    return style.l("\(key.label) 重复。请检查「\(displayName(other, style))」和「\(displayName(action, style))」。",
+                                   "\(key.label) is assigned twice. Check \(displayName(other, style)) and \(displayName(action, style)).")
                 }
                 if key.mask == UInt32(cmdKey) && "ACVXZQWHME1".contains(key.name) ||
                    key.mask == UInt32(cmdKey | shiftKey) && "ZQ345".contains(key.name) {
                     return style.l("\(key.label) 已用于系统或编辑操作。", "\(key.label) is reserved for editing or macOS.")
                 }
                 taken[key] = action
+            }
+        }
+        if let key = typingConfirmation {
+            if !key.valid || key.mask == UInt32(cmdKey) && "ACVXZQWHME1".contains(key.name) ||
+                key.mask == UInt32(cmdKey | shiftKey) && "ZQ345".contains(key.name) {
+                return style.l("确认键无效或已由系统保留。", "Invalid or reserved confirmation key.")
+            }
+            if let action = taken[key], action.scope == .global {
+                return style.l("确认键与「\(displayName(action, style))」冲突。", "Confirmation conflicts with \(displayName(action, style)).")
             }
         }
         return nil
@@ -490,7 +652,16 @@ struct Shortcuts: Codable, Equatable {
             if let names = saved["favorites"] as? [String] { saved["favorites"] = names.filter { $0 != "copy" } }
             current = (try? JSONSerialization.data(withJSONObject: saved)) ?? data
         }
-        if let value = try? decoder.decode(Self.self, from: current) {
+        if var value = try? decoder.decode(Self.self, from: current) {
+            if let names = value.customNames {
+                let valid = names.filter { key, title in
+                    (key.hasPrefix("en.") || key.hasPrefix("zh.")) &&
+                        LeftyCommand(rawValue: String(key.dropFirst(3))) != nil && Self.validTitle(title)
+                }
+                value.customNames = valid.isEmpty ? nil : valid
+            }
+            // A prior confirmation binding takes precedence over the newly global download key.
+            if let key = value.typingConfirmation, value[.downloadLink].contains(key) { value[.downloadLink] = [] }
             return value.problem(.standard) == nil ? value : defaults
         }
         guard let old = try? decoder.decode(Legacy.self, from: data) else { return defaults }
@@ -543,12 +714,7 @@ struct RegisteredKeys<Handle> {
 
 // Draw both the live and offscreen surfaces. On macOS 26 the native glass
 // controls can depend on a window-server backdrop absent from cached views.
-private final class ShortcutPaper: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
-        dirtyRect.fill()
-    }
-
+private final class ShortcutPaper: StudioPaper {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if point.y >= bounds.maxY - 48 { window?.performDrag(with: event) }
@@ -579,7 +745,7 @@ private final class ModifierGroup: NSSegmentedControl {
             let box = CGRect(x: CGFloat(i) * width, y: 0, width: width, height: bounds.height).insetBy(dx: 2, dy: 0)
             let selected = isSelected(forSegment: i)
             (selected ? style.ink : style.layer).setFill()
-            NSBezierPath(roundedRect: box, xRadius: 8, yRadius: 8).fill()
+            NSBezierPath(roundedRect: box, xRadius: 10, yRadius: 10).fill()
             drawKeyLabel(label(forSegment: i) ?? "", box: box, ink: selected ? style.paper : style.ink)
         }
     }
@@ -589,7 +755,7 @@ private final class KeyMenu: NSPopUpButton {
     var style = Appearance.standard
     override func draw(_ dirtyRect: NSRect) {
         style.layer.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
         drawKeyLabel(titleOfSelectedItem ?? "", box: bounds.offsetBy(dx: -9, dy: 0), ink: style.ink)
         drawKeyLabel("⌄", box: bounds.offsetBy(dx: 20, dy: -1), ink: style.secondary)
     }
@@ -602,7 +768,7 @@ private final class CommandList: NSView {
 @MainActor
 final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     private let style: Appearance
-    private let original: Shortcuts
+    private var original: Shortcuts
     private let apply: (Shortcuts) -> String?
     private var draft: Shortcuts
     private var selected = LeftyCommand.write
@@ -610,6 +776,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     private let rowHeight: CGFloat = 30
     private let search = NSSearchField(frame: NSRect(x: 112, y: 379, width: 146, height: 24))
     private let heading = ShortcutHeading(labelWithString: "")
+    let renameField = NSTextField(frame: .zero)
     private let modifiers = ModifierGroup(labels: ["Ctrl", "Option", "Cmd", "Shift"], trackingMode: .selectAny,
                                           target: nil, action: nil)
     private let keyPicker = KeyMenu(frame: NSRect(x: 554, y: 276, width: 90, height: 29), pullsDown: false)
@@ -619,6 +786,10 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     private let restoreOne = NSButton()
     private let earlier = NSButton()
     private let later = NSButton()
+    private let editConfirmation = NSButton()
+    private var settingConfirmation = false
+    private var batch = ToolSelection()
+    private var lastSwept: LeftyCommand?
     private let followShape = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var closed: (() -> Void)?
     var manageVoice: (() -> Void)?
@@ -631,8 +802,9 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         let frame = NSRect(x: 0, y: 0, width: 700, height: 420)
         let panel = NSPanel(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
-        panel.title = LeftyCommand.settings.name(style)
+        panel.title = current.displayName(.settings, style)
         panel.isMovable = true
+        panel.hidesOnDeactivate = false
         panel.delegate = self
         panel.level = .floating
         panel.isReleasedWhenClosed = false
@@ -692,6 +864,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         keyPicker.action = #selector(bindingChanged)
         view.addSubview(keyPicker)
         button(l("清除快捷键", "Clear shortcut"), 278, 228, 140, #selector(clearKey), clear)
+        button("", 426, 228, 255, #selector(switchKey), editConfirmation)
         followShape.title = l("按钮贴合手绘轮廓", "Fit buttons to custom shapes")
         followShape.frame = NSRect(x: 278, y: 164, width: 244, height: 24)
         view.addSubview(followShape)
@@ -708,7 +881,38 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { closed?() }
     @objc private func voiceFiles() { manageVoice?() }
 
+    // Keep the draft in place. On a small display use the edge that covers the least of Home.
+    static func placement(_ size: NSSize, beside home: NSRect, in area: NSRect) -> NSRect {
+        let gap: CGFloat = 12
+        func candidate(_ x: CGFloat, _ y: CGFloat) -> NSRect {
+            let origin = NSPoint(x: max(area.minX, min(x.rounded(), area.maxX - size.width)),
+                                 y: max(area.minY, min(y.rounded(), area.maxY - size.height)))
+            return NSRect(origin: origin, size: size)
+        }
+        let x = home.midX - size.width / 2
+        let y = home.midY - size.height / 2
+        let options = [candidate(home.maxX + gap, y), candidate(home.minX - gap - size.width, y),
+                       candidate(x, home.minY - gap - size.height), candidate(x, home.maxY + gap)]
+        func overlap(_ frame: NSRect) -> CGFloat {
+            let covered = frame.intersection(home)
+            return covered.isNull ? 0 : covered.width * covered.height
+        }
+        return options.min { overlap($0) < overlap($1) } ?? options[0]
+    }
+
+    func showBeside(_ home: NSWindow) {
+        guard let window else { return }
+        window.placeBeside(home)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func matchesAppearance(_ other: Appearance) -> Bool {
+        style.english == other.english && style.dark == other.dark && style.ivory == other.ivory
+    }
+
     func display(_ value: Shortcuts) {
+        batch.clear()
+        endRename()
         draft = value
         followShape.state = value.followShape ? .on : .off
         refreshCommands()
@@ -716,12 +920,94 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func filterCommands() {
+        batch.clear()
         draft = read()
-        let matches = LeftyCommand.allCases.filter { $0.matches(search.stringValue) }
+        endRename()
+        settingConfirmation = false
+        let matches = visibleCommands
         if !matches.contains(selected), let first = matches.first { selected = first }
         refreshCommands()
         refreshBinding()
         commands.scroll(.zero)
+    }
+
+    private var visibleCommands: [LeftyCommand] {
+        draft.commandRows.filter { draft.matches($0, query: search.stringValue) }
+    }
+
+    private func endRename() {
+        renameField.removeFromSuperview()
+        heading.isHidden = false
+    }
+
+    @objc private func editRow(_ item: NSMenuItem) {
+        guard let operation = CommandEdit(rawValue: item.tag), let id = item.representedObject as? String,
+              let command = LeftyCommand(rawValue: id) else { return }
+        edit(command, operation: operation)
+    }
+
+    func edit(_ command: LeftyCommand, operation: CommandEdit) {
+        draft = read()
+        endRename()
+        selected = command
+        settingConfirmation = false
+        search.stringValue = ""
+        if operation == .restore { draft.rename(command, in: style, to: "") }
+        display(draft)
+        if let index = visibleCommands.firstIndex(of: command) {
+            commands.scrollToVisible(NSRect(x: 0, y: CGFloat(index) * rowHeight, width: 220, height: rowHeight))
+        }
+        switch operation {
+        case .rename:
+            heading.isHidden = true
+            renameField.frame = heading.frame
+            renameField.font = .systemFont(ofSize: 17)
+            renameField.stringValue = draft.displayName(command, style)
+            renameField.placeholderString = command.name(style)
+            renameField.target = self
+            renameField.action = #selector(commit)
+            renameField.setAccessibilityLabel(style.l("功能名称", "Feature name"))
+            renameField.toolTip = style.l("清空名称可恢复默认。按回车应用。", "Clear to restore the default. Press Return to apply.")
+            window?.contentView?.addSubview(renameField)
+            window?.makeFirstResponder(renameField)
+            renameField.selectText(nil)
+        case .shortcut:
+            window?.makeFirstResponder(keyPicker)
+        case .restore:
+            note.stringValue = style.l("点「应用」恢复默认名称。", "Click Apply to restore the default name.")
+        }
+    }
+    private func paintBatch(insertion: LeftyCommand? = nil) {
+        for case let row as CommandDragRow in commands.subviews {
+            let tool = LeftyCommand.allCases[row.tag]
+            row.selectedTool = batch.items.contains(tool)
+            row.showInsertion = insertion == tool
+        }
+    }
+    private func dragCommand(_ command: LeftyCommand, _ event: NSEvent, _ final: Bool, _ sweep: Bool) {
+        let rows = visibleCommands
+        guard !rows.isEmpty else { return }
+        let point = commands.convert(event.locationInWindow, from: nil)
+        if !final { _ = commands.autoscroll(with: event) }
+        guard commands.bounds.contains(point) else {
+            if final { lastSwept = nil; paintBatch() }
+            return
+        }
+        if sweep {
+            let item = rows[min(rows.count - 1, Int(point.y / rowHeight))]
+            batch.sweep(from: lastSwept ?? command, through: item, in: rows)
+            lastSwept = final ? nil : item
+            paintBatch()
+            return
+        }
+        let group = batch.group(command, in: rows)
+        let index = max(0, Int((point.y / rowHeight).rounded()))
+        let target = rows.dropFirst(index).first { !group.contains($0) }
+        if !final { paintBatch(insertion: target); return }
+        draft = read()
+        draft.sortRows(group, before: target, filter: search.stringValue)
+        batch.clear()
+        refreshCommands()
     }
 
     private func commandHelp(_ command: LeftyCommand) -> String {
@@ -741,7 +1027,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
 
     private func refreshCommands() {
         commands.subviews.forEach { $0.removeFromSuperview() }
-        let all = LeftyCommand.allCases.enumerated().filter { $0.element.matches(search.stringValue) }
+        let all = visibleCommands
         commands.frame.size = NSSize(width: 225, height: CGFloat(max(1, all.count)) * rowHeight)
         if all.isEmpty {
             let empty = NSTextField(labelWithString: style.l("没有匹配项", "No matches"))
@@ -749,23 +1035,35 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             empty.textColor = style.secondary
             commands.addSubview(empty)
         }
-        for (row, entry) in all.enumerated() {
-            let (i, action) = entry
+        for (row, action) in all.enumerated() {
+            guard let i = LeftyCommand.allCases.firstIndex(of: action) else { continue }
             let y = CGFloat(row) * rowHeight
             let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(togglePin(_:)))
-            check.setAccessibilityLabel(style.l("功能", "Feature") + " " + action.name(style))
+            let name = draft.displayName(action, style)
+            check.setAccessibilityLabel(style.l("功能", "Feature") + " " + name)
             check.frame = NSRect(x: 2, y: y + 3, width: 22, height: 24)
             check.tag = i
             check.state = draft.favorites.contains(action) ? .on : .off
             commands.addSubview(check)
-            let name = action.name(style)
-            let button = NSButton(title: name, target: self, action: #selector(selectCommand(_:)))
+            let button = CommandDragRow(frame: .zero)
+            for control in [check, button] {
+                control.menu = CommandEdit.menu(for: action, style: style, keys: draft, target: self, selector: #selector(editRow(_:)))
+            }
+            button.target = self
+            button.action = #selector(selectCommand(_:))
+            button.selectionColor = style.ink
+            button.selectedTool = batch.items.contains(action)
+            button.clickTool = { [weak self, weak button] flags in
+                guard let self, let button else { return }
+                if self.batch.select(action, in: self.visibleCommands, flags: flags) { self.paintBatch() }
+                else { self.selectCommand(button) }
+            }
+            button.dragTool = { [weak self] event, final, sweep in self?.dragCommand(action, event, final, sweep) }
             button.frame = NSRect(x: 26, y: y + 1, width: 198, height: rowHeight - 2)
             button.tag = i
             button.isBordered = false
             button.alignment = .left
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 7
+            button.roundSurface(10)
             let active = selected == action
             button.layer?.backgroundColor = active ? style.layer.cgColor : NSColor.clear.cgColor
             let prefix = draft.favorites.firstIndex(of: action).map { "\($0 + 1) · " } ?? ""
@@ -776,7 +1074,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             ])
             button.toolTip = name + draft.hint(action)
             var help = commandHelp(action)
-            if action.menuOnly { help += style.l(" · 工作台「还有呢」菜单", " · Workspace More Goodies menu") }
+            if draft.moreTools.contains(action) { help += style.l(" · 工作台「还有呢」菜单", " · Workspace More Goodies menu") }
             if action.isCaptureEntry && action != .scan {
                 help += style.l(" · 截图右下角", " · Capture controls")
             }
@@ -790,23 +1088,28 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         earlier.isEnabled = (i ?? 0) > 0
         later.isEnabled = i.map { $0 + 1 < draft.favorites.count } ?? false
         mode.title = draft.favoritesOnly ? style.l("恢复全部功能", "Restore All Tools") : style.l("移除不常用", "Remove Unused")
-        heading.stringValue = selected.name(style)
+        heading.stringValue = draft.displayName(selected, style)
         restoreOne.isHidden = draft.enabled(selected)
-        heading.toolTip = selected.name(style) + draft.hint(selected)
+        heading.toolTip = draft.displayName(selected, style) + draft.hint(selected)
         heading.setAccessibilityHelp(commandHelp(selected))
-        clear.isEnabled = !draft[selected].isEmpty
+        editConfirmation.isHidden = selected != .simulate
+        let confirmation = draft.typingConfirmation?.label ?? "—"
+        editConfirmation.title = settingConfirmation ? style.l("改为编辑启动键", "Edit start shortcut") :
+            style.l("编辑确认键  \(confirmation)", "Edit confirmation  \(confirmation)")
+        if settingConfirmation { heading.stringValue = style.l("确认输入", "Confirm typing") }
+        clear.isEnabled = settingConfirmation ? draft.typingConfirmation != nil : !draft[selected].isEmpty
         note.stringValue = ""
     }
 
     private func refreshBinding() {
-        let key = draft[selected].first
+        let key = settingConfirmation ? draft.typingConfirmation : draft[selected].first
         let mask = key?.mask ?? UInt32(controlKey)
         for (i, bit) in KeyChord.modifiers.enumerated() {
             modifiers.setSelected(mask & bit != 0, forSegment: i)
         }
         keyPicker.selectItem(withTitle: key?.name ?? "—")
-        modifiers.setAccessibilityLabel(selected.name(style))
-        keyPicker.setAccessibilityLabel(selected.name(style))
+        modifiers.setAccessibilityLabel(heading.stringValue)
+        keyPicker.setAccessibilityLabel(heading.stringValue)
         let help = style.l("选新组合会替换原快捷键，选「—」可清除。", "Pick a new combination to replace the shortcut or choose — to clear it.")
         modifiers.setAccessibilityHelp(help)
         keyPicker.setAccessibilityHelp(help)
@@ -814,14 +1117,17 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
 
     func read() -> Shortcuts {
         var value = draft
+        if renameField.superview != nil { value.rename(selected, in: style, to: renameField.stringValue) }
         value.followShape = followShape.state == .on
         guard let name = keyPicker.titleOfSelectedItem, name != "—" else {
-            value[selected] = []
+            if settingConfirmation { value.typingConfirmation = nil }
+            else { value[selected] = [] }
             return value
         }
         var mask: UInt32 = 0
         for (i, bit) in KeyChord.modifiers.enumerated() where modifiers.isSelected(forSegment: i) { mask |= bit }
-        value[selected] = [KeyChord(name, mask)]
+        if settingConfirmation { value.typingConfirmation = KeyChord(name, mask) }
+        else { value[selected] = [KeyChord(name, mask)] }
         return value
     }
     @objc private func bindingChanged() {
@@ -830,12 +1136,18 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     }
     @objc private func selectCommand(_ sender: NSButton) {
         draft = read()
+        settingConfirmation = false
         selected = LeftyCommand.allCases[sender.tag]
         display(draft)
     }
     @objc private func togglePin(_ sender: NSButton) {
         draft = read()
-        draft.toggleFavorite(LeftyCommand.allCases[sender.tag])
+        let command = LeftyCommand.allCases[sender.tag]
+        let add = !draft.favorites.contains(command)
+        for item in batch.group(command, in: visibleCommands) where draft.favorites.contains(item) != add {
+            draft.toggleFavorite(item)
+        }
+        batch.clear()
         refreshCommands()
     }
     @objc private func moveFavorite(_ sender: NSButton) {
@@ -847,17 +1159,27 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
     }
     @objc func clearKey() {
         draft = read()
-        draft[selected] = []
+        if settingConfirmation { draft.typingConfirmation = nil }
+        else { draft[selected] = [] }
         display(draft)
     }
-    @objc func resetKeys() { display(Shortcuts()) }
+    @objc func resetKeys() { settingConfirmation = false; display(Shortcuts()) }
+    @objc func switchKey() {
+        guard selected == .simulate else { return }
+        draft = read()
+        settingConfirmation.toggle()
+        display(draft)
+    }
     @objc private func resetPositions() {
-        draft.anchors.removeAll()
-        note.stringValue = ""
+        draft.resetPositions()
+        refreshCommands()
     }
     func moved(_ action: LeftyCommand, to point: CGPoint?) { draft.anchors[action.rawValue] = point }
-    func reordered(_ source: LeftyCommand, to target: LeftyCommand) {
-        draft.moveIcon(source, to: target)
+    func syncLayout(_ current: Shortcuts) {
+        draft = read()
+        draft.syncLayout(current, since: original)
+        original = current
+        batch.clear()
         refreshCommands()
     }
     @objc private func dismiss() { close() }

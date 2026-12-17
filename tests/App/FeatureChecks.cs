@@ -13,12 +13,114 @@ internal static partial class Checks
 {
     private static readonly Feature[] MoreCommands =
     [
-        Feature.VoiceSettings, Feature.Simulate, Feature.Avatar, Feature.Tutorial, Feature.Updates,
-        Feature.ResetAppearance, Feature.ClearRecent
+        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.ImageTools, Feature.Save, Feature.LinkDownload, Feature.Avatar,
+        Feature.Trick, Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.ClearRecent
     ];
+
+    internal static void LinkDownloadChecks()
+    {
+        var linkKey = new Chord(Key.X, ModifierKeys.Control | ModifierKeys.Shift);
+        var existing = KeyMap.Default.WithKeys(Feature.Search, [linkKey]).UpgradeDefaults();
+        Expect(!KeyMap.Default.Local(KeyScope.Workspace).ContainsKey(linkKey) &&
+            !KeyMap.Default.Local(KeyScope.Quick).ContainsKey(linkKey) &&
+            KeyMap.Default.Registrations().Single(k => k.Action == Feature.LinkDownload).Hotkey == linkKey &&
+            existing.Valid && existing.KeysFor(Feature.Search).Single() == linkKey &&
+            existing.KeysFor(Feature.LinkDownload).Single() != linkKey,
+            "link download is global and preserves existing shortcuts during migration");
+        var custom = new Chord(Key.F8, ModifierKeys.Alt);
+        var remapped = KeyMap.Default.WithKeys(Feature.LinkDownload, [custom]).UpgradeDefaults();
+        var sharedWithHistory = remapped.WithKeys(Feature.CopyNote, [custom]).UpgradeDefaults();
+        Expect(remapped.Valid && remapped.Registrations().Single(k => k.Action == Feature.LinkDownload).Hotkey == custom &&
+            !remapped.WithKeys(Feature.LinkDownload, []).UpgradeDefaults().Registrations().Any(k => k.Action == Feature.LinkDownload) &&
+            sharedWithHistory.Valid && sharedWithHistory.Hint(Feature.CopyNote) == custom.ToString() &&
+            sharedWithHistory.Hint(Feature.LinkDownload) == linkKey.ToString(),
+            "custom and cleared download keys survive migration, and older shared history keys stay usable");
+        foreach (bool english in new[] { false, true })
+        foreach (var style in new[] { Appearance.Default, Appearance.Default with { Dark = true }, Appearance.Default with { Ivory = true } })
+        {
+            var dialog = new LinkDownloadWindow(style with { English = english });
+            try
+            {
+                Expect(dialog.Title == (english ? "Download from Link" : "链接下载") &&
+                    dialog.Link.Text.Length == 0 && dialog.Video.IsChecked == true && !dialog.Start.IsEnabled,
+                    "download starts with an empty link and no automatic action");
+                dialog.Link.Text = "https://example.org/fixture";
+                Expect(dialog.Start.IsEnabled && dialog.More.Visibility == Visibility.Visible &&
+                    dialog.Link.FontSize >= 17 && dialog.Heading.Source == Wordmark.Bolt &&
+                    dialog.BrandName.OpacityMask == Wordmark.Mask && dialog.FolderButton.Content is System.Windows.Shapes.Path,
+                    "download uses Downloads by default and exposes settings");
+                dialog.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect(dialog.SettingsPane.Visibility == Visibility.Visible && dialog.Quality.Children.Count == 6 &&
+                    dialog.Inputs.Visibility == Visibility.Collapsed, "settings offer quality and destination");
+                dialog.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect(dialog.SettingsPane.Visibility == Visibility.Collapsed && dialog.Link.Text == "https://example.org/fixture",
+                    "download settings preserve the input");
+                dialog.Subtitles.IsChecked = true;
+                Expect(dialog.Start.IsEnabled && dialog.Video.IsChecked == false &&
+                    dialog.Status.Visibility == Visibility.Collapsed, "subtitle selection does not add a second explanation");
+                dialog.Together.IsChecked = true;
+                Expect(dialog.Subtitles.IsChecked == false && dialog.Together.IsChecked == true, "combined download selection");
+                dialog.ShowTransfer(LinkKind.All);
+                Expect(dialog.SendBack.Visibility == Visibility.Visible && dialog.Dismiss.Content.ToString() ==
+                    (english ? "Cancel" : "取消") && dialog.Start.Visibility == Visibility.Collapsed &&
+                    dialog.Dots.Children.Count == 6 && dialog.Dots.HorizontalAlignment == HorizontalAlignment.Center &&
+                    dialog.Status.Visibility == Visibility.Collapsed, "six dots with background and cancel actions");
+                dialog.EndTransfer();
+                dialog.Link.Clear();
+                Expect(!dialog.Start.IsEnabled, "clearing the link disables download");
+            }
+            finally { dialog.Close(); }
+            var quick = new LinkDownloadWindow(style with { English = english }, quick: true);
+            try
+            {
+                Expect(quick.LinkBox.Visibility == Visibility.Visible && quick.Choices.Visibility == Visibility.Collapsed &&
+                    quick.Heading.Visibility == Visibility.Collapsed && quick.Actions.Visibility == Visibility.Collapsed &&
+                    quick.Options.Visibility == Visibility.Collapsed && quick.SettingsPane.Visibility == Visibility.Collapsed &&
+                    quick.Status.Visibility == Visibility.Collapsed && !quick.ShowInTaskbar && quick.Topmost,
+                    "download hotkey shows only the link input");
+                quick.Link.Text = "file:///example";
+                quick.HandleCompactKey(Key.Enter, false);
+                Expect(quick.Status.Visibility == Visibility.Visible && quick.Choices.Visibility == Visibility.Collapsed,
+                    "unsupported links stay editable");
+                quick.Link.Text = "https://example.org/fixture";
+                quick.HandleCompactKey(Key.Enter, false);
+                quick.HandleCompactKey(Key.Enter, true);
+                quick.Frame.Measure(new Size(quick.Width, double.PositiveInfinity));
+                Expect(quick.Choices.Visibility == Visibility.Visible && quick.LinkBox.Visibility == Visibility.Collapsed &&
+                    quick.Status.Visibility == Visibility.Collapsed && quick.QuickMore.Visibility == Visibility.Visible &&
+                    quick.Frame.DesiredSize.Height < 100 && quick.Width < 500,
+                    "Enter reveals type choices without accessing the filesystem");
+                quick.HandleCompactKey(Key.Escape, false);
+                Expect(quick.Link.Text == "https://example.org/fixture" && quick.LinkBox.Visibility == Visibility.Visible &&
+                    quick.Choices.Visibility == Visibility.Collapsed, "Escape returns to the editable link");
+            }
+            finally { quick.Close(); }
+        }
+    }
 
     private static void FeatureChecks()
     {
+        FeatureLabelChecks();
+        LinkDownloadChecks();
+        var toolsOnly = KeyMap.Default.WithPins([]).WithRemoval(true).ChangePin(Feature.ImageTools, true);
+        Expect(toolsOnly.Enabled(Feature.Scan) && toolsOnly.Enabled(Feature.ImageTools) &&
+            !toolsOnly.ChangePin(Feature.Scan, false).Enabled(Feature.ImageTools),
+            "screen grabs restores a capture mode and leaves with the last mode");
+        foreach (var mode in new[] { Feature.Scroll, Feature.Record })
+        {
+            var alternate = KeyMap.Default.WithPins([mode]).WithRemoval(true).ChangePin(Feature.ImageTools, true);
+            Expect(alternate.Enabled(Feature.ImageTools) && !alternate.Enabled(Feature.Scan) &&
+                !alternate.ChangePin(mode, false).Enabled(Feature.ImageTools) &&
+                toolsOnly.ChangePin(mode, true).ChangePin(Feature.Scan, false).Enabled(Feature.ImageTools),
+                "screen grabs can use " + mode + " without enabling a new global key");
+        }
+        var trick = new Chord(Key.Space, ModifierKeys.Control);
+        var explicitSpace = KeyMap.Default.WithKeys(Feature.Entry, [trick]);
+        var upgradedSpace = explicitSpace.UpgradeDefaults();
+        Expect(!explicitSpace.Valid && upgradedSpace.Valid && upgradedSpace.Entry == trick &&
+            upgradedSpace.KeysFor(Feature.Trick).Single() != trick &&
+            KeyMap.Default.WithKeys(Feature.Trick, []).UpgradeDefaults().KeysFor(Feature.Trick).Length == 0,
+            "a new shortcut conflicts with Shuffle, an existing assignment wins migration, and clearing sticks");
         var oldCaptureMap = KeyMap.Default.WithPins([Feature.Board, Feature.Scan, Feature.PinCapture, Feature.Monitor])
             .WithKeys(Feature.Monitor, [new(Key.M, ModifierKeys.Alt)]).ChangePin(Feature.More, true);
         Expect(oldCaptureMap.Valid && oldCaptureMap.Pins.SequenceEqual(new[] { Feature.Scan, Feature.PinCapture, Feature.More }) &&
@@ -47,7 +149,7 @@ internal static partial class Checks
         foreach (var f in new[] { Feature.Appearance, Feature.Pin,
             Feature.Search, Feature.StartTyping, Feature.VoiceSettings, Feature.ImageTools, Feature.More,
             Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.Favorites, Feature.Shortcuts,
-            Feature.Translate, Feature.Uninstall, Feature.FileSearch })
+            Feature.Translate, Feature.FileSearch })
         {
             var shared = KeyMap.Default.WithKeys(f, [quickKey]);
             if (f == Feature.Translate && !Features.TranslationAvailable)
@@ -83,8 +185,9 @@ internal static partial class Checks
             .WithKeys(Feature.Voice, []).WithKeys(Feature.Save, [])
             .WithKeys(Feature.More, [new(Key.F6, ModifierKeys.Control), new(Key.NumPad3, ModifierKeys.Alt)])
             .WithPins([Feature.More, Feature.Recent, Feature.Search]);
-        Expect(map.Valid && map.Voice == null && map.Save == default && map.Global().Count() == 6 &&
-            map.Global().Select(k => k.Id).Distinct().Count() == 6 &&
+        Expect(map.Valid && map.Voice == null && map.Save == default && map.Global().Count() == 8 &&
+            map.Global().Select(k => k.Id).Distinct().Count() == 8 &&
+            map.Registrations().Single(k => k.Action == Feature.Trick).Hotkey.ToString() == "Ctrl+Space" &&
             map.KeysFor(Feature.Entry).SequenceEqual(chords.Take(1)) && map.Hint(Feature.More) == "Ctrl+F6",
             "each action exposes at most one shortcut and empty keys remain empty");
         Expect(!map.WithKeys(Feature.Search, [chords[0]]).Valid &&
@@ -157,42 +260,103 @@ internal static partial class Checks
 
     private static async System.Threading.Tasks.Task CheckFavorites(Desk panel)
     {
+        var retiredKey = new Chord(Key.G, ModifierKeys.Control | ModifierKeys.Shift);
+        var previous = KeyMap.Default.WithPins([Feature.Uninstall, Feature.Entry])
+            .WithKeys(Feature.Uninstall, [retiredKey]).UpgradeDefaults();
+        Expect(!Features.All.Contains(Feature.Uninstall) && !previous.Enabled(Feature.Uninstall) &&
+            !previous.MenuFeatures().Contains(Feature.Uninstall) && previous.Pins.SequenceEqual([Feature.Entry]) &&
+            previous.WithKeys(Feature.Search, [retiredKey]).Valid &&
+            !panel.HandleKey(Key.G, retiredKey.Modifiers, repeat: true) &&
+            typeof(Desk).Assembly.GetType("Luobi.UninstallWindow") == null &&
+            typeof(Desk).Assembly.GetType("Luobi.UninstallService") == null,
+            "no uninstall implementation or shortcut remains, including when an old profile is loaded");
         var original = panel.Shortcuts;
-        Expect(panel.Favorites.Children.OfType<Button>().Count(b => b.IsVisible && b.Tag is Feature.Uninstall) == 1,
-            "the default toolbar exposes one uninstall icon");
+        var legacy = original with { Favorites = null, InMore = [Feature.Search], FromMore = [Feature.Updates] };
+        Expect(!legacy.Pins.Contains(Feature.Search) && legacy.Pins.Contains(Feature.Updates) &&
+            legacy.Pins.Contains(Feature.FileSearch), "legacy layout becomes favorites before the first edit");
+        var reduced = original.WithPins([Feature.Record, Feature.StartTyping, Feature.Simulate]).WithRemoval(true);
+        var stored = reduced.PlaceOnHome(Feature.Record, false).PlaceOnHome(Feature.StartTyping, false);
+        var reopened = System.Text.Json.JsonSerializer.Deserialize<KeyMap>(System.Text.Json.JsonSerializer.Serialize(stored))!;
+        Expect(reopened.Valid && reopened.Pins.Length == 0 && reopened.InMenu(Feature.Record) &&
+            reopened.InMenu(Feature.StartTyping) && !reopened.InMenu(Feature.Simulate) &&
+            reopened.Global().SequenceEqual(reduced.Global()) &&
+            Features.All.All(f => reopened.Enabled(f) == reduced.Enabled(f)) &&
+            reopened.PlaceOnHome(Feature.Record, true).OnHome(Feature.Record) &&
+            !reopened.WithKeys(Feature.Record, [reduced.Simulate]).Valid &&
+            reopened.WithRemoval(false).InMenu(Feature.Voice),
+            "a reduced installation keeps dragged tools and their key reservations across restarts");
+        var retainedMode = reduced.ChangePin(Feature.ImageTools, true).ChangePin(Feature.Save, true)
+            .PlaceOnHome(Feature.Record, false).ChangePin(Feature.Save, false);
+        Expect(retainedMode.InMenu(Feature.Record) && retainedMode.OnHome(Feature.ImageTools) &&
+            !retainedMode.Enabled(Feature.Scan), "an unrelated star cannot drop the capture launcher or revive Scan");
+        var orphaned = original.WithPins([Feature.ImageTools, Feature.Trick, Feature.ClearRecent]);
+        var confirmed = orphaned.WithRemoval(true);
+        Expect(orphaned.InMenu(Feature.Scan) && orphaned.InMenu(Feature.Avatar) && orphaned.InMenu(Feature.Recent) &&
+            confirmed.OnHome(Feature.Scan) && confirmed.OnHome(Feature.Avatar) && confirmed.OnHome(Feature.Recent) &&
+            !confirmed.Enabled(Feature.Record) && !confirmed.Enabled(Feature.Scroll),
+            "explicit removal keeps the required parents of tools dragged out of More");
+        panel.Shortcuts = legacy.WithPins([Feature.Search, Feature.Scroll, Feature.Record, Feature.Save, Feature.ImageTools]);
+        panel.UpdateShortcutHints();
+        panel.UpdateLayout();
+        Expect(panel.WebSearch.IsVisible && !panel.FindFilesButton.IsVisible && !panel.Scan.IsVisible &&
+            panel.Favorites.Children.Count == 5 && panel.Shortcuts.Hint(Feature.Scan) == "Ctrl+4",
+            "explicit stars replace the old menu placement and show independent capture actions");
+        panel.Shortcuts = panel.Shortcuts.ChangePin(Feature.Search, false).ChangePin(Feature.VoiceSettings, true);
+        panel.UpdateShortcutHints();
+        panel.UpdateLayout();
+        Expect(!panel.WebSearch.IsVisible && panel.Favorites.Children.OfType<Button>()
+            .Count(b => b.Tag is Feature.VoiceSettings && b.IsVisible) == 1 &&
+            panel.Shortcuts.MenuFeatures().Contains(Feature.Search) && !panel.Shortcuts.InMenu(Feature.VoiceSettings),
+            "changing a star updates Home and More without a second drag");
+        panel.Shortcuts = legacy.WithPins([]);
+        panel.UpdateShortcutHints();
+        panel.UpdateLayout();
+        var emptyMenu = panel.Shortcuts.MenuFeatures().ToArray();
+        Expect(!panel.FindFilesButton.IsVisible && !panel.Simulate.IsVisible && panel.Favorites.Children.Count == 0 &&
+            emptyMenu.Length == emptyMenu.Distinct().Count() && emptyMenu.Contains(Feature.StartTyping) &&
+            !emptyMenu.Any(f => f is Feature.Simulate or Feature.More or Feature.Desk or Feature.CopyNote ||
+                Features.IsCapture(f)) && emptyMenu.Contains(Feature.Translate) == Features.TranslationAvailable,
+            "empty stars put standalone tools in More without confirmation, result or duplicate actions");
+        panel.Shortcuts = original;
+        panel.UpdateShortcutHints();
+        panel.UpdateLayout();
+        Expect(!panel.Favorites.Children.OfType<Button>().Any(b => b.Tag is Feature.Uninstall),
+            "the default toolbar has no uninstall command");
         Expect(Features.All.All(f => FeatureIcons.For(f).Bounds is { Width: > 0, Height: > 0, Right: <= 24.1, Bottom: <= 24.1 }),
             "every command has a usable vector icon");
         panel.Shortcuts = original.WithPins(Features.All);
         panel.UpdateShortcutHints();
         await panel.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         panel.UpdateLayout();
-        var tools = Features.All.Except(MoreCommands).Except(new[]
+        var allBottom = Features.All.Except(new[]
         {
-            Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate, Feature.Desk, Feature.Save,
-            Feature.Simulate, Feature.StartTyping, Feature.More, Feature.ImageTools, Feature.Scroll,
-            Feature.Record, Feature.PinCapture, Feature.CopyCapture, Feature.CopyFull, Feature.CopyNote
+            Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate, Feature.Desk,
+            Feature.Simulate, Feature.StartTyping, Feature.More, Feature.PinCapture, Feature.CopyCapture,
+            Feature.CopyFull, Feature.CopyNote
         }).ToArray();
-        Expect(panel.Viewport.ScrollableHeight < 1 && panel.Favorites.Children.Count == tools.Length && panel.Favorites.Children.OfType<Button>()
+        Expect(panel.Viewport.ScrollableHeight < 1 && panel.Favorites.Children.Count == allBottom.Length && panel.Favorites.Children.OfType<Button>()
             .All(b => b.ContentTemplate != null && b.ToolTip is string { Length: > 0 }), "all pinned commands use labeled icons");
         CheckHomeCorner(panel, "all favorites");
         Save(panel, "all-favorites");
         Expect(ShowsKey(panel.Customize, "Ctrl+R") && ShowsKey(panel.Mic, "Ctrl+W") && ShowsKey(panel.Scan, "Ctrl+4"),
             "default shortcuts are readable beside the home icons");
-        panel.Shortcuts = original.WithPins([Feature.More, Feature.Search, Feature.Recent])
+        var tools = allBottom.Except(MoreCommands).ToArray();
+        panel.Shortcuts = original.WithPins(new[] { Feature.More, Feature.Search, Feature.Recent }.Union(original.Pins).ToArray())
             .WithKeys(Feature.Appearance, [])
             .WithKeys(Feature.Search, [new(Key.G, ModifierKeys.Alt), new(Key.U, ModifierKeys.Control)])
             .WithKeys(Feature.More, [new(Key.F6, ModifierKeys.Control), new(Key.NumPad3, ModifierKeys.Alt)]);
         panel.UpdateShortcutHints();
         await panel.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         panel.UpdateLayout();
-        Button[] header = Features.TranslationAvailable
-            ? [panel.FindFilesButton, panel.Customize, panel.Pin, panel.TranslateButton]
+        var translationButton = panel.FindName("TranslateButton") as Button;
+        Button[] header = translationButton != null
+            ? [panel.FindFilesButton, panel.Customize, panel.Pin, translationButton]
             : [panel.FindFilesButton, panel.Customize, panel.Pin];
         var last = header[^1];
         var end = last.TranslatePoint(new Point(last.ActualWidth, 0), panel.Header);
         var keyboard = panel.Simulate.TranslatePoint(new Point(), panel.Header);
         Expect(panel.Header.Children.Cast<UIElement>().Skip(1).Take(header.Length).SequenceEqual(header) &&
-            panel.Header.Children.Contains(panel.TranslateButton) == Features.TranslationAvailable &&
+            (translationButton != null && panel.Header.Children.Contains(translationButton)) == Features.TranslationAvailable &&
             panel.FindFilesButton.ToolTip is "找个东西  Ctrl+G" && end.X <= keyboard.X,
             $"installed tools follow the logo and precede typing ({panel.FindFilesButton.ToolTip}, {end} to {keyboard})");
         var icons = panel.Favorites.Children.OfType<Button>().ToArray();
@@ -200,16 +364,21 @@ internal static partial class Checks
             icons.All(b => b.IsVisible && b.ContentTemplate != null) && panel.FavoriteScroll.ScrollableHeight < 1 &&
             icons.Select(System.Windows.Automation.AutomationProperties.GetHelpText)
                 .Select(h => h.Split('\n')[0].Split("  ")[0]).Order().SequenceEqual(tools.Select(f => Features.Name(f, false)).Order()),
-            "all home icons appear once, favorites first");
+            "starred tools appear once in the selected order");
         Save(panel, "favorites-workspace");
         Expect(panel.WebSearch.ToolTip is string searchHint && searchHint == "搜它  Alt+G" &&
             AutomationProperties.GetHelpText(panel.WebSearch).Contains("必应") &&
             icons.All(b => b.ToolTip is string tip && !tip.Contains('\n')) &&
-            panel.More.ToolTip is string more && more.Contains("Ctrl+F6") && !more.Contains("NumPad3") && ShowsKey(panel.More, "Ctrl+F6") &&
+            panel.More.ToolTip is string more && !more.Contains("Ctrl+F6") && !more.Contains("NumPad3") && !ShowsKey(panel.More, "Ctrl+F6") &&
+            !panel.More.Resources.Contains(FeatureIcons.ShortcutVisibility) &&
+            panel.FoldButton.ToolTip as string == panel.FindResource("Text.HideHint").ToString() &&
+            !ShowsKey(panel.FoldButton, panel.Shortcuts.Hint(Feature.Desk)) &&
+            AutomationProperties.GetAcceleratorKey(panel.More) == "Ctrl+F6" &&
+            AutomationProperties.GetAcceleratorKey(panel.FoldButton) == panel.Shortcuts.Hint(Feature.Desk) &&
             !ShowsKey(panel.More, "Alt+NumPad3") && !ShowsKey(panel.Customize, "Ctrl+R") &&
             panel.Customize.ToolTip is "皮肤" && ShowsKey(panel.WebSearch, "Alt+G") &&
             searchHint.Contains("Alt+G") && !searchHint.Contains("Ctrl+U"),
-            "tooltips show only the retained key and clearing a key removes the label");
+            "More and Hide have no visible shortcut labels or key tooltips, while other tools retain their hints");
         bool pinned = panel.Topmost;
         panel.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Expect(panel.Topmost != pinned && panel.Pin.ToolTip is "钉住  Ctrl+T" &&
@@ -217,8 +386,8 @@ internal static partial class Checks
             "pin icon follows the window state");
         panel.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 #if LEFTY_LITE
-        Expect(!panel.TranslateButton.IsVisible && !panel.HandleKey(Key.Q, ModifierKeys.Control) &&
-            panel.Translation.Visibility == Visibility.Collapsed, "no translation icon or hotkey in the Lite workspace");
+        Expect(translationButton == null && !panel.HandleKey(Key.Q, ModifierKeys.Control) &&
+            panel.FindName("Translation") == null, "no translation icon, preview or hotkey in the Lite workspace");
 #else
         foreach (bool enabled in new[] { true, false })
         {
@@ -233,14 +402,12 @@ internal static partial class Checks
             panel.More.ContextMenu is { IsOpen: true } && !panel.Drawer.IsVisible, "only the current key works outside IME composition");
         var menu = panel.More.ContextMenu!;
         Expect(menu.Items.OfType<MenuItem>().Select(item => (Feature)item.Tag).SequenceEqual(MoreCommands) &&
-            icons.Any(b => b.Tag is Feature.Uninstall) && panel.FindFilesButton.IsVisible &&
+            !icons.Any(b => b.Tag is Feature.Uninstall) && panel.FindFilesButton.IsVisible &&
             !menu.Items.OfType<MenuItem>().Any(i => i.Tag is Feature.Uninstall or Feature.FileSearch),
-            "Uninstall and file search stay on the home screen only by default");
-        var confirm = menu.Items.OfType<MenuItem>().Single(item => item.Tag is Feature.Simulate);
-        Expect(confirm.Header is "真敲了啊" && confirm.InputGestureText == "Ctrl+F" &&
-            AutomationProperties.GetAcceleratorKey(confirm) == "Ctrl+F" &&
-            AutomationProperties.GetHelpText(confirm).Contains("确认") && panel.Simulate.IsVisible,
-            "More shows the confirmation key separately from the request button");
+            "file search stays on the home screen and the retired command is absent");
+        Expect(!menu.Items.OfType<MenuItem>().Any(item => item.Tag is Feature.Simulate or Feature.StartTyping) &&
+            panel.Simulate.IsVisible && !panel.HandleKey(Key.D5, ModifierKeys.Control),
+            "a pinned typing request never duplicates the temporary confirmation in More");
         panel.HandleKey(Key.Escape, ModifierKeys.None);
         Expect(!menu.IsOpen && panel.IsVisible, "Escape dismisses More without folding the workspace");
         Feature? requested = null;
@@ -308,7 +475,7 @@ internal static partial class Checks
                 panel.Header.Children[1] == panel.Pin && panel.Shortcuts.Pins.SequenceEqual(pins) &&
                 panel.Shortcuts.Global().SequenceEqual(map.Global()) && panel.Editor.Text == draft,
                 "move header icons independently without changing favorites, keys or draft");
-            panel.Shortcuts = panel.Shortcuts.WithRemoval(true);
+            panel.Shortcuts = panel.Shortcuts.WithPins([Feature.Search, Feature.Recent]).WithRemoval(true);
             panel.UpdateShortcutHints();
             panel.UpdateLayout();
             Expect(panel.Favorites.Children.Count == 2 && panel.Favorites.Children[1] == panel.WebSearch &&
@@ -319,7 +486,7 @@ internal static partial class Checks
             Expect(panel.ReleaseHomeIcon(Center((Button)panel.Favorites.Children[0])) && edits == 3 &&
                 panel.Shortcuts.HomeOrder![1..^1].SequenceEqual(hidden),
                 "moving visible icons keeps the slots of hidden tools");
-            panel.Shortcuts = panel.Shortcuts.WithRemoval(false);
+            panel.Shortcuts = panel.Shortcuts.WithRemoval(false).WithPins(pins);
             panel.UpdateShortcutHints();
             panel.UpdateLayout();
             Expect(panel.Header.Children[1] == panel.Pin && panel.Favorites.Children[0] == panel.WebSearch &&

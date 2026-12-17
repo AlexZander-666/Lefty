@@ -11,6 +11,9 @@
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+   <Setter Property="ToolTipService.ShowsToolTipOnKeyboardFocus" Value="True"/>
+   <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
    <Setter Property="Padding" Value="12,7"/>
    <Setter Property="HorizontalContentAlignment" Value="Center"/>
    <Setter Property="Template">
@@ -47,6 +50,8 @@
       <Button x:Name="PinsPage" FontSize="15" FontWeight="SemiBold" Padding="11,6" Margin="4,0,0,0" Click="PageClick"/>
       <Button x:Name="Reset" DockPanel.Dock="Right" Click="ResetClick" Padding="6,5" Foreground="{DynamicResource Secondary}"/>
       <Button x:Name="DoneSelecting" DockPanel.Dock="Right" Visibility="Collapsed" Padding="8,3" Click="DoneSelectingClick"/>
+      <TextBlock x:Name="SelectedCount" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,3,0"
+                 VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
      </DockPanel>
     </Border>
     <Border CornerRadius="8" Margin="20,0,20,8" BorderThickness="1" Background="{DynamicResource Layer}">
@@ -81,7 +86,7 @@
     </StackPanel>
     <StackPanel x:Name="DialogActions" Orientation="Horizontal" Grid.Column="1" HorizontalAlignment="Right">
      <Button x:Name="Cancel" Content="{DynamicResource Text.Cancel}" Margin="0,0,6,0" Click="CancelClick"/>
-     <Button x:Name="Apply" Content="{DynamicResource Text.Apply}" Click="ApplyClick"
+     <Button x:Name="Apply" Content="{DynamicResource Text.Apply}" Click="ApplyClick" Padding="18,7"
              MinWidth="74" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
     </StackPanel>
    </Grid>
