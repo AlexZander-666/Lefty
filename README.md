@@ -4,9 +4,9 @@
 
 Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
 
-**[Windows 完整版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64.zip)　·　[Windows 精简版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64-lite.zip)　·　[macOS 通用版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip)　·　[官网](https://alexzander-666.github.io/Lefty/)　·　[发布说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.3)**
+**[Windows 完整版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-win-x64.zip)　·　[Windows 精简版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-win-x64-lite.zip)　·　[macOS 通用版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-macos-universal.zip)　·　[官网](https://lefty.zuo.dpdns.org/)　·　[发布说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.7)**
 
-上方 Windows 下载链接指向已发布的 v1.3.3，旧精简版需要另装 .NET 8 桌面运行时。本说明适用于 Windows 11 x64 的 C# / WPF v1.3.7 本地构建。两个版本都自带运行时，完整版另含离线翻译。
+Windows 11 x64 v1.3.7 完整版和精简版均自带 .NET 8 桌面运行时，完整版另含离线翻译。请完整解压，打开 `Lefty.exe`。
 
 Windows 本地版 1.3.6 已移除应用卸载及残留清理功能，原默认键 `Ctrl+Shift+G` 可重新分配。旧版来源见 [BCU 历史说明](docs/licenses/BCU.md)。
 
@@ -20,13 +20,13 @@ Windows 本地版 1.3.6 已移除应用卸载及残留清理功能，原默认�
 
 ## 选择安装包
 
-下表列出当前源码的构建产物。下载旧版时，请按压缩包内的说明启动。
+下表列出 [v1.3.7](https://github.com/AlexZander-666/Lefty/tree/v1.3.7) 的正式发布附件。下载旧版时，请按压缩包内的说明启动。
 
 | 系统 | 压缩包 | 使用条件 |
 | --- | --- | --- |
 | Windows 11 x64 完整版 | `Lefty-v1.3.7-win-x64.zip` | 自带 .NET 8 桌面运行时和离线中英互译模型，动画教程 12 步 |
 | Windows 11 x64 精简版 | `Lefty-v1.3.7-win-x64-lite.zip` | 自带 .NET 8 桌面运行时，不含翻译功能，动画教程 11 步 |
-| macOS 13+ | `Lefty-v1.3.2-macos-universal.zip` | 支持 Apple 芯片和 Intel Mac。解压后打开 `Lefty.app`，操作与限制见 [Mac 指南](mac/README.md) |
+| macOS 13+ | `Lefty-v1.3.7-macos-universal.zip` | 支持 Apple 芯片和 Intel Mac。解压后打开 `Lefty.app`，操作与限制见 [Mac 指南](mac/README.md) |
 
 需要离线互译，选完整版。只用写作、听写、截图等功能，可选精简版。**精简版没有翻译入口、翻译模型和推理库，其余功能与完整版相同。** 两版的听写模型均按需下载或导入。
 
@@ -241,7 +241,7 @@ See the [Windows shortcuts by scope](#windows-功能名对照). In **My Faves** 
 
 The Windows workspace uses rounded panels and line icons and keeps the **Léfty** wordmark. The rectangular workspace resizes to fit your draft and toolbar rows. Drag the lower-right grip to resize or double-click to resume automatic sizing. Click **Make It Mine** on the toolbar, press **Ctrl+R** or use the tray menu to switch between **Light**, **Dark** and **Gray** or change the language. Shape tools and Clay layout are temporarily disabled. Existing layout settings are retained. Function windows and actions use monochrome icons. Hover for names and instructions. Screen readers retain the localized names.
 
-Both local Windows v1.3.7 builds include the x64 .NET 8 Desktop Runtime. Only Full includes offline translation. The public download links above still point to v1.3.3, whose Lite build requires a separate desktop runtime. When switching from Native, save your drafts elsewhere, quit, back up the old folder and extract the new package separately. Keep all files from the same edition together.
+Both Windows v1.3.7 builds include the x64 .NET 8 Desktop Runtime. Only Full includes offline translation. When switching from Native, save your drafts elsewhere, quit, back up the old folder and extract the new package separately. Keep all files from the same edition together.
 
 Windows 1.3.6 removes the app uninstaller and leftover cleanup. You can reassign `Ctrl+Shift+G`. See the [historical BCU credits](docs/licenses/BCU.md).
 

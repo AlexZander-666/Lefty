@@ -14,12 +14,15 @@ test('Star dialog links to GitHub without counting visits or showing a footer', 
   assert.doesNotMatch(fs.readFileSync(root+'/app.js','utf8'), /lefty-support|lefty\.support|support-status|支持数/);
 });
 
-test('published pages preserve both videos and the intended download hosts', () => {
+test('published pages use the new tutorial and the intended download hosts', () => {
   const fs = require('node:fs');
   const html = fs.readFileSync(root + '/index.html','utf8');
   assert.doesNotMatch(html, /交互演示|Interactive demo|支持左助|preview\.js|cnb\.cool/);
   assert.equal((html.match(/href="https:\/\/gh-proxy\.com\/https:\/\/github\.com\//g) || []).length, 3);
-  for (const video of ['lefty-link.mp4','lefty-tutorial.mp4']) assert.ok(html.includes(video));
+  const player = html.match(/<dialog id="tutorial"[\s\S]*?<\/dialog>/)[0];
+  assert.match(player, /<video [^>]*src="lefty-link\.mp4/);
+  assert.doesNotMatch(player, /<h2|<track|chapters|film-note|lefty-tutorial\.mp4/);
+  assert.match(player, /<button type="submit"/);
   assert.doesNotMatch(fs.readFileSync(root + '/app.js','utf8'), /cnb\.cool/);
 });
 
@@ -31,7 +34,7 @@ const release = (tag, ...names) => ({tag_name:tag, assets:names.map(asset), draf
 const native = release('native-v0.4.0', 'Lefty-native-v0.4.0-win-x64-full.zip',
   'Lefty-native-v0.4.0-win-x64.zip', 'Lefty-Translation-win-x64.zip');
 const windows = tag => release(tag, 'Lefty-'+tag+'-win-x64.zip', 'Lefty-'+tag+'-win-x64-lite.zip');
-const win = windows('v1.3.3');
+const win = windows('v1.3.7');
 const github = 'https://github.com/AlexZander-666/Lefty/releases/download/';
 const mirror = 'https://gh-proxy.com/';
 const mac = release('v1.3', 'Lefty-v1.3-macos-universal.zip','Lefty-v1.3-win-x64.zip');
@@ -43,7 +46,7 @@ test('Pages index keeps Mac independently and emits only complete C# Windows pai
   const rows = JSON.parse(raw);
   assert.deepEqual(rows.flatMap(r=>r.assets.map(a=>a.name)).sort(),
     [mac.assets[0].name,...win.assets.map(a=>a.name)].sort());
-  assert.equal(catalog(rows).win.tag,'v1.3.3');
+  assert.equal(catalog(rows).win.tag,'v1.3.7');
 });
 
 test('select matching C# editions independently of Mac and never substitute Native', () => {
@@ -157,10 +160,11 @@ test('three mirror buttons, original GitHub commands and one centered language c
   assert.doesNotMatch(html,/Lefty-native|Lefty-Translation|native-v|独立翻译组件/);
   const [full,lite] = win.assets.map(a=>github+win.tag_name+'/'+a.name);
   assert.ok(header.includes('href="'+mirror+full+'"'));
-  assert.ok(header.includes('href="'+mirror+github+'v1.3.2/Lefty-v1.3.2-macos-universal.zip"'));
+  assert.ok(header.includes('href="'+mirror+github+'v1.3.7/Lefty-v1.3.7-macos-universal.zip"'));
   assert.ok(html.includes('explorer.exe "'+full+'"'));
   assert.ok(header.includes('href="'+mirror+lite+'"'));
-  assert.ok(html.includes('.NET 8 Desktop Runtime x64'));
+  assert.ok(html.includes('Both editions include the .NET 8 Desktop Runtime'));
+  assert.doesNotMatch(html,/Lite requires|精简版需要另装/);
   assert.match(html,/<label data-for="mac" hidden [^>]*><input [^>]*id="auto-route"/);
   assert.equal((html.match(/href="https:\/\/hf-mirror\.com\//g)||[]).length,2);
   const os = ['win','mac','source','lite'].map(os=>({...element(),dataset:{os}}));

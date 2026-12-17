@@ -4,7 +4,7 @@
 
 Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
 
-历史发布（1.3.2）　[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.2)
+[下载 macOS 通用版 v1.3.7（GitHub）](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-macos-universal.zip) · [版本说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.7)
 
 1.3.7 支持彩色截图标注、工作台分组拖放、可配置的模拟输入确认键和本机选区录屏。操作控件使用中性色，打赏爱心保留红色。Mac 使用系统框架，语音包按需安装。本包不包含 Windows 完整版的离线翻译模型。
 
@@ -12,7 +12,7 @@ Free for personal, noncommercial use. Company use and all commercial use require
 
 支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 Lefty.app。应用使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
-## 链接下载（开发版）
+## 链接下载
 
 按 **⌃⇧B**，粘贴一条有权下载的公开 HTTP(S) 链接，按回车。点选图标或按数字键 **1 视频、2 MP3、3 字幕、4 全部** 即开始下载。Esc 在选择时返回输入框，下载时取消任务。也可从工作台「还有呢」→「链接下载」打开完整窗口，在底栏选择类型后点下载箭头。快捷键可以修改，旧设置已占用该组合时保留原设置。
 
@@ -28,7 +28,7 @@ Free for personal, noncommercial use. Company use and all commercial use require
 
 ## 检查更新
 
-Windows 原生版与 Mac 分别编号。左助从最近的 GitHub 正式版中查找 Mac 通用安装包，跳过仅含 Windows 的版本。
+左助从 GitHub 正式版中查找最新的 Mac 通用安装包，跳过仅含 Windows 的版本。
 
 右击菜单栏图标，选择「有新活吗」。发现适用的 GitHub 正式版后，可选「国内链接（镜像站）」或「国外链接（GitHub）」，默认 GitHub。点下载箭头获取 Mac 通用 ZIP。两个来源都按 GitHub 的文件大小和 SHA-256 校验，通过后保存到「下载」文件夹，重名时自动编号。点文件夹图标可在访达中定位文件，点 × 可取消。左助不会自动安装，退出换版前请先另存草稿。
 
