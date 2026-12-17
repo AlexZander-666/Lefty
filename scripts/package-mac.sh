@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo 'Requires macOS and Xcode command line tools.' >&2; exit 1; }
 mkdir -p dist artifacts
 stage="$(mktemp -d "$PWD/artifacts/mac.XXXXXXXX")"
-name=Lefty-v1.3.7-macos-universal
+name=Lefty-v1.3.8-macos-universal
 app="$stage/Lefty.app"
 res="$app/Contents/Resources"
 bin="$app/Contents/MacOS/Lefty"
@@ -47,12 +47,12 @@ lipo -create "$stage/arm64" "$stage/x86_64" -output "$bin"
 lipo "$bin" -verify_arch arm64 x86_64
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose "$app"
-"$bin" --self-test
+uname -m
+"$bin" --self-test --snapshots "$PWD/artifacts/mac-views"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name.zip"
 ditto -x -k "$stage/$name.zip" "$stage/check"
 cmp assets/Lefty-pet-mac.bin "$stage/check/Lefty.app/Contents/Resources/Lefty-pet.bin"
 codesign --verify --strict "$stage/check/Lefty.app"
-"$stage/check/Lefty.app/Contents/MacOS/Lefty" --self-test --snapshots "$PWD/artifacts/mac-views"
 if [[ -e "dist/$name.zip" ]]; then mv "dist/$name.zip" "$stage/previous.zip"; fi
 mv "$stage/$name.zip" dist/
 (cd dist && shasum -a 256 "$name.zip" | tee "$name.sha256")

@@ -38,6 +38,11 @@ internal sealed record Appearance(bool Dark, string Accent, Point[] Outline, dou
 internal static class Palette
 {
     internal static readonly Color TipRed = Color.FromRgb(242,56,79);
+    internal static readonly Color IvoryPaper = Color.FromRgb(247,243,232);
+    internal static readonly Color IvoryLayer = Color.FromRgb(236,230,215);
+    internal static readonly Color IvoryInk = Color.FromRgb(48,45,38);
+    internal static readonly Color IvorySecondary = Color.FromRgb(102,95,82);
+    internal static readonly Color IvoryEdge = Color.FromRgb(213,205,187);
     internal static void Apply(Window window, Appearance style)
     {
         Ui.Apply(window, style.English);
@@ -51,17 +56,17 @@ internal static class Palette
             brush.Freeze();
             window.Resources[key] = brush;
         }
-        void Tone(string key, byte light, byte dark, byte gray)
+        void Tone(string key, byte light, byte dark, Color ivory)
         {
-            byte value = style.Dark ? dark : style.Ivory ? gray : light;
-            SetBrush(key, Color.FromRgb(value,value,value));
+            byte value = style.Dark ? dark : light;
+            SetBrush(key, style.Ivory ? ivory : Color.FromRgb(value,value,value));
         }
-        Tone("Paper", 255, 35, 235);
-        Tone("Layer", 241, 54, 219);
-        Tone("Ink", 32, 244, 32);
-        Tone("Secondary", 99, 189, 83);
-        Tone("Edge", 224, 70, 189);
-        Tone("Stage", 238, 18, 208);
+        Tone("Paper", 255, 35, IvoryPaper);
+        Tone("Layer", 241, 54, IvoryLayer);
+        Tone("Ink", 32, 244, IvoryInk);
+        Tone("Secondary", 99, 189, IvorySecondary);
+        Tone("Edge", 224, 70, IvoryEdge);
+        Tone("Stage", 238, 18, Color.FromRgb(231,225,209));
         SetBrush("TipRed", TipRed);
         SetBrush("Hover", style.Dark ? Color.FromArgb(26,255,255,255) : Color.FromArgb(16,0,0,0));
         Color color = Accent(style);
@@ -78,8 +83,9 @@ internal static class Palette
         }
     }
 
-    // Keep the stored legacy tint intact, but render the same neutral ink on every surface.
-    public static Color Accent(Appearance style) => style.Dark ? Color.FromRgb(241,241,241) : Color.FromRgb(32,32,32);
+    // Legacy tint stays stored. The active theme supplies the control ink.
+    public static Color Accent(Appearance style) => style.Dark ? Color.FromRgb(241,241,241) :
+        style.Ivory ? IvoryInk : Color.FromRgb(32,32,32);
 
     public static Color OnAccent(Color color)
     {

@@ -50,14 +50,15 @@ enum LeftyCommand: String, CaseIterable, Codable {
     case save, showWorkspace, copyRecent, clearRecent, voice, appearance
     case revise, simulate, pin, undo, clear, hide, guide, restore
     case comma, wrap, trim, pinCapture, copyImage, copyText, annotate, readTable, restoreText
-    case stitch, splitRows, splitColumns, saveCapture, readQR, downloadLink
+    case stitch, splitRows, splitColumns, saveCapture, readQR, downloadLink, faves
 
     enum Scope { case global, quick, recent, editors, correction, capture }
 
     static let captureTools: [Self] = [.recordGIF, .recordAPNG, .recordScreen, .editClipboard, .pinClipboard,
                                        .pinText, .arrangePins, .whiteboard]
     var isCaptureEntry: Bool { self == .scan || Self.captureTools.contains(self) }
-    static let header: [Self] = [.appearance, .pin, .settings]
+    static let header: [Self] = [.voice, .pin, .write]
+    static let home: [Self] = header + [.scan, .simulate, .downloadLink, .faves, .settings]
     var inMore: Bool {
         parent == nil && self != .workspace && self != .hide && self != .settings
     }
@@ -65,7 +66,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
     var scope: Scope {
         switch self {
         case .write, .recent, .workspace, .scan, .editClipboard, .pinClipboard, .pinText, .arrangePins,
-             .whiteboard, .recordGIF, .recordAPNG, .recordScreen, .settings, .tutorial, .voicePacks, .updates, .downloadLink:
+             .whiteboard, .recordGIF, .recordAPNG, .recordScreen, .settings, .tutorial, .voicePacks, .updates, .downloadLink, .faves:
             return .global
         case .showWorkspace: return .quick
         case .copyRecent, .clearRecent: return .recent
@@ -78,7 +79,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
     }
     // No Command chords. Control-Option is reserved here for local actions
     // so Carbon never registers the VoiceOver modifier across applications.
-    var defaultKey: KeyChord {
+    var defaultKey: KeyChord? {
         let shift = UInt32(controlKey | shiftKey)
         let option = UInt32(controlKey | optionKey)
         switch self {
@@ -95,6 +96,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .recordAPNG: return KeyChord("X", shift)
         case .recordScreen: return KeyChord("3", shift)
         case .settings: return KeyChord("Q", shift)
+        case .faves: return nil
         case .tutorial: return KeyChord("1", shift)
         case .voicePacks: return KeyChord("W", shift)
         case .updates: return KeyChord("5", shift)
@@ -154,7 +156,8 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .recordGIF: return l("GIF 来五秒", "GIF Me 5s")
         case .recordAPNG: return l("APNG 来五秒", "APNG in 5s")
         case .recordScreen: return l("开录", "Roll Camera")
-        case .settings: return l("好喜欢 · 一键搞定", "My Faves & Hotkeys")
+        case .settings: return l("一键搞定", "Hotkeys")
+        case .faves: return l("好喜欢", "My Faves")
         case .tutorial: return l("动画教程", "Animated Tour")
         case .voicePacks: return l("语音设置", "Voice Settings")
         case .updates: return l("有新活吗", "What’s New?")
@@ -203,7 +206,8 @@ enum LeftyCommand: String, CaseIterable, Codable {
         en.english = true
         var labels = [name(.standard), name(en), description(.standard), description(en)]
         switch self {
-        case .settings: labels += ["常用功能", "Favorites", "Keyboard shortcuts"]
+        case .settings: labels += ["好喜欢 · 一键搞定", "My Faves & Hotkeys", "常用功能", "Favorites", "Keyboard shortcuts"]
+        case .faves: labels += ["常用功能", "Favorites"]
         case .write: labels.append("随手一记")
         case .recent: labels.append("刚写了啥")
         case .save: labels.append("存好顺便抄")
@@ -240,6 +244,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .recordAPNG: return l("框选录制 5 秒 APNG", "Record 5s APNG")
         case .recordScreen: return l("框选区域后录制屏幕", "Select a region to record")
         case .settings: return l("功能与快捷键", "Features & Shortcuts")
+        case .faves: return l("管理首页常用功能", "Manage workspace favorites")
         case .tutorial: return l("新手教程", "Getting Started")
         case .voicePacks: return l("离线听写设置", "Dictation Settings")
         case .updates: return l("检查更新", "Check for Updates")
@@ -256,7 +261,7 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .clear: return l("清空草稿", "Clear Draft")
         case .hide: return l("收起工作台", "Hide Workspace")
         case .guide: return l("使用指南", "Quick Guide")
-        case .restore: return l("恢复默认外观", "Reset Appearance")
+        case .restore: return l("恢复默认外观和布局", "Reset appearance and layout")
         case .comma: return l("补逗号", "Comma")
         case .wrap: return l("加括号", "Wrap")
         case .trim: return l("撤去末段", "Trim End")
@@ -289,7 +294,8 @@ enum LeftyCommand: String, CaseIterable, Codable {
         case .recordGIF: return "film"
         case .recordAPNG: return "photo.stack"
         case .recordScreen: return "record.circle"
-        case .settings: return "gearshape"
+        case .settings: return "command"
+        case .faves: return "star"
         case .tutorial: return "graduationcap"
         case .voicePacks: return "waveform"
         case .updates: return "arrow.down.circle"
@@ -363,7 +369,9 @@ struct Shortcuts: Codable, Equatable {
         ]
         var byName: [String: KeyChord]
         init() {
-            byName = Dictionary(uniqueKeysWithValues: LeftyCommand.allCases.map { ($0.rawValue, $0.defaultKey) })
+            byName = Dictionary(uniqueKeysWithValues: LeftyCommand.allCases.compactMap { command in
+                command.defaultKey.map { (command.rawValue, $0) }
+            })
         }
         init(from decoder: Decoder) throws {
             let saved = try [String: [KeyChord]](from: decoder)
@@ -372,8 +380,8 @@ struct Shortcuts: Codable, Equatable {
             // Older builds omitted cleared keys. Absence of a formerly
             // assigned shortcut is therefore a deliberate clear.
             for action in LeftyCommand.allCases where !Self.originalDefaults.contains(action) &&
-                saved[action.rawValue] == nil && occupied.insert(action.defaultKey).inserted {
-                byName[action.rawValue] = action.defaultKey
+                saved[action.rawValue] == nil {
+                if let key = action.defaultKey, occupied.insert(key).inserted { byName[action.rawValue] = key }
             }
         }
         func encode(to encoder: Encoder) throws {
@@ -419,8 +427,8 @@ struct Shortcuts: Codable, Equatable {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return ["zh.", "en."].contains { customNames?[$0 + command.rawValue]?.localizedCaseInsensitiveContains(term) == true }
     }
-    var favorites: [LeftyCommand] = [.voice, .scan, .revise, .appearance, .pin]
-    private var headerOrder: [LeftyCommand]?
+    var favorites = LeftyCommand.home
+    private var headerOrder: [LeftyCommand]? = LeftyCommand.header
     private var moreOrder: [LeftyCommand]?
     private var settingsOrder: [LeftyCommand]?
     private var keptInMore: [LeftyCommand]?
@@ -438,7 +446,8 @@ struct Shortcuts: Codable, Equatable {
     private var headerSlots: [LeftyCommand] {
         var seen = Set<LeftyCommand>()
         var slots = (headerOrder ?? LeftyCommand.header).filter { ($0.inMore || $0 == .settings) && seen.insert($0).inserted }
-        if !slots.contains(.settings) { slots.append(.settings) }
+        // An empty or reduced profile must always have a visible recovery route.
+        if !slots.contains(.settings) && !favorites.contains(.settings) { slots.append(.settings) }
         return slots
     }
     var header: [LeftyCommand] {
@@ -446,7 +455,7 @@ struct Shortcuts: Codable, Equatable {
     }
     var toolbar: [LeftyCommand] {
         let top = Set(header)
-        return favorites.filter { $0.inMore && !top.contains($0) }
+        return favorites.filter { ($0.inMore || $0 == .settings) && !top.contains($0) }
     }
     private func ordered(_ saved: [LeftyCommand]?) -> [LeftyCommand] {
         var seen = Set<LeftyCommand>()
@@ -462,16 +471,15 @@ struct Shortcuts: Codable, Equatable {
     // Keep a reduced profile's moved actions enabled until explicit removal.
     mutating func place(_ commands: [LeftyCommand], in location: Location, before target: LeftyCommand? = nil) {
         var seen = Set<LeftyCommand>()
-        let moving = commands.filter { enabled($0) && ($0.inMore || ($0 == .settings && location == .header))
+        let tools = commands.filter { enabled($0) && ($0.inMore || ($0 == .settings && location != .more))
             && seen.insert($0).inserted }
-        guard !moving.isEmpty, target.map({ !seen.contains($0) }) ?? true else { return }
+        guard !tools.isEmpty, target.map({ !seen.contains($0) }) ?? true else { return }
         func insert(into list: [LeftyCommand], tools: [LeftyCommand]) -> [LeftyCommand] {
             var result = list.filter { !tools.contains($0) }
             let at = target.flatMap { result.firstIndex(of: $0) } ?? result.count
             result.insert(contentsOf: tools, at: at)
             return result
         }
-        let tools = moving.filter { $0 != .settings }
         var retained = keptInMore ?? []
         switch location {
         case .more:
@@ -484,7 +492,7 @@ struct Shortcuts: Codable, Equatable {
         case .header, .toolbar:
             retained.removeAll { tools.contains($0) }
             if location == .header {
-                headerOrder = insert(into: headerSlots, tools: moving)
+                headerOrder = insert(into: headerSlots, tools: tools)
                 for tool in tools where !favorites.contains(tool) { favorites.append(tool) }
             } else {
                 headerOrder = headerSlots.filter { !seen.contains($0) }
@@ -524,9 +532,18 @@ struct Shortcuts: Codable, Equatable {
     }
     mutating func resetPositions() {
         anchors.removeAll()
-        headerOrder = nil
+        headerOrder = LeftyCommand.header
         moreOrder = nil
         settingsOrder = nil
+    }
+    mutating func restoreHome() {
+        // Placement is independent of availability. Keep reduced profiles reduced, including child commands.
+        let available = LeftyCommand.allCases.filter(enabled)
+        favorites = LeftyCommand.home.filter(available.contains)
+        let retained = available.filter { !favorites.contains($0) }
+        keptInMore = favoritesOnly && !retained.isEmpty ? retained : nil
+        followShape = true
+        resetPositions()
     }
     mutating func syncLayout(_ current: Shortcuts, since original: Shortcuts) {
         let pending = favorites.filter { !original.favorites.contains($0) }
@@ -653,6 +670,16 @@ struct Shortcuts: Codable, Equatable {
             current = (try? JSONSerialization.data(withJSONObject: saved)) ?? data
         }
         if var value = try? decoder.decode(Self.self, from: current) {
+            // Earlier builds omitted an untouched header. Upgrade only their untouched default layout.
+            if value.headerOrder == nil {
+                if value.favorites == [.voice, .scan, .revise, .appearance, .pin] && !value.favoritesOnly &&
+                    value.anchors.isEmpty && value.moreOrder == nil && value.followShape {
+                    value.favorites = LeftyCommand.home
+                    value.headerOrder = LeftyCommand.header
+                } else {
+                    value.headerOrder = [.appearance, .pin, .settings]
+                }
+            }
             if let names = value.customNames {
                 let valid = names.filter { key, title in
                     (key.hasPrefix("en.") || key.hasPrefix("zh.")) &&
@@ -802,7 +829,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         let frame = NSRect(x: 0, y: 0, width: 700, height: 420)
         let panel = NSPanel(contentRect: frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init(window: panel)
-        panel.title = current.displayName(.settings, style)
+        panel.title = current.displayName(.faves, style) + style.l(" · ", " & ") + current.displayName(.settings, style)
         panel.isMovable = true
         panel.hidesOnDeactivate = false
         panel.delegate = self
@@ -839,7 +866,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
             view.addSubview(control)
         }
         let l = style.l
-        text(ShortcutHeading(labelWithString: l("好喜欢", "My Faves")), NSRect(x: 20, y: 377, width: 90, height: 28), 18)
+        text(ShortcutHeading(labelWithString: current.displayName(.faves, style)), NSRect(x: 20, y: 377, width: 90, height: 28), 18)
         search.placeholderString = l("搜新名或旧名", "New or old name")
         search.setAccessibilityLabel(l("搜索功能", "Find a tool"))
         search.sendsSearchStringImmediately = true
@@ -849,7 +876,7 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
         list(commands, NSRect(x: 18, y: 67, width: 246, height: rowHeight * 10 + 4))
         text(heading, NSRect(x: 278, y: 377, width: 255, height: 28), 19)
         button(l("重新添加", "Reinstall Tool"), 542, 375, 143, #selector(restoreSelected), restoreOne)
-        text(NSTextField(labelWithString: l("一键搞定", "Hotkeys")), NSRect(x: 278, y: 325, width: 110, height: 24), 15)
+        text(NSTextField(labelWithString: current.displayName(.settings, style)), NSRect(x: 278, y: 325, width: 110, height: 24), 15)
         button(l("前移", "Move Up"), 464, 323, 100, #selector(moveFavorite(_:)), earlier)
         button(l("后移", "Move Down"), 568, 323, 115, #selector(moveFavorite(_:)), later)
         modifiers.style = style
@@ -908,6 +935,20 @@ final class ShortcutEditor: NSWindowController, NSWindowDelegate {
 
     func matchesAppearance(_ other: Appearance) -> Bool {
         style.english == other.english && style.dark == other.dark && style.ivory == other.ivory
+    }
+
+    func focusFavorites() {
+        window?.makeFirstResponder(search)
+        search.selectText(nil)
+    }
+
+    func focusHotkeys() { window?.makeFirstResponder(keyPicker) }
+
+    func restoreHome(_ current: Shortcuts) {
+        var pending = read()
+        pending.restoreHome()
+        original = current
+        display(pending)
     }
 
     func display(_ value: Shortcuts) {

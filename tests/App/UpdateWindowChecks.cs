@@ -30,7 +30,7 @@ internal static partial class Checks
                 Expect(queriedLite == !Features.TranslationAvailable &&
                     window.Installed.Text.Contains(" Lite") == !Features.TranslationAvailable,
                     "updates match the compiled edition even when the launcher is moved");
-                Expect(window.Message.Text.Contains(english ? "No newer" : "暂无新版") &&
+                Expect(window.Message.Text.Contains(english ? "No matching" : "暂无同版") &&
                     HasActionIcon(window.Primary, "↻") && HasActionIcon(window.Dismiss, "×") &&
                     window.Primary.Content.Equals(english ? "Check again" : "重新检查") &&
                     window.Guide.Visibility == Visibility.Collapsed &&
@@ -39,6 +39,15 @@ internal static partial class Checks
                 await window.CheckAsync((_, _) => throw new FileNotFoundException());
                 Expect(window.Message.Text.Contains("GitHub CLI") && window.Primary.IsEnabled &&
                     window.FindName("Browser") == null, "private release guidance stays in the app " + name);
+                string installed = ReleaseClient.CurrentVersion;
+                var current = sample with { Version = installed, PublicTag = "v" + installed,
+                    Name = sample.Name.Replace("2.0", installed) };
+                await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(current));
+                Expect(SourcesReady() && window.Message.Text.Contains(english ? "Download again" : "重新下载"),
+                    "same version offers both download sources " + name);
+                await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(current with { FromCatalog = true, Id = 0 }));
+                Expect(SourcesReady() && window.Message.Text.Contains(english ? "Website catalog" : "官网目录"),
+                    "catalog fallback labels the source and enables both choices " + name);
                 await window.CheckAsync((_, _) => Task.FromResult<ReleaseAsset?>(sample with { PublicTag = null }));
                 Expect(window.Domestic.Visibility == Visibility.Collapsed && window.International.Visibility == Visibility.Visible,
                     "authenticated release metadata stays on GitHub " + name);

@@ -25,7 +25,7 @@ internal static partial class Checks
                 : "退出将清除草稿和全部快写记录，确定退出吗？";
             string action = style.English ? "Quit and clear" : "退出并清除";
             var prompt = new Confirmation.Dialog(null, style, text, action);
-            string name = style.Dark ? "confirm-dark-en" : style.Ivory ? "confirm-gray-en" : "confirm";
+            string name = style.Dark ? "confirm-dark-en" : style.Ivory ? "confirm-ivory-en" : "confirm";
             try
             {
                 var root = (FrameworkElement)prompt.Content;

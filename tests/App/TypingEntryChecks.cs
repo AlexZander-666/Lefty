@@ -42,9 +42,9 @@ internal static partial class Checks
                 Expect(panel.Simulate.IsVisible && panel.Simulate.IsEnabled && panel.Simulate.Content is "不让粘贴？" &&
                     panel.Simulate.ContentTemplate != null && panel.Simulate.ToolTip is string hint &&
                     hint == "不让粘贴？  Ctrl+Shift+D" &&
-                    panel.Header.Children.Contains(panel.Simulate) &&
-                    panel.Favorites.Children.OfType<Button>()
-                        .All(b => b != panel.Simulate && b.Tag is not (Feature.Simulate or Feature.StartTyping)),
+                    panel.Favorites.Children.Contains(panel.Simulate) &&
+                    panel.Header.Children.OfType<Button>().Concat(panel.Favorites.Children.OfType<Button>())
+                        .Single(b => b == panel.Simulate || b.Tag is Feature.Simulate or Feature.StartTyping) == panel.Simulate,
                     "the home screen offers one labeled keyboard icon for old and pinned layouts");
             }
             panel.Editor.Clear();
@@ -137,8 +137,8 @@ internal static partial class Checks
             }
             panel.ApplyAppearance(Appearance.Default with { English = true, Dark = true });
             await Layout();
-            Expect(panel.Simulate.Content is "Type for Me" && panel.Simulate.IsVisible && panel.Simulate.IsEnabled,
-                "English typing entry is available in the header");
+            Expect(panel.Simulate.Content is "Type for Me" && panel.Simulate.IsVisible && panel.Simulate.IsEnabled &&
+                panel.Simulate.Parent == panel.Favorites, "English typing entry is available on the lower bar");
             panel.Shortcuts = old;
             panel.UpdateShortcutHints();
             await Layout();

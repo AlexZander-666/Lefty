@@ -45,7 +45,11 @@ internal static partial class Checks
             .Single(b => b.IsVisible && b.Tag is Feature.VoiceSettings);
         try
         {
-            panel.Shortcuts = KeyMap.Default.WithPins([Feature.Voice, Feature.Scan]).WithRemoval(true);
+            // These gesture fixtures explicitly group two or three buttons on the lower bar.
+            panel.Shortcuts = KeyMap.Default.WithPins([Feature.Voice, Feature.Scan]).WithRemoval(true) with
+            {
+                InHeader = new() { [Feature.Voice] = false }
+            };
             panel.UpdateShortcutHints();
             await Layout();
             var blank = panel.Favorites.TranslatePoint(new Point(panel.Favorites.ActualWidth - 2, 2), panel);
@@ -72,7 +76,10 @@ internal static partial class Checks
                 !panel.Shortcuts.Enabled(Feature.Entry) && !panel.Voice.Active && !panel.IsModal,
                 "dragged tools return from a reduced menu without reviving a stale removed command");
             var group = KeyMap.Default.WithPins([Feature.Voice, Feature.Scan, Feature.Search,
-                Feature.FileSearch, Feature.Pin, Feature.StartTyping, Feature.Simulate]);
+                Feature.FileSearch, Feature.Pin, Feature.StartTyping, Feature.Simulate]) with
+            {
+                InHeader = new() { [Feature.Voice] = false, [Feature.StartTyping] = true }
+            };
             panel.Shortcuts = group;
             panel.UpdateShortcutHints();
             panel.Editor.Text = "group selection";
@@ -243,16 +250,21 @@ internal static partial class Checks
             panel.Shortcuts = AppearanceStore.Load(path).Shortcuts!;
             panel.UpdateShortcutHints();
             await Layout();
-            Expect(panel.Shortcuts.Hint(Feature.Search) == "Alt+F7" && panel.WebSearch.IsVisible &&
-                panel.Customize.IsVisible && Menu().SequenceEqual(MoreCommands),
+            Expect(panel.Shortcuts.Hint(Feature.Search) == "Alt+F7" && !panel.WebSearch.IsVisible &&
+                !panel.Customize.IsVisible && Menu().SequenceEqual(StockMoreItems),
                 "older profiles retain the default menu and custom shortcuts");
-            foreach (var feature in MoreCommands)
+            foreach (var feature in StockMoreItems)
             {
                 await Layout();
                 panel.BeginMenuDrag(feature, Center(panel.More));
                 Expect(panel.ReleaseHomeIcon(Center(panel.Pin)), $"drag {feature} out of More");
                 await Layout();
-                var icon = panel.Header.Children.OfType<Button>().Single(b => b.Tag is Feature f && f == feature);
+                var icon = panel.Header.Children.OfType<Button>().Single(b => feature switch
+                {
+                    Feature.Appearance => b == panel.Customize,
+                    Feature.Search => b == panel.WebSearch,
+                    _ => b.Tag is Feature f && f == feature
+                });
                 Expect(icon.IsVisible && icon.Content as string == Features.Name(feature, false) &&
                     panel.Shortcuts.Pins.Contains(feature) && !Menu().Contains(feature) &&
                     panel.Simulate.IsVisible && !panel.TypingRow.IsVisible,
@@ -269,6 +281,14 @@ internal static partial class Checks
             panel.ResetHomeIcons();
             await Layout();
 
+            // Bring both commands out of More so the cross-bar and persistence checks
+            // also exercise the default menu's two pre-existing XAML buttons.
+            panel.BeginMenuDrag(Feature.Search, Center(panel.More));
+            Expect(panel.ReleaseHomeIcon(Center(panel.Scan)), "move web search to the bottom bar");
+            await Layout();
+            panel.BeginMenuDrag(Feature.Appearance, Center(panel.More));
+            Expect(panel.ReleaseHomeIcon(Center(panel.Pin)), "move appearance to the header");
+            await Layout();
             var header = (Panel)panel.FindFilesButton.Parent;
             int top = header.Children.OfType<Button>().Count(b => b.IsVisible);
             int bottom = panel.Favorites.Children.OfType<Button>().Count(b => b.IsVisible);
@@ -277,11 +297,11 @@ internal static partial class Checks
                 header.Children.OfType<Button>().Count(b => b.IsVisible) == top + 1 &&
                 panel.Favorites.Children.OfType<Button>().Count(b => b.IsVisible) == bottom - 1,
                 "dropping Search on Find files inserts it into the header without displacing Find files");
-            await DropOn(panel.WebSearch, panel.Mic);
-            Expect(panel.Favorites.Children.Contains(panel.WebSearch) && panel.Favorites.Children.Contains(panel.Mic) &&
+            await DropOn(panel.WebSearch, panel.Scan);
+            Expect(panel.Favorites.Children.Contains(panel.WebSearch) && panel.Favorites.Children.Contains(panel.Scan) &&
                 header.Children.OfType<Button>().Count(b => b.IsVisible) == top &&
                 panel.Favorites.Children.OfType<Button>().Count(b => b.IsVisible) == bottom,
-                "the bottom toolbar grows again without swapping out the microphone");
+                "the bottom toolbar grows again without swapping out capture");
 
             await DropOn(panel.WebSearch, panel.More);
             await DropOn(panel.FindFilesButton, panel.More);
@@ -324,7 +344,7 @@ internal static partial class Checks
                 "moving the typing request unstars both bindings but only the launcher appears in More");
             await Layout();
             panel.BeginMenuDrag(Feature.StartTyping, Center(panel.More));
-            Expect(panel.ReleaseHomeIcon(Center(panel.Mic)), "dock the typing request on the bottom toolbar");
+            Expect(panel.ReleaseHomeIcon(Center(panel.Scan)), "dock the typing request on the bottom toolbar");
             await Layout();
             Expect(AppearanceStore.Save(path, new(Appearance.Default, panel.Shortcuts)),
                 "save the customized menu layout");
@@ -364,11 +384,12 @@ internal static partial class Checks
                 "reset leaves no captured pointer, active drag, selection or preview");
             var resetMenu = Menu();
             int shortcutCount = panel.Favorites.Children.OfType<Button>().Count(b => b.IsVisible && b.Tag is Feature.Shortcuts);
-            Expect(panel.WebSearch.IsVisible && panel.Customize.IsVisible && shortcutCount == 1 &&
+            Expect(!panel.WebSearch.IsVisible && !panel.Customize.IsVisible && shortcutCount == 1 &&
+                panel.Header.Children.Contains(panel.Mic) && panel.Favorites.Children.Contains(panel.Simulate) &&
                 panel.Shortcuts.Pins.SequenceEqual(legacy.Pins),
                 $"reset favorites restores the default toolbars (search={panel.WebSearch.IsVisible}, " +
                 $"appearance={panel.Customize.IsVisible}, hotkeys={shortcutCount}, stars={panel.Shortcuts.Pins.Length})");
-            Expect(resetMenu.SequenceEqual(MoreCommands) && panel.Shortcuts.InMore is null or [] &&
+            Expect(resetMenu.SequenceEqual(StockMoreItems) && panel.Shortcuts.InMore is null or [] &&
                 panel.Shortcuts.FromMore is null or [], $"reset favorites restores default menu order ({string.Join(",",resetMenu)})");
             Expect(panel.Shortcuts.Hint(Feature.Search) == "Alt+F7", "reset favorites preserves bindings");
             Expect(panel.Editor.Text == draft, "reset favorites preserves draft");

@@ -21,7 +21,7 @@ internal static class Ui
         ("Text.Stop", "停止", "Stop"),
         ("Text.Light", "明亮", "Light"),
         ("Text.Dark", "暗黑", "Dark"),
-        ("Text.Ivory", "浅灰", "Gray"),
+        ("Text.Ivory", "米白", "Ivory"),
         ("Text.UndoShape", "撤销更改", "Undo changes"),
         ("Text.Draft", "草稿", "Draft"),
         ("Text.Hint", "写下此刻的想法…", "Write a thought…"),
@@ -59,7 +59,6 @@ internal static class Ui
         ("Text.PinCapture", "置顶贴图", "Pin image"),
         ("Text.CopyCapture", "复制截图", "Copy image"),
         ("Text.CopyFull", "复制全文", "Copy all text"),
-        ("Text.ImageTools", "截图与录屏", "Capture & record"),
         ("Text.Markup", "标注", "Annotate"),
         ("Text.SavePNG", "保存 PNG…", "Save PNG…"),
         ("Text.PictureMore", "工具 ▾", "Tools ▾"),
@@ -195,7 +194,6 @@ internal static class Ui
         window.Resources["Text.Scan"] = Features.Name(Feature.Scan, english);
         window.Resources["Text.Search"] = Features.Name(Feature.Search, english);
         window.Resources["Text.Tour"] = Features.Name(Feature.Tutorial, english);
-        window.Resources["Text.ImageTools"] = Features.Name(Feature.ImageTools, english);
         ApplyEditingMenus(window, english);
     }
 

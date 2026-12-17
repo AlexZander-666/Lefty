@@ -30,6 +30,7 @@ internal sealed partial class TourScene : FrameworkElement
 
     public TourScene() { }
     internal bool ShowsHeaderIcon(Feature feature) => header.Contains(feature);
+    internal bool ShowsFooterIcon(Feature feature) => footer.Contains(feature);
 
     internal double Progress
     {

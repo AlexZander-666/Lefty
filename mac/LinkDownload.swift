@@ -441,7 +441,7 @@ final class LinkDownloadPanel: NSPanel {
             row.isEnabled = action != nil
             return row
         }
-        item(style.l("画质上限", "Video quality limit"))
+        item(style.l("画质", "Video quality"))
         for quality in LinkDownload.Quality.allCases {
             let choice = item(quality.name(style), action: #selector(changeQuality(_:)))
             choice.tag = quality.rawValue

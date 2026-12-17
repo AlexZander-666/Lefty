@@ -119,6 +119,16 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
         Favorites = StoredPins, HomeOrder = null, HeaderOrder = null, MoreOrder = null, IconPositions = null,
         InMore = null, FromMore = null, InHeader = null
     };
+    internal KeyMap RestoreHomeDefaults()
+    {
+        // Reset placement without changing which components are installed. Keep
+        // Full-only entries stored even when the reset is requested from Lite.
+        var layout = ResetLayout() with { ShortcutOrder = null, FavoriteOrder = null };
+        if (!Removed) return layout with { Favorites = null, KeptInMore = null };
+        var defaults = Features.Defaults.Where(Installed).ToArray();
+        var others = StoredPins.Union(KeptInMore ?? []).Except(defaults).ToArray();
+        return layout with { Favorites = defaults, KeptInMore = others.Length == 0 ? null : others };
+    }
     public bool Removed { get; init; }
     private Feature[] StoredPins
     {
@@ -202,7 +212,7 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
         // Apply the same pairing as the star editor before confirming removal.
         if (remove)
             foreach (var f in Pins)
-                if (Features.IsCapture(f) || f is Feature.ImageTools or Feature.Trick or Feature.ClearRecent
+                if (Features.IsCapture(f) || f is Feature.Trick or Feature.ClearRecent
                     or Feature.CopyNote or Feature.StartTyping or Feature.Simulate)
                     map = map.ChangePin(f, true);
         return map;
@@ -228,11 +238,6 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
             Set(Feature.Scan);
         if (!selected && feature is Feature.Scan or Feature.Scroll && !canCapture)
             pins.RemoveAll(Features.IsCapture);
-        if (!canCapture && !Kept(Feature.Record))
-        {
-            if (selected && feature == Feature.ImageTools) Set(Feature.Scan);
-            if (!selected && feature is Feature.Scan or Feature.Scroll or Feature.Record) Set(Feature.ImageTools);
-        }
         return WithPins(pins.ToArray());
     }
     private bool LegacyUses(Chord c) => Entry == c || Recent == c || Desk == c || Scan == c ||
@@ -258,7 +263,7 @@ internal sealed record KeyMap(Chord Entry, Chord Recent, Chord Desk, Chord Scan,
             Feature.Favorites => new(Key.B, Ctrl),
             Feature.CopyNote => new(Key.D, Ctrl), Feature.ClearRecent => new(Key.D2, Shifted),
             Feature.Shortcuts => new(Key.Q, Shifted), Feature.VoiceSettings => new(Key.W, Shifted),
-            Feature.StartTyping => new(Key.D, Shifted), Feature.ImageTools => new(Key.B, Shifted),
+            Feature.StartTyping => new(Key.D, Shifted),
             Feature.Scroll => new(Key.D4, Shifted), Feature.Record => new(Key.D3, Shifted),
             Feature.PinCapture => new(Key.T, Shifted), Feature.CopyCapture => new(Key.C, Shifted),
             Feature.CopyFull => new(Key.S, Shifted), Feature.More => new(Key.E, Shifted),

@@ -69,6 +69,16 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         desk.runGlobal = { [weak self] action in self?.run(action) }
+        desk.openAvatar = { [weak self] in self?.shufflePet() }
+        desk.layoutRestored = { [weak self] value in
+            guard let self else { return }
+            self.shortcuts = value
+            self.shortcuts.persist()
+            self.desk.updateShortcuts(value, registered: Set(self.registry.active.keys))
+            self.quick?.shortcuts = value
+            self.configuration?.restoreHome(value)
+            self.updateLanguage()
+        }
         desk.editCommand = { [weak self] command, operation in
             guard let self else { return }
             self.changeKeys()
@@ -347,7 +357,12 @@ private final class LuobiDelegate: NSObject, NSApplicationDelegate {
         case .recordGIF: recordGIF()
         case .recordAPNG: recordAPNG()
         case .recordScreen: recordScreen()
-        case .settings: changeKeys()
+        case .settings:
+            changeKeys()
+            configuration?.focusHotkeys()
+        case .faves:
+            changeKeys()
+            configuration?.focusFavorites()
         case .tutorial: showTutorial()
         case .voicePacks: voicePacks()
         case .updates: checkUpdates()

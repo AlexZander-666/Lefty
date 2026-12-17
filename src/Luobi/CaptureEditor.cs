@@ -90,11 +90,13 @@ internal sealed class CaptureEditor : Window
     internal static void StyleMenu(ContextMenu menu, Appearance style)
     {
         // A ContextMenu lives in a separate popup and cannot rely on the owner's resources.
-        menu.Resources["Paper"] = style.Dark ? Brushes.Black : Brushes.White;
-        menu.Resources["Ink"] = style.Dark ? Brushes.White : Brushes.Black;
-        menu.Resources["Secondary"] = style.Dark ? Brushes.Silver : Brushes.DimGray;
-        menu.Resources["Edge"] = style.Dark ? Brushes.DimGray : Brushes.Silver;
-        menu.Resources["Hover"] = style.Dark ? Brushes.DimGray : Brushes.Gainsboro;
+        Brush Tone(Brush dark, Brush light, Color ivory) =>
+            style.Dark ? dark : style.Ivory ? new SolidColorBrush(ivory) : light;
+        menu.Resources["Paper"] = Tone(Brushes.Black, Brushes.White, Palette.IvoryPaper);
+        menu.Resources["Ink"] = Tone(Brushes.White, Brushes.Black, Palette.IvoryInk);
+        menu.Resources["Secondary"] = Tone(Brushes.Silver, Brushes.DimGray, Palette.IvorySecondary);
+        menu.Resources["Edge"] = Tone(Brushes.DimGray, Brushes.Silver, Palette.IvoryEdge);
+        menu.Resources["Hover"] = Tone(Brushes.DimGray, Brushes.Gainsboro, Palette.IvoryLayer);
         menu.Resources[typeof(MenuItem)] = Templates["CaptureAction"];
         menu.Style = (Style)Templates["CaptureMenu"];
     }

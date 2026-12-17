@@ -1,12 +1,12 @@
-# 左助 · Léfty 1.3.7
+# 左助 · Léfty 1.3.8
 
 **个人非商业使用免费。公司使用（含内部办公）或任何商业用途（含个人接单）均须事先取得付费授权。** [许可全文](LICENSE.md) · [申请授权](https://github.com/AlexZander-666/Lefty/issues/new)
 
 Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
 
-**[Windows 完整版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-win-x64.zip)　·　[Windows 精简版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-win-x64-lite.zip)　·　[macOS 通用版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-macos-universal.zip)　·　[官网](https://lefty.zuo.dpdns.org/)　·　[发布说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.7)**
+**[Windows 完整版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.8/Lefty-v1.3.8-win-x64.zip)　·　[Windows 精简版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.8/Lefty-v1.3.8-win-x64-lite.zip)　·　[macOS 通用版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.8/Lefty-v1.3.8-macos-universal.zip)　·　[官网](https://lefty.zuo.dpdns.org/)　·　[发布说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.8)**
 
-Windows 11 x64 v1.3.7 完整版和精简版均自带 .NET 8 桌面运行时，完整版另含离线翻译。请完整解压，打开 `Lefty.exe`。
+Windows 11 x64 v1.3.8 完整版和精简版均自带 .NET 8 桌面运行时，完整版另含离线翻译。请完整解压，打开 `Lefty.exe`。
 
 Windows 本地版 1.3.6 已移除应用卸载及残留清理功能，原默认键 `Ctrl+Shift+G` 可重新分配。旧版来源见 [BCU 历史说明](docs/licenses/BCU.md)。
 
@@ -20,13 +20,13 @@ Windows 本地版 1.3.6 已移除应用卸载及残留清理功能，原默认�
 
 ## 选择安装包
 
-下表列出 [v1.3.7](https://github.com/AlexZander-666/Lefty/tree/v1.3.7) 的正式发布附件。下载旧版时，请按压缩包内的说明启动。
+下表列出 [v1.3.8](https://github.com/AlexZander-666/Lefty/tree/v1.3.8) 的正式发布附件。下载旧版时，请按压缩包内的说明启动。
 
 | 系统 | 压缩包 | 使用条件 |
 | --- | --- | --- |
-| Windows 11 x64 完整版 | `Lefty-v1.3.7-win-x64.zip` | 自带 .NET 8 桌面运行时和离线中英互译模型，动画教程 12 步 |
-| Windows 11 x64 精简版 | `Lefty-v1.3.7-win-x64-lite.zip` | 自带 .NET 8 桌面运行时，不含翻译功能，动画教程 11 步 |
-| macOS 13+ | `Lefty-v1.3.7-macos-universal.zip` | 支持 Apple 芯片和 Intel Mac。解压后打开 `Lefty.app`，操作与限制见 [Mac 指南](mac/README.md) |
+| Windows 11 x64 完整版 | `Lefty-v1.3.8-win-x64.zip` | 自带 .NET 8 桌面运行时和离线中英互译模型，动画教程 12 步 |
+| Windows 11 x64 精简版 | `Lefty-v1.3.8-win-x64-lite.zip` | 自带 .NET 8 桌面运行时，不含翻译功能，动画教程 11 步 |
+| macOS 13+ | `Lefty-v1.3.8-macos-universal.zip` | 支持 Apple 芯片和 Intel Mac。解压后打开 `Lefty.app`，操作与限制见 [Mac 指南](mac/README.md) |
 
 需要离线互译，选完整版。只用写作、听写、截图等功能，可选精简版。**精简版没有翻译入口、翻译模型和推理库，其余功能与完整版相同。** 两版的听写模型均按需下载或导入。
 
@@ -34,7 +34,7 @@ Windows 本地版 1.3.6 已移除应用卸载及残留清理功能，原默认�
 
 ## 检查更新
 
-右击 Windows 托盘图标选择「有新活吗」，或从工作台「还有呢」选择「有新活吗」。发现新版后，点 ↓「下载 ZIP」直接保存到 Windows 的「下载」文件夹，无需选目录或打开网页。左助自动匹配当前完整版或精简版，核对文件大小和 SHA-256，不覆盖同名文件。点文件夹图标找到更新包。**点小屋图标「程序目录」定位旧版。另存重要草稿并退出，将旧目录改名备份，再将新版目录放回原路径，沿用原文件夹名。** 左助不会自动安装。Mac 用户见 [Mac 指南](mac/README.md#检查更新)。
+右击 Windows 托盘图标选择「有新活吗」，或从工作台「还有呢」选择「有新活吗」。公开正式包可从「国内链接」（GH-Proxy 镜像）或「国外链接」（GitHub）获取，已安装同版本时也可重新下载。若 GitHub 版本查询不可用，会尝试官网目录，目录同步可能滞后。下载失败不会自动切换来源。左助按当前完整版或精简版匹配附件，核对大小和 SHA-256 后保存到「下载」，不覆盖同名文件。点文件夹图标找到更新包。**点小屋图标「程序目录」定位旧版。另存重要草稿并退出，将旧目录改名备份，再将新版目录放回原路径，沿用原文件夹名。** 左助不会自动安装。Mac 用户见 [Mac 指南](mac/README.md#检查更新)。
 
 仅在手动检查或下载更新时联网。左助从 GitHub 最近 50 条[发行记录](https://github.com/AlexZander-666/Lefty/releases)中选择与当前 Windows 版型匹配的最高正式版本，无需登录。私有仓库等需要授权时，可回退到本机已登录且有访问权限的 [GitHub CLI](https://cli.github.com/)（`gh`）。检查更新不会上传草稿、截图或录音。
 
@@ -83,10 +83,9 @@ These seven shortcuts work in other apps while Lefty is running. If a shortcut i
 | `Ctrl+Shift+D` | 不让粘贴？ · Type for Me | 准备模拟输入，等待确认 · Prepare to type and wait for confirmation |
 | `Ctrl+G` | 找个东西 · Where’s My File? | 按文件名查找 · Find files by name |
 | `Ctrl+Shift+F` | 搜它 · Look It Up | 将选中文字或草稿交给必应搜索 · Search Bing for the selection or draft |
-| `Ctrl+Shift+B` | 拍点啥 · Screen Grabs | 打开截图与录屏工具 · Open capture tools |
 | `Ctrl+T` | 钉住 · Pin It | 切换窗口置顶 · Toggle always on top |
 | `Ctrl+R` | 皮肤 · Make It Mine | 语言与主题 · Language and theme |
-| `Ctrl+Shift+R` | 打回原形 · Back to Basics | 恢复默认外观 · Reset appearance |
+| `Ctrl+Shift+R` | 打回原形 · Back to Basics | 恢复默认布局和外观 · Reset layout and appearance |
 | `Ctrl+B` | 好喜欢 · My Faves | 功能与星标 · Features and favorites |
 | `Ctrl+Shift+Q` | 一键搞定 · Hotkeys | 设置快捷键 · Edit shortcuts |
 | `Ctrl+Shift+E` | 还有呢 · More Goodies | 打开更多菜单 · Open the More menu |
@@ -190,7 +189,9 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 
 功能窗口左上角和常用操作使用黑白灰图标。将指针停在图标上可查看名称和说明，读屏软件也能读取功能名。本文中的操作名称与悬停提示对应。
 
-工作台标志右侧默认依次是「找个东西」「皮肤」「钉住」「啥意思」（仅完整版）和「不让粘贴？」。右上角固定「赏你了」「还有呢」（…）和「收起」（−）。「还有呢」与「收起」只显示图标，悬停提示也不列快捷键。按 `Ctrl+3` 切换工作台显隐，按 `Ctrl+S` 保存并复制。
+工作台顶栏默认依次是「Lefty」「听我说」「钉住」「说写就写」「找个东西」。底栏依次是「啥意思」（仅完整版）、「截个der」「不让粘贴？」「链接下载」「好喜欢」「一键搞定」。右上角保留「赏你了」「还有呢」（…）和「收起」（−）。按 `Ctrl+3` 切换工作台显隐，按 `Ctrl+S` 保存并复制。
+
+「打回原形」会恢复默认图标分组、常用和菜单顺序、自动窗口尺寸及主题。语言、草稿、改名、自定义快捷键和已停用的功能保持不变。只想整理图标位置并保留常用列表时，右击左上角标志，选择「恢复图标布局」。
 
 **赏你了**　点右上角的心形图标，打开窗口就会显示「谢啦，祝你天天开心哦！」。这句问候与付款无关。免费版与 Pro 预览均可打开。点支付宝或微信支付，或用 ← / → 切换原图，按 Esc 关闭。图片随应用提供，打开时不联网、不发起支付，也不会改变功能权限。
 
@@ -214,7 +215,7 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 
 ## 外观、模拟输入与快捷键
 
-个人非商业用途可免费使用全部功能。Windows 工作台采用圆角面板和线条图标，左上角保留 **Léfty** 字标。点工作台首页的「皮肤」图标、按 **Ctrl+R**，或从托盘选择「皮肤」。选择中文或 English、明亮 / 暗黑 / 浅灰主题，核对预览后点 ✓ 应用。界面语言与输入方式独立。
+个人非商业用途可免费使用全部功能。Windows 工作台采用圆角面板和线条图标，左上角保留 **Léfty** 字标。从「还有呢」或托盘选择「皮肤」，也可以按 **Ctrl+R**。选择中文或 English、明亮 / 暗黑 / 米白主题，核对预览后点 ✓ 应用。界面语言与输入方式独立。
 
 **查看当前快捷键**　在「一键搞定」中修改后点 ✓ 应用，首页、「还有呢」菜单、「好喜欢」页、托盘和快写的提示立即更新。每个功能只显示当前绑定的一个组合键。空间不足时，标题栏优先保留图标，悬停仍能查看。清空绑定后按键提示消失。截图浮层内的单字母是选区操作键，和打开截图的全局快捷键分开显示。
 
@@ -241,7 +242,7 @@ See the [Windows shortcuts by scope](#windows-功能名对照). In **My Faves** 
 
 The Windows workspace uses rounded panels and line icons and keeps the **Léfty** wordmark. The rectangular workspace resizes to fit your draft and toolbar rows. Drag the lower-right grip to resize or double-click to resume automatic sizing. Click **Make It Mine** on the toolbar, press **Ctrl+R** or use the tray menu to switch between **Light**, **Dark** and **Gray** or change the language. Shape tools and Clay layout are temporarily disabled. Existing layout settings are retained. Function windows and actions use monochrome icons. Hover for names and instructions. Screen readers retain the localized names.
 
-Both Windows v1.3.7 builds include the x64 .NET 8 Desktop Runtime. Only Full includes offline translation. When switching from Native, save your drafts elsewhere, quit, back up the old folder and extract the new package separately. Keep all files from the same edition together.
+Both Windows v1.3.8 builds include the x64 .NET 8 Desktop Runtime. Only Full includes offline translation. When switching from Native, save your drafts elsewhere, quit, back up the old folder and extract the new package separately. Keep all files from the same edition together.
 
 Windows 1.3.6 removes the app uninstaller and leftover cleanup. You can reassign `Ctrl+Shift+G`. See the [historical BCU credits](docs/licenses/BCU.md).
 

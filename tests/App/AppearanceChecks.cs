@@ -22,12 +22,23 @@ internal static partial class Checks
     {
         var host = new Window();
         Palette.Apply(host, Appearance.Default);
+        CheckThemePalette(host, Appearance.Default);
         var paper = (SolidColorBrush)host.Resources["Paper"];
         Palette.Apply(host, Appearance.Default with { English = true });
         Expect(paper.IsFrozen && ReferenceEquals(paper, host.Resources["Paper"]) &&
             host.Resources["English"] is true, "language switches reuse unchanged palette resources");
-        Palette.Apply(host, Appearance.Default with { Dark = true });
+        var dark = Appearance.Default with { Dark = true };
+        Palette.Apply(host, dark);
+        CheckThemePalette(host, dark);
         Expect(((SolidColorBrush)host.Resources["Paper"]).Color != paper.Color, "changed palette replaces brush");
+        foreach (bool english in new[] { false, true })
+        {
+            var ivory = Appearance.Default with { Ivory = true, English = english, Accent = "#2E619A" };
+            Palette.Apply(host, ivory);
+            CheckThemePalette(host, ivory);
+            Expect((string)host.Resources["Text.Ivory"] == (english ? "Ivory" : "米白"),
+                "the existing third-theme setting now names ivory in both languages");
+        }
         host.Close();
         var directory = Directory.CreateTempSubdirectory("Luobi-appearance-");
         string file = Path.Combine(directory.FullName, "appearance.json");
@@ -71,6 +82,28 @@ internal static partial class Checks
         finally { File.Delete(file); directory.Delete(); }
     }
 
+    private static void CheckThemePalette(Window window, Appearance style)
+    {
+        // These are the original ivory tokens, independent of any legacy custom tint.
+        void Check(string key, byte light, byte dark, Color ivory)
+        {
+            byte tone = style.Dark ? dark : light;
+            var expected = style.Ivory ? ivory : Color.FromRgb(tone, tone, tone);
+            Expect(window.Resources[key] is SolidColorBrush { Color: var actual } && actual == expected,
+                $"{window.GetType().Name} {key} matches {expected} after changing the theme");
+        }
+        Check("Paper", 255, 35, Color.FromRgb(247, 243, 232));
+        Check("Layer", 241, 54, Color.FromRgb(236, 230, 215));
+        Check("Ink", 32, 244, Color.FromRgb(48, 45, 38));
+        Check("Secondary", 99, 189, Color.FromRgb(102, 95, 82));
+        Check("Edge", 224, 70, Color.FromRgb(213, 205, 187));
+        Check("Stage", 238, 18, Color.FromRgb(231, 225, 209));
+        Check("Accent", 32, 241, Color.FromRgb(48, 45, 38));
+        Check("OnAccent", 255, 0, Colors.White);
+        Expect(window.Resources["TipRed"] is SolidColorBrush { Color: var heart } &&
+            heart == Color.FromRgb(242, 56, 79), "theme switches keep the original red tip heart");
+    }
+
     private static async Task AppearanceChecks(Desk panel)
     {
         async Task Render()
@@ -85,17 +118,20 @@ internal static partial class Checks
         Expect(panel.IsActive && panel.Editor.IsVisible && panel.Mic.IsVisible && panel.Scan.IsVisible &&
             (panel.FindName("TranslateButton") is Button { IsVisible: true }) == Features.TranslationAvailable &&
             !panel.Shortcuts.Enabled(Feature.Pick) && !panel.Shortcuts.Enabled(Feature.Deliver) &&
-            panel.WebSearch.IsVisible && !panel.Status.IsVisible, "home tools without target controls");
+            panel.FindFilesButton.IsVisible && !panel.WebSearch.IsVisible && !panel.Status.IsVisible,
+            "Home keeps local file search and moves web search into More without target controls");
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Render();
         var menu = panel.More.ContextMenu ?? throw new InvalidOperationException(
             $"Workspace menu closed before layout (active={panel.IsActive}).");
         var items = menu.Items.OfType<MenuItem>().ToArray();
-        Expect(menu.IsOpen && panel.Favorites.Children.Contains(panel.WebSearch) && panel.Header.Children.Contains(panel.Customize) &&
-            panel.Favorites.Children.Contains(panel.Scan) && items.Select(item => item.Header)
-                .SequenceEqual(MoreCommands.Select(f => Features.Name(f, false))),
+        Expect(menu.IsOpen && panel.Header.Children.Contains(panel.Mic) && panel.Header.Children.Contains(panel.FindFilesButton) &&
+            panel.Favorites.Children.Contains(panel.Scan) && panel.Favorites.Children.Contains(panel.Simulate) &&
+            items.Single(item => item.Tag is Feature.Search).Header is "搜它" && items.Select(item => item.Header)
+                .SequenceEqual(StockMoreItems.Select(f => Features.Name(f, false))),
             "More presents the Chinese commands and leaves primary tools on the toolbar");
-        Expect(panel.Customize.Content is "皮肤" && !panel.Shortcuts.Enabled(Feature.Help),
+        Expect(!panel.Customize.IsVisible && items.Single(item => item.Tag is Feature.Appearance).Header is "皮肤" &&
+            !panel.Shortcuts.Enabled(Feature.Help),
             "appearance and language remain available without retired tools");
         bool requested = false;
         void Request() => requested = true;
@@ -110,7 +146,8 @@ internal static partial class Checks
         panel.ApplyAppearance(style);
         await Render();
         Save(panel, "custom");
-        Expect(panel.Editor.SelectedText == "草稿" && panel.WebSearch.IsVisible, "customizations preserve selection");
+        Expect(panel.Editor.SelectedText == "草稿" && panel.FindFilesButton.IsVisible && panel.Shortcuts.InMenu(Feature.Search),
+            "customizations preserve selection, local search and the web search menu entry");
         Expect(panel.Shell.Clip == null && panel.OutlineEdge.Data == null && panel.Edges.IsVisible &&
             panel.Surface.CornerRadius == new CornerRadius(18) && panel.Surface.Effect == null,
             "the rounded workspace avoids a blur pass and old outlines cannot clip its contents");
@@ -154,7 +191,7 @@ internal static partial class Checks
         panel.ApplyAppearance(Appearance.Default with { Ivory = true, English = true });
         await Render();
         Expect(panel.Title == "Lefty" && panel.Editor.SelectedText == "草稿" &&
-            ((SolidColorBrush)panel.Surface.Background).Color == Color.FromRgb(235,235,235), "live language and neutral gray palette");
+            ((SolidColorBrush)panel.Surface.Background).Color == Color.FromRgb(247,243,232), "live language and ivory paper");
         panel.Editor.Text = "Bring the blue notebook.";
         panel.Editor.CaretIndex = panel.Editor.Text.Length;
         async Task CheckEnglish(string state)
@@ -166,10 +203,11 @@ internal static partial class Checks
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await CheckEnglish("more-en");
         Expect(panel.More.ContextMenu is { IsOpen: true } englishMenu && englishMenu.Items.OfType<MenuItem>()
-            .Select(item => item.Header).SequenceEqual(MoreCommands.Select(f => Features.Name(f, true))),
+            .Select(item => item.Header).SequenceEqual(StockMoreItems.Select(f => Features.Name(f, true))),
             "More presents each English command including voice settings and updates");
-        Expect(panel.Customize.IsVisible && panel.Customize.Content is "Make It Mine",
-            "English appearance command");
+        Expect(!panel.Customize.IsVisible && panel.More.ContextMenu!.Items.OfType<MenuItem>()
+            .Single(item => item.Tag is Feature.Appearance).Header is "Make It Mine",
+            "English appearance command appears once in More");
         Expect(!panel.HandleKey(Key.E, ModifierKeys.Control) && panel.Editor.Text == "Bring the blue notebook.",
             "the retired revision key leaves the draft untouched in the English drawer");
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

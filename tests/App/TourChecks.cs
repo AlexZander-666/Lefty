@@ -212,9 +212,9 @@ internal static partial class Checks
         }
 
         foreach (bool english in new[] { false, true })
-        foreach (string theme in new[] { "light", "dark", "gray" })
+        foreach (string theme in new[] { "light", "dark", "ivory" })
         {
-            var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "gray" };
+            var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
             var map = KeyMap.Default with
             {
                 Entry = new Chord(Key.D2, ModifierKeys.Control), Recent = new Chord(Key.D1, ModifierKeys.Control),
@@ -296,8 +296,14 @@ internal static partial class Checks
                     if (tour.Page == TourPage.QuickNote) Expect(text.Contains(Features.Name(Feature.Entry, english)),
                         "quick note instructions name the active command");
                     if (tour.Page is TourPage.Workspace or TourPage.Arrange)
-                        Expect(tour.Scene.ShowsHeaderIcon(Feature.Translate) == translation,
-                            "the illustrated workspace matches the edition's toolbar");
+                        Expect(new[] { Feature.Avatar, Feature.Voice, Feature.Pin, Feature.Entry, Feature.FileSearch }
+                                .All(f => tour.Scene.ShowsHeaderIcon(f) && !tour.Scene.ShowsFooterIcon(f)) &&
+                            new[] { Feature.Scan, Feature.StartTyping, Feature.LinkDownload, Feature.Favorites, Feature.Shortcuts }
+                                .All(f => tour.Scene.ShowsFooterIcon(f) && !tour.Scene.ShowsHeaderIcon(f)) &&
+                            !tour.Scene.ShowsHeaderIcon(Feature.Translate) && tour.Scene.ShowsFooterIcon(Feature.Translate) == translation &&
+                            !tour.Scene.ShowsHeaderIcon(Feature.Simulate) && !tour.Scene.ShowsFooterIcon(Feature.Simulate) &&
+                            !tour.Scene.ShowsHeaderIcon(Feature.ImageTools) && !tour.Scene.ShowsFooterIcon(Feature.ImageTools),
+                            "the illustrated workspace puts each active tool on its edition's toolbar");
                     if (tour.Page == TourPage.Recent) Expect(text.Contains(Features.Name(Feature.Recent, english)),
                         "recent note instructions name the active command");
                     if (tour.Page == TourPage.VoiceModels) Expect(text.Contains(Features.Name(Feature.VoiceSettings,english)) &&
@@ -334,7 +340,7 @@ internal static partial class Checks
                         text.Contains(Features.Name(Feature.StartTyping, english)),
                         "tour identifies the typing button and its separate confirmation key");
                     if (tour.Page == TourPage.Appearance) Expect(text.Contains("Ctrl+R") &&
-                        text.Contains(english ? "Gray" : "浅灰") &&
+                        text.Contains(english ? "Ivory" : "米白") &&
                         text.Contains(Features.Name(Feature.Appearance, english)) &&
                         IconButton(tour.Next, english ? "Finish" : "完成"), "last lesson uses the local appearance shortcut and finish icon");
                     if (tour.Page is TourPage.Workspace or TourPage.Arrange or TourPage.VoiceModels or

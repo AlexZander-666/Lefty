@@ -79,17 +79,18 @@ internal static partial class Checks
             Expect(panel.ClaySurface.Children.Count == 0 && panel.Editor.IsVisible && !panel.Mold.IsVisible &&
                 panel.DefaultBar.IsVisible && panel.Edges.IsVisible && panel.Shell.Clip == null,
                 "legacy shapes use the standard rectangular workspace");
-            Expect(panel.Favorites.Children.OfType<Button>().Take(2).SequenceEqual(
-                new[] { panel.Mic, panel.Scan }) &&
+            Expect(panel.Header.Children.OfType<Button>().Where(b => b.IsVisible).Single() == panel.Mic &&
+                panel.Favorites.Children.OfType<Button>().Take(2).SequenceEqual(new[] { panel.Scan, panel.Customize }) &&
                 (panel.FindName("TranslateButton") is Button { IsVisible: true }) == Features.TranslationAvailable && panel.Customize.IsVisible,
                 "active favorites lead the toolbar and legacy pins cannot enable absent tools");
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
-            Expect(panel.Header.Children.Contains(panel.Customize) && panel.Customize.IsVisible &&
-                panel.Customize.Content is string name && name == Features.Name(Feature.Appearance, sample.English), "language and theme stays in the header");
+            Expect(panel.Favorites.Children.Contains(panel.Customize) && panel.Customize.IsVisible &&
+                panel.Customize.Content is string name && name == Features.Name(Feature.Appearance, sample.English),
+                "an explicitly pinned appearance command uses its localized label on the lower bar");
             Expect(panel.More.ContextMenu is { IsOpen: true } menu &&
                 menu.Items.OfType<MenuItem>().All(item => item.Tag is not Feature.Appearance),
-                "pinned appearance appears only in the header");
+                "pinned appearance appears only on the lower bar");
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             if (sample.English) EnglishSurface(panel, "legacy-shape");

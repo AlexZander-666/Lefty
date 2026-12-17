@@ -7,12 +7,22 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    // The customized toolbar in CheckFavorites also pins Recent, Appearance and Search.
+    // These commands remain in More for both editions on a fresh profile.
+    private static readonly Feature[] StockMoreItems =
+    [
+        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.Save,
+        Feature.Trick, Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.ClearRecent,
+        Feature.Recent, Feature.Appearance, Feature.Search
+    ];
+
     internal static void MoreOrderChecks()
     {
         var original = KeyMap.Default;
         var menu = original.MenuFeatures().ToArray();
-        Expect(original.MoreOrder == null && menu.SequenceEqual(Features.MenuOrder),
-            "a profile without a saved More order keeps its default menu");
+        Expect(original.MoreOrder == null && menu.SequenceEqual(StockMoreItems) &&
+            !menu.Intersect(original.Pins).Any() && !menu.Contains(Feature.ImageTools),
+            "the default menu skips pinned and retired commands while preserving the visible order");
         Feature[] moving = [menu[4], menu[1]];
         var rest = menu.Except(moving).ToArray();
         var down = original.ReorderMore(moving, menu.Length);
@@ -32,19 +42,19 @@ internal static partial class Checks
 
         var partial = original with
         {
-            MoreOrder = [Feature.Updates, Feature.Translate, Feature.Record, Feature.Search, Feature.Save]
+            MoreOrder = [Feature.Updates, Feature.Translate, Feature.Record, Feature.Scan, Feature.Save]
         };
         var moved = partial.ReorderMore([Feature.Save, Feature.Record], 0);
         Expect(moved.MoreOrder!.Take(5).SequenceEqual(new[]
-            { Feature.Record, Feature.Translate, Feature.Save, Feature.Search, Feature.Updates }) &&
+            { Feature.Record, Feature.Translate, Feature.Save, Feature.Scan, Feature.Updates }) &&
             moved.MenuFeatures().SequenceEqual(new[] { Feature.Record, Feature.Save, Feature.Updates }
                 .Union(menu)) && !moved.InMenu(Feature.Translate),
             "hidden Home and Full-only slots survive a partial More order and new menu entries appear once");
         var restored = JsonSerializer.Deserialize<KeyMap>(JsonSerializer.Serialize(moved))!.UpgradeDefaults();
         Expect(restored.Valid && restored.MenuFeatures().SequenceEqual(moved.MenuFeatures()) &&
             restored.MoreOrder!.SequenceEqual(moved.MoreOrder!) &&
-            restored.ChangePin(Feature.Search, false).MenuFeatures().Take(4)
-                .SequenceEqual(new[] { Feature.Record, Feature.Save, Feature.Search, Feature.Updates }),
+            restored.ChangePin(Feature.Scan, false).MenuFeatures().Take(4)
+                .SequenceEqual(new[] { Feature.Record, Feature.Save, Feature.Scan, Feature.Updates }),
             "More order survives restart and unstarred tools return to their saved slot");
         var onHome = restored.PlaceOnHome(Feature.Record, true).PlaceOnHome(Feature.Save, true);
         Expect(!onHome.InMenu(Feature.Record) && !onHome.InMenu(Feature.Save) &&

@@ -92,6 +92,13 @@ public partial class Desk
         ApplyPlacement(Shortcuts.ResetLayout());
     }
 
+    internal void RestoreHomeDefaults()
+    {
+        CancelHomeReorder();
+        ApplyPlacement(Shortcuts.RestoreHomeDefaults());
+        AutoSize();
+    }
+
     private IEnumerable<(string Id, FrameworkElement Item)> HomeItems()
     {
         foreach (var pair in homeIcons)

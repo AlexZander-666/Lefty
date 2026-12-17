@@ -118,7 +118,9 @@ final class Desk: NSObject, NSTextViewDelegate {
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
     private let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 450, height: 110))
     private let hint = HintLabel(labelWithString: "")
-    private let mark = NSImageView()
+    let mark = NSButton()
+    var openAvatar: (() -> Void)?
+    var layoutRestored: ((Shortcuts) -> Void)?
     private let message = NSTextField(wrappingLabelWithString: "")
     let tip = StudioButton(frame: .zero)
     let more = NSButton()
@@ -249,6 +251,11 @@ final class Desk: NSObject, NSTextViewDelegate {
         message.font = .systemFont(ofSize: 12)
         message.alignment = .center
         message.maximumNumberOfLines = 3
+        mark.isBordered = false
+        mark.imagePosition = .imageOnly
+        mark.title = ""
+        mark.target = self
+        mark.action = #selector(showAvatar)
         tip.isBordered = false
         tip.target = self
         tip.action = #selector(showTip)
@@ -268,6 +275,8 @@ final class Desk: NSObject, NSTextViewDelegate {
         panel.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
         panel.title = style.l("左助", "Lefty")
         mark.image = LuobiMark.brand(18, ink: style.ink, label: "Lefty")
+        mark.toolTip = style.l("Lefty · 小左换装", "Lefty · Shuffle Pet")
+        mark.setAccessibilityLabel(mark.toolTip)
         hint.stringValue = style.l("写下此刻的想法…", "Write down a thought…")
         for label in [hint, message] { label.textColor = style.secondary }
         paper.paper = style.paper
@@ -406,7 +415,6 @@ final class Desk: NSObject, NSTextViewDelegate {
         guard !group.contains(where: { $0 == destination?.0 }) else { return }
         let top = destination.map { shortcuts.header.contains($0.0) } ??
             (point.y >= style.content(in: paper.bounds).midY)
-        if !top && source == .settings { return }
         if !final { destination?.1.dropTarget = true; return }
         let order = top ? shortcuts.header : toolbar
         var before = destination?.0
@@ -418,6 +426,7 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc private func openSettings() { runShortcut(.settings) }
+    @objc private func showAvatar() { openAvatar?() }
     @objc private func showTip() {
         guard panel.attachedSheet == nil else { return }
         cancelIconMove()
@@ -473,7 +482,7 @@ final class Desk: NSObject, NSTextViewDelegate {
                     self.placeFavorites()
                 }
             }
-            if action != .voice && !LeftyCommand.header.contains(action) {
+            if ![LeftyCommand.voice, .appearance, .pin, .settings].contains(action) {
                 let symbol = NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "star" : action.symbol
                 icon(button, symbol, action.name(style), #selector(favorite(_:)), command: action)
             }
@@ -715,7 +724,9 @@ final class Desk: NSObject, NSTextViewDelegate {
         var next = mark.frame.maxX + 8
         let limit = WorkspaceSizing.headerCapacity(start: next, end: more.frame.minX)
         var shown = Array(shortcuts.header.prefix(limit))
-        if !shown.contains(.settings) { shown[shown.count - 1] = .settings }
+        if shortcuts.header.contains(.settings), !shown.contains(.settings), !shown.isEmpty {
+            shown[shown.count - 1] = .settings
+        }
         for (tool, button) in headerButtons { button.isHidden = !shown.contains(tool) }
         for action in shown {
             guard let button = headerButtons[action] else { continue }
@@ -889,14 +900,25 @@ final class Desk: NSObject, NSTextViewDelegate {
     }
 
     @objc func restore() {
+        restoreLayout()
+        style.save()
+        show()
+    }
+
+    func restoreLayout() {
         simulatedTyping.cancel()
         studio?.close()
+        cancelIconMove()
+        manualContentSize = nil
+        panel.level = .floating
+        var next = shortcuts
+        next.restoreHome()
+        shortcuts = next
         var restored = Appearance.standard
         restored.english = style.english
         located = false
         applyAppearance(restored)
-        style.save()
-        show()
+        layoutRestored?(next)
     }
     @objc private func simulate() {
         voice.cancel()
@@ -928,7 +950,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         if let guidePanel, guidePanel.isVisible { guidePanel.makeKeyAndOrderFront(nil); return }
         let text = style.l("""
         \(label(.write))  打开快写。\(label(.save)) 保存并复制，⌘V 粘贴。Esc 收起并保留未存内容。
-        \(label(.recent))  查看最近记录。齿轮设置常用及快捷键。⌘ 或 Ctrl 单击跳选，Shift 连选。拖到「…」收起，拖回首页加星。
+        \(label(.recent))  查看最近记录。星形管理常用，⌘ 图标设置快捷键。⌘ 或 Ctrl 单击跳选，Shift 连选。拖到「…」收起，拖回首页加星。
         \(label(.workspace))  唤起或收起工作台。单击菜单栏图标可回到工作台。拖动空白处移动窗口。
         \(label(.scan))  框选后拖动选区或边角调整范围，按回车确认。可取词、置顶原图或复制截图与全文。滚轮缩放贴图，双击缩略或恢复，⇧⌘C 复制后关闭，Esc 关闭。
         改个字\(shortcuts.hint(.revise))。点麦克风开始或结束离线听写，Esc 取消。
@@ -939,7 +961,7 @@ final class Desk: NSObject, NSTextViewDelegate {
         \(label(.simulate))  准备模拟输入。需辅助功能权限，只支持单行文字。先选择其他应用的普通文本框，再点「确认输入」\(shortcuts.typingConfirmation.map { "或按 " + $0.label } ?? "")。修改草稿、收起窗口或切换目标会中止，请核对已输入文字。
         """, """
         \(label(.write))   Open Quick Note. Save and copy with \(label(.save)). Paste with ⌘V. Esc hides unfinished text.
-        \(label(.recent))   Show recent notes. Use the gear to manage favorites and shortcuts. Cmd or Ctrl clicks toggle tools, Shift selects a range. Drag to … to unstar, or back to star again.
+        \(label(.recent))   Show recent notes. Use the star for favorites and the ⌘ icon for hotkeys. Cmd or Ctrl clicks toggle tools, Shift selects a range. Drag to … to unstar, or back to star again.
         \(label(.workspace))   Show or hide the workspace. Click the menu bar icon to return to it. Drag empty space to move it.
         \(label(.scan))   Drag to move or resize the area, then press Return. Capture text, pin an image or copy the image or full text. Scroll to zoom, double-click to shrink or restore. ⇧⌘C copies and closes a pin. Esc closes it.
         Fix a Typo\(shortcuts.hint(.revise)). Click the mic to start or stop dictation. Esc cancels.

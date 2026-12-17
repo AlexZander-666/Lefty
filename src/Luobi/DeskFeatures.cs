@@ -272,7 +272,6 @@ public partial class Desk
             case Feature.StartTyping: SimulateClick(Simulate, click); break;
             case Feature.VoiceSettings: OpenVoiceSettings(); break;
             case Feature.Avatar: AvatarRequested?.Invoke(); break;
-            case Feature.ImageTools: ScanClick(More, click); break;
             case Feature.Scan: BeginScan(); break;
             case Feature.Scroll: BeginScan(CaptureMode.Scroll); break;
             case Feature.Record: BeginScan(CaptureMode.Record); break;

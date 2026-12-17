@@ -12,6 +12,7 @@ internal static partial class Checks
     // No window activation, OS hotkeys, network requests or user profile writes.
     internal static async Task InterfaceChecks()
     {
+        HomeDefaultsChecks();
         LinkDownloadChecks();
         await BackgroundTransferChecks();
         FeatureLabelChecks();

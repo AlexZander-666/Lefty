@@ -85,9 +85,10 @@ internal static partial class Checks
             scene.ShowStep(TourPage.Workspace,en,favorites.WithPins([]),false,false);
             Expect(!withPins.AsSpan().SequenceEqual(contextOnly) && contextOnly.AsSpan().SequenceEqual(Render()),
                 "the workspace illustration omits context commands when favorites are empty");
-            scene.ShowStep(TourPage.Arrange,en,KeyMap.Default,false,false);
+            var arranged = KeyMap.Default with { MoreOrder = [Feature.VoiceSettings, Feature.Record] };
+            scene.ShowStep(TourPage.Arrange,en,arranged,false,false);
             var menu = Render(.15);
-            scene.ShowStep(TourPage.Arrange,en,KeyMap.Default.ChangePin(Feature.VoiceSettings,true),false,false);
+            scene.ShowStep(TourPage.Arrange,en,arranged.ChangePin(Feature.VoiceSettings,true),false,false);
             Expect(!menu.AsSpan().SequenceEqual(Render(.15)), "the dragging example updates when its tool leaves More");
             foreach (var (page, command) in new[]
             {

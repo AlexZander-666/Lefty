@@ -260,8 +260,8 @@ final class Tutorial: NSPanel {
         case .workspace:
             command.stringValue = shortcuts.enabled(.workspace) ? route(.workspace, LeftyCommand.workspace.name(style))
                 : l("单击菜单栏图标打开工作台", "Click the menu bar icon to open the workspace")
-            detail = l("点齿轮打开「好喜欢 · 一键搞定」。标星放到首页，拖回 … 取消星标。⌘ 或 Ctrl 跳选，Shift 连选，再拖整组。单击退出多选。拖右下角缩放，双击复原。",
-                                   "Use the gear for My Faves & Hotkeys. Star tools to pin or drag back to … to unstar. ⌘ or Ctrl toggles items. Shift selects a range. Drag the group or click to clear. Drag the corner to resize.")
+            detail = l("点星形或 ⌘ 图标打开「好喜欢 · 一键搞定」。标星放到首页，拖回 … 取消星标。⌘ 或 Ctrl 跳选，Shift 连选，再拖整组。拖右下角缩放，双击复原。",
+                       "Use the star or ⌘ icon for My Faves & Hotkeys. Star tools to pin or drag back to … to unstar. ⌘ or Ctrl toggles items. Shift selects a range. Drag the corner to resize.")
         case .revise:
             command.stringValue = tool(.revise)
             detail = l("用系统输入法写字。选中想修改的文字，点「改个字」，在「改为」中输入新内容。先核对预览，再点选要应用的结果。按 ⌘Z 可撤销。",
@@ -319,8 +319,8 @@ final class Tutorial: NSPanel {
                                    "Allow Accessibility for single-line typing. Select an editable field in another app. Click Confirm typing\(confirm). Change focus to stop and check the result.")
         case .appearance:
             command.stringValue = tool(.appearance)
-            detail = l("在「皮肤」选明亮、暗黑或浅灰。画轮廓或导入素描，拖圆点调整，点 ✓ 应用。按住 Option 拖动轮廓上的图标。右击菜单栏图标可重看教程。",
-                                   "Choose Light, Dark or Gray. Draw or import a sketch, drag the dots, then click ✓. Option-drag icons on the outline. Replay from the menu bar.")
+            detail = l("在「皮肤」选明亮、暗黑或米白。画轮廓或导入素描，拖圆点调整，点 ✓ 应用。按住 Option 拖动轮廓上的图标。右击菜单栏图标可重看教程。",
+                       "Choose Light, Dark or Ivory. Draw or import a sketch, drag the dots, then click ✓. Option-drag icons on the outline. Replay from the menu bar.")
         }
         heading.toolTip = detail
         heading.setAccessibilityHelp(detail)
@@ -357,7 +357,7 @@ final class Tutorial: NSPanel {
             demo.cacheDisplay(in: demo.bounds, to: image)
             if demo.lesson == .capture && shortcuts.enabled(.scan) && progress >= 0.5 {
                 // Test the rendered ink, not just the palette constants. The
-                // crop edge and toolbar remain monochrome in all three themes.
+                // Only annotation ink should exceed the three themes' contrast between channels.
                 let scale = CGFloat(image.pixelsWide) / demo.bounds.width
                 var red = 0, blue = 0
                 for y in stride(from: 0, to: image.pixelsHigh, by: 2) {
@@ -487,7 +487,7 @@ private final class TutorialDemo: NSView {
             type(note, 60, 91, phase(0.04, 0.48))
             let favorites = shortcuts.toolbar
             for (index, action) in favorites.prefix(6).enumerated() {
-                icon(action.symbol, 67 + CGFloat(index) * 36, bottom + 22)
+                icon(action.symbol, 67 + CGFloat(index) * 36, bottom + 22, active: action == .settings && progress < 0.58)
             }
             if favorites.count > 6 { icon("chevron.down", 283, bottom + 22) }
             icon("arrow.up.left.and.arrow.down.right", right - 24, bottom + 22, active: progress >= 0.58)
@@ -635,20 +635,21 @@ private final class TutorialDemo: NSView {
             chip(done ? l("✓ 请核对", "✓ Check text") : action, 341, 46, 150, active: progress > 0.25)
         case .appearance:
             let selected = progress > 0.28
-            let outline = (selected ? DraftShape.bubble : .round).path(in: CGRect(x: 46, y: 16, width: 232, height: 126))
+            let outline = (selected ? DraftShape.bubble : .round).path(in: CGRect(x: 36, y: 16, width: 264, height: 126))
             style.paper.setFill()
             outline.fill()
             LuobiMark.brand(16, ink: style.ink, label: "Lefty")?.draw(in: NSRect(x: 64, y: 109, width: 58, height: 16))
-            icon(LeftyCommand.appearance.symbol, 136, 117)
-            icon("pin", 165, 117)
-            icon("ellipsis", 193, 117)
-            icon("minus", 222, 117)
-            icon("heart.fill", 251, 117)
+            for (index, action) in shortcuts.header.prefix(3).enumerated() {
+                icon(action.symbol, 139 + CGFloat(index) * 28, 117)
+            }
+            icon("ellipsis", 223, 117)
+            icon("minus", 251, 117)
+            icon("heart.fill", 279, 117)
             text(l("此刻的想法…", "A thought…"), 64, 91, 14, style.secondary)
-            icon(LeftyCommand.voice.symbol, 72, 62)
-            icon(LeftyCommand.scan.symbol, 100, 62)
-            icon(LeftyCommand.revise.symbol, 129, 62)
-            icon("arrow.up.left.and.arrow.down.right", 251, 62)
+            for (index, action) in shortcuts.toolbar.prefix(5).enumerated() {
+                icon(action.symbol, 72 + CGFloat(index) * 36, 62)
+            }
+            icon("arrow.up.left.and.arrow.down.right", 279, 62)
             text(l("外形", "Shape"), 372, 124, 13, style.secondary, centered: true, weight: .medium)
             icon(selected ? "bubble.left" : "rectangle", 372, 91, active: selected)
             icon("checkmark", 372, 45, active: progress > 0.58)

@@ -1,12 +1,12 @@
-# 左助 · Lefty 1.3.7 · macOS 通用版
+# 左助 · Lefty 1.3.8 · macOS 通用版
 
 **个人非商业使用免费。公司使用（含内部办公）或任何商业用途（含个人接单）均须事先取得付费授权。** [许可全文](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [申请授权](https://github.com/AlexZander-666/Lefty/issues/new)
 
 Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
 
-[下载 macOS 通用版 v1.3.7（GitHub）](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.7/Lefty-v1.3.7-macos-universal.zip) · [版本说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.7)
+[下载 macOS 通用版 v1.3.8（GitHub）](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.8/Lefty-v1.3.8-macos-universal.zip) · [版本说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.8)
 
-1.3.7 支持彩色截图标注、工作台分组拖放、可配置的模拟输入确认键和本机选区录屏。操作控件使用中性色，打赏爱心保留红色。Mac 使用系统框架，语音包按需安装。本包不包含 Windows 完整版的离线翻译模型。
+1.3.8 支持彩色截图标注、工作台分组拖放、可配置的模拟输入确认键和本机选区录屏。操作控件使用中性色，打赏爱心保留红色。Mac 使用系统框架，语音包按需安装。本包不包含 Windows 完整版的离线翻译模型。
 
 右击菜单栏图标，在「设置」中管理快捷键、外观和离线听写。主图标和动图倒计时分别保存位置。快写按行高调整大小，换行时优先保持顶边不动。设置或听写期间仍可按 ⌃4 截图，截取静态图片与录制动图各有独立任务。直接录屏在 Lefty 内完成，也可选择 macOS「截屏」设置。
 
@@ -16,7 +16,7 @@ Free for personal, noncommercial use. Company use and all commercial use require
 
 按 **⌃⇧B**，粘贴一条有权下载的公开 HTTP(S) 链接，按回车。点选图标或按数字键 **1 视频、2 MP3、3 字幕、4 全部** 即开始下载。Esc 在选择时返回输入框，下载时取消任务。也可从工作台「还有呢」→「链接下载」打开完整窗口，在底栏选择类型后点下载箭头。快捷键可以修改，旧设置已占用该组合时保留原设置。
 
-点右上角 **…** 设置画质上限和保存文件夹。快捷窗口在输入链接并回车后显示此按钮。两个入口共用设置，默认最高画质和系统「下载」文件夹。指定上限后，只会选取已知高度不超过该值的视频。下载时，六个圆点依次跳动，启用「减弱动态效果」时改为依次淡入淡出。点「后台下载」隐藏窗口并继续，重新打开可查看结果或取消任务。
+点右上角 **…** 设置「画质」和保存文件夹。快捷窗口在输入链接并回车后显示此按钮。两个入口共用设置，默认选择「最高」和系统「下载」文件夹。指定画质上限后，只会选取已知高度不超过该值的视频。下载时，六个圆点依次跳动，启用「减弱动态效果」时改为依次淡入淡出。点「后台下载」隐藏窗口并继续，重新打开可查看结果或取消任务。
 
 此功能无需 Pro。请另行安装 yt-dlp，音视频还需 FFmpeg 和 ffprobe。Homebrew 用户可执行 `brew install yt-dlp ffmpeg`，左助会检查 `/opt/homebrew/bin` 和 `/usr/local/bin`。「全部」保存视频、MP3 和可用的中英文人工字幕。要尝试自动字幕，请单选「字幕」。左助不读取浏览器登录状态，也不覆盖同名文件。
 
@@ -28,11 +28,11 @@ Free for personal, noncommercial use. Company use and all commercial use require
 
 ## 检查更新
 
-左助从 GitHub 正式版中查找最新的 Mac 通用安装包，跳过仅含 Windows 的版本。
+左助从 GitHub 正式版中查找 Mac 通用安装包，跳过仅含 Windows 的版本。可重新下载与本机相同的版本，不提供低版本。GitHub 发布信息暂时不可达时，会检查[左助官网目录](https://lefty.zuo.dpdns.org/downloads.json)。目录可能滞后，窗口会标明来源。
 
-右击菜单栏图标，选择「有新活吗」。发现适用的 GitHub 正式版后，可选「国内链接（镜像站）」或「国外链接（GitHub）」，默认 GitHub。点下载箭头获取 Mac 通用 ZIP。两个来源都按 GitHub 的文件大小和 SHA-256 校验，通过后保存到「下载」文件夹，重名时自动编号。点文件夹图标可在访达中定位文件，点 × 可取消。左助不会自动安装，退出换版前请先另存草稿。
+右击菜单栏图标，选择「有新活吗」。找到适用版本后，可选「国内链接（镜像站）」或「国外链接（GitHub）」，默认 GitHub。点下载箭头获取 Mac 通用 ZIP。两个来源都按本次查询得到的正式包大小和 SHA-256 校验，通过后保存到「下载」文件夹，重名时自动编号。点文件夹图标可在访达中定位文件，点 × 可取消。左助不会自动安装，退出换版前请先另存草稿。
 
-国内链接使用 GH-Proxy 的 `gh-proxy.com`，只请求公开版本的对应附件，拒绝跳转。镜像不使用登录状态，失败时不会自动切换来源。GitHub 检查和 GitHub 直连遇到访问限制时，可复用本机已登录的 GitHub CLI（`/opt/homebrew/bin/gh`、`/usr/local/bin/gh` 或 `/opt/local/bin/gh`）。无法验证来源或文件时会提示并停止。
+国内链接使用 GH-Proxy 的 `gh-proxy.com`，只请求公开版本的对应附件，拒绝跳转。镜像和官网目录不使用登录状态。官网目录仅用于查询版本及校验信息，程序按固定仓库、标签和文件名生成公开附件地址。GitHub API 遇到访问限制时，可复用本机已登录的 GitHub CLI。下载失败不会自动切换来源，校验失败会停止下载。
 
 ## 启动与工作台
 
@@ -56,15 +56,17 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 - Control+2 打开「最近」，顶栏中央显示当前序号和总数。按 ⌃D 可复制所选记录。可用「复制所选」或「清空最近」管理记录。滚轮或上下键逐条选择，Page Up / Page Down 翻页，Home / End 跳到首条或末条。按回车或点按记录复制并收起。到目标输入框自行粘贴。复制会覆盖剪贴板，左助不会自动写入或发送。
 - 所有用户均可保留最近 50 条，超限会移除最早的记录。点「清空」确认删除历史。
 - 点快写左侧图标也能保存并复制，即使没有分配保存快捷键。若已移除「保存」，请先从「好喜欢 · 一键搞定」恢复。
-- 悬停功能按钮可查看名称和当前快捷键。点工作台齿轮进入「好喜欢 · 一键搞定」，修改、移除或恢复默认后点「应用」，已打开的工作台和快写会同步更新。截图模式中的单字母键只在相应界面生效。Control 加数字可能与系统切换桌面等操作冲突，左助不会修改系统设置。注册失败的组合标记为 ⚠︎，功能仍可点按。自定义方案与现有注册冲突时会保留原方案。
+- 悬停功能按钮可查看名称和当前快捷键。点工作台底栏的星形或 ⌘ 图标进入「好喜欢 · 一键搞定」，修改、移除或恢复默认后点「应用」，已打开的工作台和快写会同步更新。截图模式中的单字母键只在相应界面生效。Control 加数字可能与系统切换桌面等操作冲突，左助不会修改系统设置。注册失败的组合标记为 ⚠︎，功能仍可点按。自定义方案与现有注册冲突时会保留原方案。
 
 ## 好喜欢 · 一键搞定
 
-工作台标志右侧默认是「皮肤」「钉住」和「好喜欢 · 一键搞定」。点实心图钉可取消置顶。长按图标约半秒，拖到同一区域的另一图标上松开，即可调整顺序。顶部和底部常用区分别排序，松开后自动记住，按 Esc 取消。手绘轮廓上的图标可长按后直接拖到新位置。
+「还有呢」中的「打回原形」会重置外观、窗口大小与位置、置顶状态、常用区、菜单顺序和手绘图标位置。它只排列已启用的工具，保留已移除的功能状态、语言、草稿、功能改名和快捷键，不会安装组件或重新注册快捷键。升级时沿用已有自定义布局，原封未动的旧默认布局会自动更新。
+
+工作台顶栏依次是 Lefty、「听我说」「钉住」「说写就写」。点 Lefty 可唤出小左并随机换装。底栏依次是「截个der」「不让粘贴？」「链接下载」「好喜欢」「一键搞定」。星形定位到常用列表，⌘ 图标定位到改键区。「皮肤」在「还有呢」中。点实心图钉可取消置顶。长按图标约半秒，拖到同一区域的另一图标上松开，即可调整顺序。顶部和底部常用区分别排序，松开后自动记住，按 Esc 取消。手绘轮廓上的图标可长按后直接拖到新位置。
 
 右击工作台图标、「好喜欢」列表或「还有呢」中的功能，选择「重命名」或「设置快捷键」，会直接定位到该功能。名称中英文分别保存，清空名称或选「恢复默认名称」即可恢复当前语言的默认名。点「应用」保存。原名和自定义名称都可搜索。快捷键冲突时保留原设置。
 
-点标志旁的齿轮或右击菜单栏图标从「设置」进入「好喜欢 · 一键搞定」。左侧「好喜欢」可按中英文新旧名称搜索，例如「听我说」或「离线听写」。右侧「一键搞定」用于改键。勾选要常用的工具，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
+点底栏星形、⌘ 图标，或右击菜单栏图标从「设置」进入「好喜欢 · 一键搞定」。左侧「好喜欢」可按中英文新旧名称搜索，例如「听我说」或「离线听写」。右侧「一键搞定」用于改键。勾选要常用的工具，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
 
 按住 Shift 连选，按住 Command 或 Control 逐个增减选择。普通单击退出多选。拖到「还有呢」可收纳工具，在菜单内拖动可排序，拖回工作台会加入常用。窄窗口下放不下的图标可以从菜单访问。
 
@@ -78,21 +80,21 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 
 ## Mac 默认快捷键 · Default hotkeys
 
-每个功能默认有一个组合键，可单独更改或清除。⌃ 表示 Control，⇧ 表示 Shift，⌥ 表示 Option。只有「全局」一组会注册为系统热键。旧版已分配的键优先，已清空的原默认键和显式空项保持为空，新增默认键遇到冲突也会留空。若系统或辅助功能已占用某个组合，请从菜单操作，或在「好喜欢 · 一键搞定」改键。
+「好喜欢」默认未绑键，可按需设置。其他功能均有一个默认组合键，可单独更改或清除。⌃ 表示 Control，⇧ 表示 Shift，⌥ 表示 Option。只有「全局」一组会注册为系统热键。旧版已分配的键优先，已清空的原默认键和显式空项保持为空，新增默认键遇到冲突也会留空。若系统或辅助功能已占用某个组合，请从菜单操作，或在「好喜欢 · 一键搞定」改键。
 
-Each command starts with one shortcut. Only global keys are registered across apps. Existing assignments take priority. Previously cleared defaults and explicit blanks remain unassigned. A new default stays blank if its key is already taken. Use **My Faves & Hotkeys** to reassign or clear a key that conflicts with macOS or assistive controls.
+My Faves starts unbound. Each other command starts with one shortcut. Only global keys are registered across apps. Existing assignments take priority. Previously cleared defaults and explicit blanks remain unassigned. A new default stays blank if its key is already taken. Use **My Faves & Hotkeys** to reassign or clear a key that conflicts with macOS or assistive controls.
 
 | 范围 · Scope | 按键与功能 · Shortcut and command | 按键与功能 · Shortcut and command |
 | --- | --- | --- |
 | 全局 · Global | `⌃1` 说写就写 · Jot It Down | `⌃2` 最近 · Memory Lane |
 |  | `⌃3` 闪现 · Peekaboo | `⌃4` 截个der · Snap It |
-|  | `⌃⇧Q` 好喜欢 · 一键搞定 · My Faves & Hotkeys | `⌃⇧1` 动画教程 · Animated Tour |
+|  | `⌃⇧Q` 一键搞定 · Hotkeys | `⌃⇧1` 动画教程 · Animated Tour |
 |  | `⌃⇧W` 语音设置 · Voice Settings | `⌃⇧5` 有新活吗 · What’s New? |
 |  | `⌃⇧E` 改改这张 · Touch It Up | `⌃⇧V` 贴张图 · Stick a Pic |
 |  | `⌃⇧D` 贴句话 · Stick a Note | `⌃⇧G` 排排坐 · Line ’Em Up |
 |  | `⌃⇧2` 随便画 · Doodle Away | `⌃⇧Z` GIF 来五秒 · GIF Me 5s |
 |  | `⌃⇧X` APNG 来五秒 · APNG in 5s | `⌃⇧3` 开录 · Roll Camera |
-|  | `⌃⇧B` 链接下载 · Download from Link | |
+|  | `⌃⇧B` 链接下载 · Download from Link | 未绑定 · Unbound　好喜欢 · My Faves |
 | 快写 · Quick Note | `⌃Q` 回去开工 · Back to Work |  |
 | 最近 · Recent notes | `⌃D` 复制所选 · Copy Selected | `⌃⌥2` 清空最近 · Clear Recent |
 | 两种编辑器 · Both editors | `⌃S` 保存 · Save | `⌃W` 听我说 · Talk to Type |
@@ -117,8 +119,8 @@ Each command starts with one shortcut. Only global keys are registered across ap
 - 拖动书写区右下角的双向箭头可固定本次运行的大小。圆角窗口可分别调整宽高，异形窗口沿原轮廓等比缩放。回改或取词需要更大空间时会临时展开。双击箭头恢复自动调整，重新启动也会恢复自动模式。
 - 按 Control+3 唤起或收起工作台。也可从快写按 Control+Q 进入工作台。输入文字请使用系统输入法。
 - 快写和工作台都可按 Control+E 回改，按 Control+F 打开「不让粘贴？」核对模拟输入。快写回改时按 Esc 关闭回改面板，两份草稿互不覆盖。Control+4 启动框选识别，需允许屏幕录制。可直接置顶原图或复制截图，识别完成后可复制全文。最多同时置顶 5 张图。拖动移动，滚轮缩放，双击切换缩略，Esc 关闭，⌘C 复制，⇧⌘C 复制成功后关闭。退出后不保留贴图。
-- 在「还有呢」选「真敲了啊」会打开「不让粘贴？」的模拟输入引导，两种名称都能在设置中搜索。单行模拟输入需辅助功能权限。先选择其他应用的普通可编辑文本框，再按 ⌃5 或点击 ✓ 确认。确认键可单独改绑。未设置或发生冲突时保留按钮。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
-- 在快写或工作台按 Control+R 切换简体中文或 English 界面、明亮 / 暗黑 / 浅灰主题及预设轮廓。还可以手绘轮廓或导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义轮廓，并沿用当前主题和语言。
+- 点底栏「不让粘贴？」打开模拟输入引导。将其移入「还有呢」后显示为「真敲了啊」。两种名称均可搜索。单行模拟输入需辅助功能权限。先选择其他应用的普通可编辑文本框，再按 ⌃5 或点击 ✓ 确认。确认键可单独改绑。未设置或发生冲突时保留按钮。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
+- 在快写或工作台按 Control+R 切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题及预设轮廓。还可以手绘轮廓或导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义轮廓，并沿用当前主题和语言。
 - 以上组合用的是 Control（⌃）。复制、粘贴、撤销等系统编辑操作仍用 Command（⌘）。旧版自定义键优先，若占用了新加入的窗口快捷键，可以从菜单或按钮使用对应功能。
 
 ## 截图与录屏
@@ -151,17 +153,19 @@ Each command starts with one shortcut. Only global keys are registered across ap
 
 ## English
 
-In 1.3.7, right-click the menu bar icon and open Settings for keyboard shortcuts, appearance and dictation. Quick Note grows downward as you type. Control+4 can take a screenshot during dictation or animation capture. Hiding the editor ends recording and keeps transcription running locally. An unchanged draft receives the text at the original selection. If the draft or selection has changed, review and copy the transcript instead.
+In 1.3.8, right-click the menu bar icon and open Settings for keyboard shortcuts, appearance and dictation. Quick Note grows downward as you type. Control+4 can take a screenshot during dictation or animation capture. Hiding the editor ends recording and keeps transcription running locally. An unchanged draft receives the text at the original selection. If the draft or selection has changed, review and copy the transcript instead.
 
 On macOS 13 or later, unzip the archive and open `Lefty.app` in Finder. This preview is ad hoc signed and has not been notarized. macOS may prevent it from opening.
 
 **Download from Link (development build)** is available without Pro. Press **Control+Shift+B**, paste one public HTTP(S) link you have permission to download and press Return. Choose **1 Video**, **2 MP3**, **3 Subtitles** or **4 All** to start. Esc goes back from the choices or cancels a transfer. In **More Goodies → Download from Link**, choose the type on the bottom row and click the download arrow. The shortcut is configurable. Existing assignments take priority.
 
-The **…** button in the upper right sets the video quality limit and destination for both windows. In quick mode it appears after Return. Defaults are best quality and Downloads. A height limit excludes videos with unknown heights. Six dots show an active transfer. **Run in Background** hides the window and continues downloading. Reopen it to check the result or cancel the transfer.
+Use **…** in the upper right to set **Video quality** and the destination for both windows. In quick mode it appears after Return. Defaults are **Best available** and Downloads. A height limit excludes videos with unknown heights. Six dots show an active transfer. **Run in Background** hides the window and continues downloading. Reopen it to check the result or cancel the transfer.
 
 Install yt-dlp separately. Audio and video also need FFmpeg and ffprobe. Homebrew users can run `brew install yt-dlp ffmpeg`. Lefty checks `/opt/homebrew/bin` and `/usr/local/bin`. All saves the video, MP3 and available Chinese or English manual subtitles. Choose Subtitles to include auto-captions. Lefty preserves existing files and does not use browser sessions.
 
-Right-click the menu bar icon and choose **What’s New?**. When a newer release is available, select **China mirror (GH-Proxy)** or **International (GitHub)** and click the download arrow. GitHub is the default. Lefty checks the size and SHA-256 against GitHub before saving the universal ZIP in Downloads. Duplicate names get a number. The mirror rejects redirects and never uses your GitHub sign-in. Lefty never switches sources automatically. GitHub requests can use an existing GitHub CLI sign-in. Use × to cancel. Installation is manual. Save your notes before quitting.
+Right-click the menu bar icon and choose **What’s New?**. Download a newer Mac package or get another copy of the installed version. Older versions are excluded. If GitHub release information is unavailable, Lefty consults the [website catalog](https://lefty.zuo.dpdns.org/downloads.json) and warns that it may lag behind.
+
+Select **China mirror (GH-Proxy)** or **International (GitHub)** and click the download arrow. GitHub is the default. Lefty verifies the ZIP against the size and SHA-256 from the release listing or website catalog before saving in Downloads. The catalog and mirror reject redirects and never use your GitHub sign-in. GitHub API requests can use an existing GitHub CLI sign-in. Lefty never switches download sources automatically. Use × to cancel. Installation is manual. Save your notes before quitting.
 
 Lefty opens directly in the workspace, including on first use. Click the menu bar icon or reopen Lefty to bring the workspace to the front. Right-click the icon for options.
 
@@ -183,11 +187,13 @@ Press Control + Space to show the pet on the display under the pointer. Each pre
 
 ### My Faves & Hotkeys (free)
 
-Choose **Go for It** in **More Goodies** to open **Type for Me**. Both names work in search. Select an editable text field in another app and press Control+5 or click ✓ to confirm. Set the temporary confirmation key separately in Hotkeys.
+**Back to Basics** in **More Goodies** restores the default appearance, window size and position, pin state, favorites, menu order and icon positions for enabled tools. It preserves disabled tools, your language, draft, custom names and shortcuts, including cleared bindings. It does not install components or register hotkeys. Upgrades retain customized layouts and update the previous untouched defaults.
 
-Hover over a tool to see its name and current shortcut. Use the gear to open **My Faves & Hotkeys**. Search **My Faves** by new or old names in either language, such as **Talk to Type** or **Offline dictation**. Edit bindings under **Hotkeys**. Click **Apply** after changing, clearing or resetting keys to refresh the workspace and Quick Note immediately. Capture letters work only in the relevant capture view. A ⚠︎ marks a shortcut that could not be registered. You can still click the action.
+Choose **Type for Me** in the bottom row. In **More Goodies**, the same tool is called **Go for It**. Both names work in search. Select an editable text field in another app and press Control+5 or click ✓ to confirm. Set the temporary confirmation key separately in Hotkeys.
 
-Make It Mine, Pin It and My Faves & Hotkeys appear beside the workspace logo by default. Click the filled pin to unpin the window. Hold an icon for about half a second, then drag it onto another icon in the same group. The header and favorites keep their own order. Release to save or press Esc to cancel. On custom outlines, hold and drag a button to place it.
+Hover over a tool to see its name and current shortcut. The star and ⌘ icons open **My Faves & Hotkeys**. Search **My Faves** by new or old names in either language, such as **Talk to Type** or **Offline dictation**. Edit bindings under **Hotkeys**. Click **Apply** after changing, clearing or resetting keys to refresh the workspace and Quick Note immediately. Capture letters work only in the relevant capture view. A ⚠︎ marks a shortcut that could not be registered. You can still click the action.
+
+The default header shows Lefty, Talk to Type, Pin It and Jot It Down. Click Lefty to show the desktop pet and shuffle its appearance. The bottom row contains Snap It, Type for Me, Download from Link, My Faves and Hotkeys. Find Make It Mine under More Goodies. Click the filled pin to unpin the window. Hold an icon for about half a second, then drag it onto another icon in the same group. The header and favorites keep their own order. Release to save or press Esc to cancel. On custom outlines, hold and drag a button to place it.
 
 Shift-click selects a range. Command-click or Control-click toggles a tool. A plain click clears the selection. Drag a selected group to More Goodies, reorder it in the menu or drag it back to the workspace to add it to favorites.
 
@@ -195,9 +201,9 @@ Icons placed in the outer shape do not repeat in the toolbar. Only the remaining
 
 The workspace widens and wraps favorite icons as needed. It grows with longer drafts and shrinks after edits. Text scrolls and extra icons move into the overflow menu when space runs out. Drag the double arrow at the lower right of the writing area to set a size for this session. Rounded windows resize on each axis. Other outlines keep their proportions. Tool panels can temporarily expand the workspace. Double-click the arrow or relaunch to restore automatic sizing.
 
-Pull the dots on a hand-drawn outline in Make It Mine. After applying, favorites fill available space around the editor. Option-drag a button to reposition it, or Option-double-click it to reset. Choose Reset Positions or turn off Fit buttons to custom shapes and apply to return to automatic placement or the regular toolbar. Reduce Motion disables spring feedback. Hover over an icon for its name.
+In Make It Mine, choose Light, Dark or Ivory and preview the theme before applying it. Pull the dots on a hand-drawn outline to adjust its shape. After applying, favorites fill available space around the editor. Option-drag a button to reposition it, or Option-double-click it to reset. Choose Reset Positions or turn off Fit buttons to custom shapes and apply to return to automatic placement or the regular toolbar. Reduce Motion disables spring feedback. Hover over an icon for its name.
 
-Open **My Faves & Hotkeys** from the gear beside the logo or by right-clicking the menu bar icon. Check your favorites, select a name to move it up or down, then click Apply. Extra tools appear in the overflow menu. Quick Note and Recent Notes actions stay in their own windows. Selecting one adds its parent. Removing the parent also removes those selections.
+Open **My Faves & Hotkeys** from the star or ⌘ icon in the bottom row or by right-clicking the menu bar icon. Check your favorites, select a name to move it up or down, then click Apply. Extra tools appear in the overflow menu. Quick Note and Recent Notes actions stay in their own windows. Selecting one adds its parent. Removing the parent also removes those selections.
 
 - Each tool can have one shortcut or none. Select a tool and choose its modifiers and key under **Hotkeys** to replace the existing shortcut. Click **Clear shortcut** or choose **—** to unbind it. Click **Apply** to save. If an older configuration assigned multiple shortcuts to a tool, only its first shortcut is retained. Choose Ctrl, Option or Cmd with a letter, number or F1–F20. Shift is optional. Global keys use US key positions. Other shortcuts work only in the indicated windows. Keyboard navigation, standard editing and gestures keep their normal behavior. Click the icon at the left of Quick Note to save and copy without a shortcut. Simulate Typing still requires destination verification and confirmation.
 - Uncheck an item and apply to unpin it. To disable all unchecked features, click **Remove Unused** and confirm. This applies the current selection, removes the corresponding menu entries and releases disabled shortcuts. Click Cancel to keep the active configuration. Save any important capture or editing preview first. Basic editing, window controls, the menu bar route to the workspace, settings, recovery and quit remain available.

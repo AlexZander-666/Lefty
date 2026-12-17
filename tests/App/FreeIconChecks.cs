@@ -73,9 +73,11 @@ internal static partial class Checks
 
             Point DraftAt(double fraction) => panel.DraftBox.TranslatePoint(
                 new Point(panel.DraftBox.ActualWidth / 2, panel.DraftBox.ActualHeight * fraction), panel);
-            Drag(panel.WebSearch, DraftAt(.1));
-            Drag(panel.Simulate, DraftAt(.9));
-            Expect(panel.WebSearch.Parent == panel.Header && panel.Simulate.Parent == panel.Favorites &&
+            Expect(panel.Scan.Parent == panel.Favorites && panel.Mic.Parent == panel.Header,
+                "capture and voice begin on opposite toolbars");
+            Drag(panel.Scan, DraftAt(.1));
+            Drag(panel.Mic, DraftAt(.9));
+            Expect(panel.Scan.Parent == panel.Header && panel.Mic.Parent == panel.Favorites &&
                 panel.HomeCanvas.Children.Count == 0, "dropping inside the draft snaps to the nearer toolbar");
             CheckHomeCorner(panel, "draft drops");
             Save(panel, "free-icons");
@@ -93,7 +95,7 @@ internal static partial class Checks
             panel.UpdateShortcutHints();
             panel.UpdateLayout();
             Expect(panel.HomeCanvas.Children.Count == 0 && panel.HomeLogo.Parent == panel.Shell &&
-                panel.WebSearch.Parent == panel.Header && panel.Simulate.Parent == panel.Header &&
+                panel.Scan.Parent == panel.Header && panel.Mic.Parent == panel.Favorites && panel.Simulate.Parent == panel.Header &&
                 !panel.HomeCanvas.Children.Contains(panel.HomeLogo) &&
                 panel.Shortcuts.IconPositions?.ContainsKey("StartTyping") != true &&
                 panel.Editor.Text == text && panel.Shortcuts.Pins.SequenceEqual(map.Pins),
@@ -102,7 +104,8 @@ internal static partial class Checks
             panel.ResetHomeIcons();
             panel.UpdateLayout();
             Expect(panel.HomeCanvas.Children.Count == 0 && panel.HomeLogo.Parent == panel.Shell &&
-                panel.WebSearch.Parent == panel.Favorites && panel.Shortcuts.IconPositions == null, "restore icon layout");
+                panel.Scan.Parent == panel.Favorites && panel.Mic.Parent == panel.Header &&
+                panel.Simulate.Parent == panel.Favorites && panel.Shortcuts.IconPositions == null, "restore icon layout");
             int count = panel.Favorites.Children.OfType<Button>().Count(b => b.IsVisible);
             for (int i = 0; i < count; i++)
             {

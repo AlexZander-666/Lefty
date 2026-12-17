@@ -236,7 +236,7 @@ final class AppearanceStudio: NSWindowController {
         }
         labels(language, [l("中文", "Chinese"), "English"], l("界面语言", "Interface language"))
         labels(presets, [l("圆角", "Rounded"), l("椭圆", "Oval"), l("对话框", "Bubble")], l("外形", "Shape"))
-        labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("浅灰", "Gray")], l("主题", "Theme"))
+        labels(theme, [l("明亮", "Light"), l("暗黑", "Dark"), l("米白", "Ivory")], l("主题", "Theme"))
         undoButton.setSymbol("arrow.uturn.backward", label: l("撤销", "Undo"))
         sketch.setSymbol("square.and.arrow.down", label: l("导入素描…", "Import Sketch…"))
         canvas.setAccessibilityLabel(l("外形预览", "Shape preview"))

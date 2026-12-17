@@ -128,12 +128,19 @@ func appearanceChecks() throws {
     }
     try check(neutral(.standard) && neutral(style) && style.current.hex == "5D7289" &&
               Appearance.tipRed.redComponent > Appearance.tipRed.greenComponent,
-              "legacy tint is stored while the interface stays neutral except for the tip heart")
+              "Light and Dark preserve their neutral controls and the red tip heart")
     style.english = true
     style.ivory = true
-    try check(!style.dark && style.ivory && style.paper != darkPaper && style.paper != Appearance.standard.paper &&
-              style.layer != Appearance.standard.layer && style.ink == Appearance.standard.ink && neutral(style),
-              "Gray keeps dark text and a separate neutral paper and control palette")
+    func colorCode(_ color: NSColor) -> Int {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return -1 }
+        return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].reduce(0) {
+            ($0 << 8) | Int(($1 * 255).rounded())
+        }
+    }
+    let palette = [style.paper, style.layer, style.ink, style.secondary, style.edge, style.accent]
+    try check(!style.dark && style.ivory &&
+              palette.map(colorCode) == [0xF7F3E8, 0xECE6D7, 0x302D26, 0x665F52, 0xD5CDBB, 0x302D26] &&
+              colorCode(Appearance.tipRed) == 0xF2384F, "Ivory restores the original Mac colors and keeps the red heart")
     style.current.hex = "202020"
     style.current.shape = .oval
     var old = Legacy(current: style.current, proPreview: false, useEnglish: true)
@@ -149,7 +156,7 @@ func appearanceChecks() throws {
               Appearance.restore(localized).current == migrated.current && Appearance.restore(localized).english &&
               OutlineError.cramped.message(migrated).contains("space"), "new settings round-trip without plan fields")
     migrated.dark = true
-    try check(!migrated.ivory && migrated.dark && migrated.paper == darkPaper, "Dark replaces Gray")
+    try check(!migrated.ivory && migrated.dark && migrated.paper == darkPaper, "Dark replaces Ivory")
     migrated.dark = false
     try check(migrated.paper == Appearance.standard.paper && !migrated.ivory, "Light restores default paper")
     try check(Appearance.restore(Data([0, 0])).current == Appearance.standard.current, "corrupt preferences recover")
@@ -220,10 +227,10 @@ func appearanceChecks() throws {
         try check(editor.window?.titleVisibility == .hidden && heading?.image != nil &&
                   heading?.toolTip == (english ? "Make It Mine" : "皮肤") &&
                   buttons.allSatisfy { $0.symbolName != nil && $0.toolTip == $0.title && !$0.title.isEmpty } &&
-                  theme.label(forSegment: 2) == (english ? "Gray" : "浅灰") &&
+                  theme.label(forSegment: 2) == (english ? "Ivory" : "米白") &&
                   groups.allSatisfy { group in
                       (0..<group.segmentCount).allSatisfy { group.toolTip(forSegment: $0) == group.label(forSegment: $0) }
-                  }, "localized icons preserve action names, gray theme and segment hints")
+                  }, "localized icons preserve action names, Ivory theme and segment hints")
         func fits(_ title: String, _ width: CGFloat) -> Bool {
             let font = NSFont.systemFont(ofSize: 13)
             return (title as NSString).size(withAttributes: [.font: font]).width + 8 <= width
@@ -243,12 +250,20 @@ func appearanceChecks() throws {
     try check(editor.window?.title == "Lefty" && apply.title == "Apply" &&
               lang.label(forSegment: 0) == "Chinese" && !restored.english, "instant local language preview")
     try checkStudioLayout(true)
+    guard let themes = controls.compactMap({ $0 as? StudioSegments }).first(where: {
+        $0.segmentCount == 3 && $0.label(forSegment: 2) == "Ivory"
+    })
+    else { throw OutlineError.invalid }
+    themes.selectedSegment = 2
+    themes.sendAction(themes.action, to: themes.target)
+    try check(editor.window?.backgroundColor == style.paper && themes.style.layer == style.layer &&
+              themes.style.ink == style.ink && restored.dark, "Ivory previews immediately without changing the saved theme")
     editor.close()
     let englishStudio = AppearanceStudio(style: style) { _ in }
     try check(englishStudio.window?.title == "Lefty" && englishStudio.window?.backgroundColor == style.paper,
-              "English Gray editor renders without applying or saving preferences")
+              "English Ivory editor renders without applying or saving preferences")
     let fields = englishStudio.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
-    try check(fields.allSatisfy { !$0.isEditable }, "Gray studio has no editable text fields")
+    try check(fields.allSatisfy { !$0.isEditable }, "Ivory studio has no editable text fields")
     englishStudio.close()
 
     var keys = Shortcuts()

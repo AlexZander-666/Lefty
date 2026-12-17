@@ -255,7 +255,7 @@ internal static partial class Checks
         {
             var style = Appearance.Default with { English = true, Dark = dark, Ivory = !dark };
             var other = new ShortcutEditor(style, initial, _ => { calls++; return null; });
-            Render(other, dark ? "shortcuts-dark" : "shortcuts-gray", dark ? 390 : other.Width, dark ? 390 : other.Height, Feature.Simulate);
+            Render(other, dark ? "shortcuts-dark" : "shortcuts-ivory", dark ? 390 : other.Width, dark ? 390 : other.Height, Feature.Simulate);
             Expect(other.Title == "Hotkeys" && other.KeysPage.ToolTip is "Hotkeys" &&
                 Symbol(other.KeysPage) && Symbol(other.PinsPage) && Symbol(other.Apply) && Symbol(other.Cancel) &&
                 AutomationProperties.GetHelpText(other.KeysPage).StartsWith("Select an action") &&
@@ -391,9 +391,9 @@ internal static partial class Checks
             Expect(Application.Current.Windows.OfType<ShortcutEditor>().Single(w => w.IsVisible) == settings &&
                 settings.Title == Features.Name(Feature.Favorites, false) && desk.IsVisible && desk.IsEnabled,
                 "favorites switches pages in the same window without hiding Home");
-            ShortcutControl<Button>(settings, Feature.Search, "pin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ShortcutControl<Button>(settings, Feature.Voice, "pin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Expect(desk.HandleKey(Key.S, ModifierKeys.Control) && copied == "draft!" &&
-                desk.Shortcuts.OnHome(Feature.Search) && !settings.Value.OnHome(Feature.Search),
+                desk.Shortcuts.OnHome(Feature.Voice) && !settings.Value.OnHome(Feature.Voice),
                 "Home accepts text and Save while favorites edits remain pending");
             var row = settings.Rows.Children.OfType<DockPanel>().Single(r => r.Tag is Feature.FileSearch);
             Edit(row, 0);
@@ -401,7 +401,7 @@ internal static partial class Checks
             rename.Field.Text = "定位文档";
             rename.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Expect(session.Map.Label(Feature.FileSearch, false) == "定位文档" &&
-                desk.FindFilesButton.ToolTip is "定位文档  Ctrl+G" && !settings.Value.OnHome(Feature.Search),
+                desk.FindFilesButton.ToolTip is "定位文档  Ctrl+G" && !settings.Value.OnHome(Feature.Voice),
                 "renaming updates the live toolbar without committing pending stars");
             settings.Filter.Text = Features.DefaultName(Feature.FileSearch, false);
             var match = settings.Rows.Children.OfType<DockPanel>().Single(r => r.Tag is Feature.FileSearch);
@@ -410,10 +410,10 @@ internal static partial class Checks
             Expect(!settings.Apply.IsEnabled && settings.Filter.Text == "" &&
                 settings.Record(Key.Escape, ModifierKeys.None), "favorites context action jumps directly to shortcut recording");
             settings.SyncLayout(session.Map.PlaceOnHome(Feature.Record, true));
-            Expect(settings.Value.OnHome(Feature.Record) && !settings.Value.OnHome(Feature.Search),
+            Expect(settings.Value.OnHome(Feature.Record) && !settings.Value.OnHome(Feature.Voice),
                 "home placement merges with pending favorite changes");
             settings.Cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Expect(!settings.IsVisible && session.Map.OnHome(Feature.Search) && !session.Map.OnHome(Feature.Record) &&
+            Expect(!settings.IsVisible && session.Map.OnHome(Feature.Voice) && !session.Map.OnHome(Feature.Record) &&
                 session.Map.Label(Feature.FileSearch, false) == "定位文档" && desk.IsVisible,
                 "cancel keeps the workspace and the saved name, but discards pending favorites");
         }

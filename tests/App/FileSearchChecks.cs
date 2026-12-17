@@ -113,10 +113,12 @@ internal static partial class Checks
             panel.UpdateShortcutHints();
             panel.Show();
             panel.UpdateLayout();
-            var find = panel.Header.Children.OfType<Button>().First();
-            Expect(find.IsVisible && find.ToolTip is "找个东西  Ctrl+G" && find.ContentTemplate != null &&
+            var visible = panel.Header.Children.OfType<Button>().Where(b => b.IsVisible).ToArray();
+            var find = panel.FindFilesButton;
+            Expect(visible.Length == 5 && visible[4] == find && visible[3].Tag is Feature.Entry &&
+                find.IsVisible && find.ToolTip is "找个东西  Ctrl+G" && find.ContentTemplate != null &&
                 panel.HandleKey(System.Windows.Input.Key.G, System.Windows.Input.ModifierKeys.Control, repeat: true),
-                "Find files is the first icon after the logo and accepts Ctrl+G");
+                "Find files follows Quick Note as the fifth header command and accepts Ctrl+G");
             void CheckDialog(Action open, string source)
             {
                 open();

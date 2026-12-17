@@ -114,6 +114,16 @@ internal partial class ShortcutEditor : Window
         Activate();
     }
 
+    internal void RestoreHomeDefaults(KeyMap latest)
+    {
+        EndSelection();
+        StopRecording();
+        initial = latest;
+        Value = Value.RestoreHomeDefaults();
+        BuildRows();
+        ListScroll.ScrollToTop();
+    }
+
     internal void SyncLayout(KeyMap latest)
     {
         // Home drags commit immediately. Merge only those changes into the pending

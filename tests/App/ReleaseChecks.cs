@@ -64,6 +64,31 @@ internal static partial class Checks
             }
             await ReleaseClient.ReadMirrorAsync(mirror, publicAsset, mirrorOutput, null, default);
             Expect(calls == 1 && mirrorOutput.ToArray().SequenceEqual(bytes), "mirror directly returns the expected bytes");
+            foreach (bool validRange in new[] { false, true })
+            {
+                mirrorOutput.SetLength(0);
+                int part = 0;
+                using var resumable = new HttpClient(new UpdateHandler(request =>
+                {
+                    Expect(request.RequestUri?.Host == "gh-proxy.com", "resume never changes the user's source");
+                    if (++part == 1)
+                    {
+                        var first = new ByteArrayContent(bytes[..3]);
+                        first.Headers.ContentLength = bytes.Length;
+                        return new HttpResponseMessage(HttpStatusCode.OK) { Content = first };
+                    }
+                    Expect(request.Headers.Range?.Ranges.Single().From == 3, "resume from the first unsaved byte");
+                    var tail = new ByteArrayContent(bytes[3..]);
+                    tail.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(
+                        validRange ? 3 : 2, bytes.Length - 1, bytes.Length);
+                    return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = tail };
+                }));
+                bool refused = false;
+                try { await ReleaseClient.ReadMirrorAsync(resumable, publicAsset, mirrorOutput, null, default); }
+                catch (InvalidDataException) { refused = true; }
+                Expect(part == 2 && (validRange ? !refused && mirrorOutput.ToArray().SequenceEqual(bytes) :
+                    refused && mirrorOutput.Length == 3), "resume verifies the byte range before appending");
+            }
             mirrorOutput.SetLength(0);
             foreach (var status in new[] { HttpStatusCode.Redirect, HttpStatusCode.Forbidden, HttpStatusCode.PartialContent })
             {
@@ -82,9 +107,46 @@ internal static partial class Checks
         }
         Expect(asset is { Version: "1.10", Id: 13, Name: "Lefty-v1.10-win-x64.zip" } &&
             Parse(json, true)?.Id == 12, "match newer standard and Lite updates numerically");
-        Expect(Parse(json.Replace("v1.10", "v1.9")) == null &&
-            Parse(json.Replace("v1.10", "v1.9.0")) == null &&
-            Parse(json.Replace("v1.10", "v1.8.99")) == null, "reject same version and downgrade");
+        Expect(Parse(json.Replace("v1.10", "v1.9"))?.Version == "1.9" &&
+            Parse(json.Replace("v1.10", "v1.9.0"))?.Version == "1.9.0" &&
+            Parse(json.Replace("v1.10", "v1.8.99")) == null, "allow same-version downloads but never downgrade");
+        string catalog = $$"""
+            [{"tag_name":"v1.10","published_at":"2026-12-17T09:04:53Z","assets":[
+              {"name":"Lefty-v1.10-win-x64.zip","state":"uploaded","size":{{bytes.Length}},"digest":"sha256:{{hash}}",
+               "browser_download_url":"https://example.invalid/ignore"}]}]
+            """;
+        var same = new Version(1, 10, 0, 0);
+        ReleaseAsset? FromSite(string data) => ReleaseClient.ParseCatalog(Encoding.UTF8.GetBytes(data), same, false);
+        Expect(FromSite(catalog) is { FromCatalog: true, PublicTag: "v1.10", Id: 0 } &&
+            FromSite(catalog.Replace("v1.10", "v1.9")) == null &&
+            FromSite(catalog.Replace("win-x64.zip", "win-x64-lite.zip")) == null,
+            "site fallback keeps the requested edition and never offers older versions");
+        foreach (var invalid in new[] { catalog.Replace(hash, "bad"), catalog.Replace("uploaded", "invalid") })
+        {
+            bool refused = false;
+            try { refused = FromSite(invalid) == null; } catch (InvalidDataException) { refused = true; }
+            Expect(refused, "unverified website metadata cannot produce a download");
+        }
+        using (var simulated = new HttpClient(new UpdateHandler(request =>
+        {
+            if (request.RequestUri!.Host == "api.github.com") throw new HttpRequestException();
+            Expect(request.RequestUri.AbsoluteUri == "https://lefty.zuo.dpdns.org/downloads.json" &&
+                request.Headers.Authorization == null, "catalog request uses the official site without credentials");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(catalog) };
+        })))
+        {
+            var item = await ReleaseClient.CheckAsync(simulated, same, false, default);
+            Expect(item == FromSite(catalog), "an unreachable GitHub API still offers the catalog copy");
+            using var output = new MemoryStream();
+            using var attachment = new HttpClient(new UpdateHandler(request =>
+            {
+                Expect(request.RequestUri?.AbsoluteUri == "https://github.com/AlexZander-666/Lefty/releases/download/v1.10/Lefty-v1.10-win-x64.zip",
+                    "website metadata cannot override the official GitHub origin");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            }));
+            await ReleaseClient.ReadPublicAttachmentAsync(attachment, item!, output, null, default);
+            Expect(output.ToArray().SequenceEqual(bytes), "GitHub browser attachment works without the API");
+        }
         Expect(Parse(json.Replace("1.10", "1.9.1").Replace("\"v1.9.1\"", "\"1.9.1\""))?.Id == 13,
             "accept patch update with optional v prefix");
         Expect(Invalid("{}") && Invalid("bad") && Invalid("null") && Parse(json.Replace("false", "true")) == null &&

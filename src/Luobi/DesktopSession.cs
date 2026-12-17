@@ -105,10 +105,6 @@ internal sealed class DesktopSession : IDisposable
             case Feature.VoiceSettings: OpenVoiceSettings(); break;
             case Feature.Tutorial: OpenTutorial(); break;
             case Feature.Updates: OpenUpdates(); break;
-            case Feature.ImageTools:
-                Workbench.BeginScan(Map.Enabled(Feature.Scan) ? CaptureMode.Region :
-                    Map.Enabled(Feature.Scroll) ? CaptureMode.Scroll : CaptureMode.Record, quick);
-                break;
             case Feature.More:
                 ShowDesk();
                 Workbench.RunFeature(feature);
@@ -516,6 +512,8 @@ internal sealed class DesktopSession : IDisposable
             case Feature.ResetAppearance:
                 if (!Map.Enabled(f)) return;
                 ShowDesk();
+                Workbench.RestoreHomeDefaults();
+                editor?.RestoreHomeDefaults(Map);
                 Workbench.SaveAppearance(profile with { Current = Appearance.Default with { English = profile.Current.English } });
                 break;
         }
@@ -704,15 +702,16 @@ internal sealed class DesktopSession : IDisposable
 
     internal bool TrayMenuLoaded => tray.Menu != null;
 
-    private sealed class TrayColors(bool dark, bool gray) : Forms.ProfessionalColorTable
+    private sealed class TrayColors(bool dark, bool ivory) : Forms.ProfessionalColorTable
     {
         private static System.Drawing.Color Tone(int v) => System.Drawing.Color.FromArgb(v, v, v);
-        public override System.Drawing.Color ToolStripDropDownBackground => Tone(dark ? 35 : gray ? 235 : 255);
+        public override System.Drawing.Color ToolStripDropDownBackground => ivory
+            ? System.Drawing.Color.FromArgb(247,243,232) : Tone(dark ? 35 : 255);
         public override System.Drawing.Color ImageMarginGradientBegin => ToolStripDropDownBackground;
         public override System.Drawing.Color ImageMarginGradientMiddle => ToolStripDropDownBackground;
         public override System.Drawing.Color ImageMarginGradientEnd => ToolStripDropDownBackground;
-        public override System.Drawing.Color MenuBorder => Tone(dark ? 70 : 194);
-        public override System.Drawing.Color MenuItemSelected => Tone(dark ? 66 : gray ? 205 : 226);
+        public override System.Drawing.Color MenuBorder => ivory ? System.Drawing.Color.FromArgb(213,205,187) : Tone(dark ? 70 : 194);
+        public override System.Drawing.Color MenuItemSelected => ivory ? System.Drawing.Color.FromArgb(236,230,215) : Tone(dark ? 66 : 226);
         public override System.Drawing.Color MenuItemBorder => MenuItemSelected;
         public override System.Drawing.Color SeparatorDark => MenuBorder;
         public override System.Drawing.Color SeparatorLight => ToolStripDropDownBackground;
@@ -737,7 +736,8 @@ internal sealed class DesktopSession : IDisposable
             var colors = new TrayColors(profile.Current.Dark, profile.Current.Ivory);
             menu.Renderer = new Forms.ToolStripProfessionalRenderer(colors) { RoundedEdges = false };
             menu.BackColor = colors.ToolStripDropDownBackground;
-            menu.ForeColor = profile.Current.Dark ? System.Drawing.Color.WhiteSmoke : System.Drawing.Color.FromArgb(32,32,32);
+            menu.ForeColor = profile.Current.Dark ? System.Drawing.Color.WhiteSmoke :
+                profile.Current.Ivory ? System.Drawing.Color.FromArgb(48,45,38) : System.Drawing.Color.FromArgb(32,32,32);
         }
         menu.Items.Add(new Forms.ToolStripLabel(tray.Text) { Name = "InstalledEdition" });
         menu.Items.Add(new Forms.ToolStripSeparator());

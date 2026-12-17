@@ -210,8 +210,8 @@ internal partial class Tour : Window
                 (Shortcut(Feature.Appearance) is { Length: > 0 } appearance
                     ? L($"按 {appearance} 打开「{ToolName(Feature.Appearance)}」。", $"Press {appearance} for {ToolName(Feature.Appearance)}. ")
                     : L($"点工作台的「{WorkspaceTool(Feature.Appearance)}」。", $"Click {WorkspaceTool(Feature.Appearance)} in the workspace. ")) +
-                L($"选择语言和主题（明亮、暗黑或浅灰）后点 ✓ 应用。在「{WithKey(Feature.Favorites)}」中标星，在「{WithKey(Feature.Shortcuts)}」中设置或清空快捷键。",
-                  $"Choose a language and theme (Light, Dark or Gray), then click ✓ to apply. Star tools in {WithKey(Feature.Favorites)}. Edit keys in {WithKey(Feature.Shortcuts)}.")),
+                L($"选择语言和主题（明亮、暗黑或米白）后点 ✓ 应用。在「{WithKey(Feature.Favorites)}」中标星，在「{WithKey(Feature.Shortcuts)}」中设置或清空快捷键。",
+                  $"Choose a language and theme (Light, Dark or Ivory), then click ✓ to apply. Star tools in {WithKey(Feature.Favorites)}. Edit keys in {WithKey(Feature.Shortcuts)}.")),
             _ => throw new ArgumentOutOfRangeException(nameof(page))
         };
     }

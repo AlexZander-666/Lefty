@@ -24,7 +24,8 @@ internal static partial class Checks
         var window = new Window { Content = host };
         try
         {
-            foreach (var style in new[] { Appearance.Default, Appearance.Default with { Dark = true } })
+            foreach (var style in new[] { Appearance.Default, Appearance.Default with { Dark = true },
+                Appearance.Default with { Ivory = true } })
             {
                 Palette.Apply(window,style);
                 host.Measure(new Size(200,260));
@@ -109,7 +110,7 @@ internal static partial class Checks
                 label == (string)button.Content && AutomationProperties.GetName(button) == label;
             Expect(Symbol(studio.Reset) && Symbol(studio.LightMode) && Symbol(studio.DarkMode) &&
                 Symbol(studio.IvoryMode) && Symbol(studio.Apply) && Symbol(studio.Cancel) &&
-                studio.IvoryMode.Content is "浅灰", "theme and action icons have Chinese tooltips and accessible names");
+                studio.IvoryMode.Content is "米白", "theme and action icons have Chinese tooltips and accessible names");
             Expect(studio.Result == initial && studio.Apply.IsEnabled && !studio.AllowDrop &&
                 studio.Title == "左助 · 皮肤" && studio.TypingPreview.IsVisible, "legacy shape opens with a static preview");
             Expect(studio.FindName("Hex") == null && studio.FindName("ColorsRow") == null &&
@@ -122,8 +123,11 @@ internal static partial class Checks
             await Render("editor-en", normalWidth, normalHeight);
             EnglishSurface(studio, "editor-en");
             Expect(studio.Result == (initial with { English = true, Ivory = true }) && studio.Apply.Content is "Apply" &&
-                studio.Title == "Lefty · Make It Mine" && studio.Apply.IsEnabled, "language and gray leave old profiles intact");
-            Expect(studio.IvoryMode.Content is "Gray" && Symbol(studio.Reset) && Symbol(studio.LightMode) &&
+                studio.Title == "Lefty · Make It Mine" && studio.Apply.IsEnabled &&
+                ((SolidColorBrush)studio.Preview.Background).Color == Color.FromRgb(231,225,209),
+                "language and ivory preview preserve the old profile");
+            CheckThemePalette(studio, studio.Result);
+            Expect(studio.IvoryMode.Content is "Ivory" && Symbol(studio.Reset) && Symbol(studio.LightMode) &&
                 Symbol(studio.DarkMode) && Symbol(studio.IvoryMode) && Symbol(studio.Apply) && Symbol(studio.Cancel),
                 "switching languages refreshes accessible names and icon tooltips immediately");
             Click(studio.Chinese);

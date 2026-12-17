@@ -14,7 +14,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Luobi;
 
-internal sealed record ReleaseAsset(string Version, string Name, long Size, long Id, string Digest, string? PublicTag = null);
+internal sealed record ReleaseAsset(string Version, string Name, long Size, long Id, string Digest, string? PublicTag = null,
+    bool FromCatalog = false);
 
 internal static class ReleaseClient
 {
@@ -29,17 +30,63 @@ internal static class ReleaseClient
     internal static string CurrentVersion => Current.ToString(Current.Build > 0 ? 3 : 2);
 
     private sealed record Release(string? TagName, bool? Draft, bool? Prerelease, Item?[]? Assets);
-    private sealed record Item(string? Name, long Size, long Id, string? Digest);
+    private sealed record Item(string? Name, long Size, long Id, string? Digest, string? State);
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
-    internal static Task<ReleaseAsset?> CheckAsync(bool lite, CancellationToken token) => Task.Run(async () =>
+    private const int MetadataLimit = 4 * 1024 * 1024;
+    internal static Task<ReleaseAsset?> CheckAsync(bool lite, CancellationToken token) =>
+        Task.Run(() => CheckAsync(Public, Current, lite, token), token);
+
+    internal static async Task<ReleaseAsset?> CheckAsync(HttpClient client, Version current, bool lite, CancellationToken token)
     {
         using var json = new MemoryStream();
-        bool anonymous = await RequestAsync(null, json, 4 * 1024 * 1024, null, token);
-        return Parse(json.ToArray(), Current, lite, anonymous);
-    }, token);
+        bool restricted = false;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            if (await TryPublicAsync(client, null, json, MetadataLimit, null, timeout.Token))
+                return Parse(json.ToArray(), current, lite, publicListing: true);
+            restricted = true;
+        }
+        catch (HttpRequestException) { }
+        catch (HttpIOException) { }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
 
-    internal static ReleaseAsset? Parse(byte[] json, Version current, bool lite, bool publicListing = false)
+        // Never forward a signed URL, credentials or partial API response to the public catalog.
+        token.ThrowIfCancellationRequested();
+        json.SetLength(0);
+        using var fallback = CancellationTokenSource.CreateLinkedTokenSource(token);
+        fallback.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://lefty.zuo.dpdns.org/downloads.json");
+            request.Headers.UserAgent.ParseAdd("Lefty/" + CurrentVersion);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, fallback.Token);
+            response.EnsureSuccessStatusCode();
+            if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > MetadataLimit)
+                throw new InvalidDataException();
+            await using var stream = await response.Content.ReadAsStreamAsync(fallback.Token);
+            await ReceiveAsync(stream, json, MetadataLimit, null, fallback.Token);
+            return ParseCatalog(json.ToArray(), current, lite) ?? throw new InvalidDataException();
+        }
+        catch (HttpRequestException) when (restricted)
+        {
+            json.SetLength(0);
+            try { await RequestWithCliAsync(null, json, MetadataLimit, null, fallback.Token, false); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
+            return Parse(json.ToArray(), current, lite);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
+    }
+
+    internal static ReleaseAsset? ParseCatalog(byte[] json, Version current, bool lite) =>
+        Parse(json, current, lite, publicListing: true, catalog: true);
+
+    private static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
+    internal static bool IsCurrent(ReleaseAsset asset) => Normalize(Version.Parse(asset.Version)) == Normalize(Current);
+
+    internal static ReleaseAsset? Parse(byte[] json, Version current, bool lite, bool publicListing = false, bool catalog = false)
     {
         Release?[] releases;
         try { releases = JsonSerializer.Deserialize<Release?[]>(json, Options) ?? throw new InvalidDataException(); }
@@ -47,7 +94,6 @@ internal static class ReleaseClient
 
         // Native, macOS, Full and Lite are published independently. Choose by
         // numeric version and exact file name, never by publication order.
-        static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
         var installed = Normalize(current);
         Version? best = null;
         string? number = null;
@@ -55,14 +101,14 @@ internal static class ReleaseClient
         Item? item = null;
         foreach (var release in releases)
         {
-            if (release is not { Draft: bool draft, Prerelease: bool prerelease, TagName: string tag })
+            if (release is not { TagName: string tag } || !catalog && (release.Draft == null || release.Prerelease == null))
                 throw new InvalidDataException();
-            if (draft || prerelease) continue;
+            if (release.Draft == true || release.Prerelease == true) continue;
             string value = tag.StartsWith('v') ? tag[1..] : tag;
             if (!Version.TryParse(value, out var version) || version.Revision >= 0 || version.ToString() != value)
                 continue;
             version = Normalize(version);
-            if (version <= installed || version < best) continue;
+            if (version < installed || version < best) continue;
             string name = $"Lefty-v{value}-win-x64{(lite ? "-lite" : "")}.zip";
             var matches = release.Assets?.Where(a => a?.Name == name).ToArray() ?? throw new InvalidDataException();
             if (matches.Length == 0) continue;
@@ -75,16 +121,28 @@ internal static class ReleaseClient
         }
 
         if (number == null) return null;
-        if (item is not { Name: string file, Id: > 0, Size: > 0 and <= 1_073_741_824, Digest: { Length: 71 } digest } ||
+        if (item is not { Name: string file, Size: > 0 and <= 1_073_741_824, Digest: { Length: 71 } digest } ||
+            (catalog ? item.State != "uploaded" : item.Id <= 0) ||
             !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(char.IsAsciiHexDigit))
             throw new InvalidDataException();
-        return new ReleaseAsset(number, file, item.Size, item.Id, digest[7..], publicTag);
+        return new ReleaseAsset(number, file, item.Size, catalog ? 0 : item.Id, digest[7..], publicTag, catalog);
     }
 
     internal static Task DownloadAsync(ReleaseAsset asset, string destination, IProgress<double> progress,
         CancellationToken token) => Task.Run(async () =>
     {
-        await SaveAsync(asset, destination, (file, cancel) =>
+        if (asset.FromCatalog)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMinutes(15));
+            try
+            {
+                await SaveAsync(asset, destination, (file, cancel) =>
+                    ReadPublicAttachmentAsync(Public, asset, file, progress, cancel), timeout.Token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
+        }
+        else await SaveAsync(asset, destination, (file, cancel) =>
             RequestAsync(asset.Id, file, asset.Size, progress, cancel), token);
         progress.Report(1);
     }, token);
@@ -103,26 +161,56 @@ internal static class ReleaseClient
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
     }, token);
 
-    internal static async Task ReadMirrorAsync(HttpClient client, ReleaseAsset asset, Stream output,
-        IProgress<double>? progress, CancellationToken token)
+    private static string PublicAttachment(ReleaseAsset asset)
     {
-        // Only a public C# release can be named on the mirror. Do not forward signed
-        // URLs, follow redirects, use the CLI, or silently change sources on failure.
         if (asset.PublicTag is not string tag || !Version.TryParse(asset.Version, out var number) ||
             number.Revision >= 0 || number.ToString() != asset.Version ||
             (tag != asset.Version && tag != "v" + asset.Version) ||
             (asset.Name != $"Lefty-v{asset.Version}-win-x64.zip" &&
              asset.Name != $"Lefty-v{asset.Version}-win-x64-lite.zip")) throw new InvalidDataException();
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Mirror}{Page}/download/{tag}/{asset.Name}");
-        request.Headers.UserAgent.ParseAdd("Lefty/" + CurrentVersion);
-        request.Headers.Accept.ParseAdd("application/octet-stream");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-        if (response.StatusCode != HttpStatusCode.OK ||
-            response.Content.Headers.ContentLength is long size && size != asset.Size)
-            throw new InvalidDataException();
-        await using var input = await response.Content.ReadAsStreamAsync(token);
-        await ReceiveAsync(input, output, asset.Size, progress, token);
+        return $"{Page}/download/{tag}/{asset.Name}";
+    }
+
+    internal static async Task ReadPublicAttachmentAsync(HttpClient client, ReleaseAsset asset, Stream output,
+        IProgress<double>? progress, CancellationToken token)
+    {
+        if (!await ReadGitHubAsync(client, new Uri(PublicAttachment(asset)), true, output, asset.Size, progress, token))
+            throw new HttpRequestException();
+    }
+
+    internal static async Task ReadMirrorAsync(HttpClient client, ReleaseAsset asset, Stream output,
+        IProgress<double>? progress, CancellationToken token)
+    {
+        // No signed URLs, credentials, redirects or silent source changes on the mirror.
+        string url = Mirror + PublicAttachment(asset);
+        for (int attempt = 0; ; attempt++)
+        {
+            long offset = output.Position;
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.UserAgent.ParseAdd("Lefty/" + CurrentVersion);
+            request.Headers.Accept.ParseAdd("application/octet-stream");
+            if (offset > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(offset, null);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+            var range = response.Content.Headers.ContentRange;
+            if (response.Content.Headers.ContentLength is long size && size != asset.Size - offset ||
+                (offset == 0 ? response.StatusCode != HttpStatusCode.OK :
+                    response.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
+                    range.From != offset || range.To != asset.Size - 1 || range.Length != asset.Size))
+                throw new InvalidDataException();
+            await using var input = await response.Content.ReadAsStreamAsync(token);
+            try
+            {
+                await ReceiveAsync(input, output, asset.Size, progress, token);
+                if (output.Position == asset.Size) return;
+            }
+            catch (HttpIOException ex) when (ex.HttpRequestError == HttpRequestError.ResponseEnded &&
+                output.Position > offset && output.Position < asset.Size) { }
+            // Resume only an interrupted transfer that made progress. SaveAsync
+            // still verifies the complete file against the release digest.
+            if (attempt >= 2 || output.Position == offset) throw new HttpRequestException("Incomplete response.");
+            await Task.Delay(300 * (attempt + 1), token);
+        }
     }
 
     [DllImport("shell32.dll", ExactSpelling = true)]
@@ -219,22 +307,26 @@ internal static class ReleaseClient
 
     // Only an access or quota response from the original API may use the
     // signed-in CLI. Never pass a redirected URL or credentials to a helper.
-    internal static async Task<bool> TryPublicAsync(HttpClient client, long? id, Stream output, long limit,
-        IProgress<double>? progress, CancellationToken token, bool latest = false)
+    internal static Task<bool> TryPublicAsync(HttpClient client, long? id, Stream output, long limit,
+        IProgress<double>? progress, CancellationToken token, bool latest = false) =>
+        ReadGitHubAsync(client, new Uri("https://api.github.com/" + Resource(id, latest)), id.HasValue,
+            output, limit, progress, token);
+
+    private static async Task<bool> ReadGitHubAsync(HttpClient client, Uri url, bool attachment, Stream output, long limit,
+        IProgress<double>? progress, CancellationToken token)
     {
-        var url = new Uri("https://api.github.com/" + Resource(id, latest));
         for (int hop = 0; hop <= 3; hop++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.UserAgent.ParseAdd("Lefty/" + CurrentVersion);
-            request.Headers.Accept.ParseAdd(id.HasValue ? "application/octet-stream" : "application/vnd.github+json");
+            request.Headers.Accept.ParseAdd(attachment ? "application/octet-stream" : "application/vnd.github+json");
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (hop == 0 && response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                 or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests) return false;
             if (response.StatusCode is HttpStatusCode.Found or HttpStatusCode.MovedPermanently or
                 HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
             {
-                if (!id.HasValue || response.Headers.Location is not { IsAbsoluteUri: true } next ||
+                if (!attachment || response.Headers.Location is not { IsAbsoluteUri: true } next ||
                     next.Scheme != Uri.UriSchemeHttps || !next.IsDefaultPort || next.UserInfo.Length != 0 ||
                     next.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"
                         or "github-releases.githubusercontent.com")) throw new InvalidDataException();

@@ -57,15 +57,22 @@ internal partial class UpdateWindow : Window
         {
             asset = null;
             savedFolder = null;
-            Message.Text = L("正在 GitHub 上检查 Windows 更新包…", "Checking GitHub for updates to this edition…");
+            Message.Text = L("正在检查可用版本…", "Checking available releases…");
             var result = await check(lite, token);
             token.ThrowIfCancellationRequested();
             asset = result;
-            Message.Text = asset == null
-                ? L(lite ? "Windows 精简版暂无新版。" : "Windows 完整版暂无新版。", "No newer release is available for this Windows edition.")
-                : L($"发现新版 {asset.Version}。\n校验 SHA-256 后保存到「下载」。",
-                    $"Version {asset.Version} is available.\nThe verified ZIP will be saved to Downloads.") +
-                  $"\n{asset.Name}  ·  {asset.Size / 1048576.0:0.##} MiB";
+            if (asset == null)
+            {
+                Message.Text = L("暂无同版或更高版本的安装包。", "No matching package at this version or later.");
+                return;
+            }
+            string version = asset.FromCatalog
+                ? L($"官网目录版本 {asset.Version}", $"Website catalog version {asset.Version}")
+                : ReleaseClient.IsCurrent(asset)
+                    ? L("已是最新版，可重新下载。", "Up to date. Download again below.")
+                    : L($"发现新版 {asset.Version}。", $"Version {asset.Version} is available.");
+            Message.Text = version + "\n" + L("校验 SHA-256 后保存到「下载」。", "Verified ZIPs are saved to Downloads.") +
+                $"\n{asset.Name}  ·  {asset.Size / 1048576.0:0.##} MiB";
         });
 
     private async void PrimaryClick(object sender, RoutedEventArgs e)

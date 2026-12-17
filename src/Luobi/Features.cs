@@ -33,7 +33,7 @@ internal static class Features
     internal static bool Available(Feature f) => f switch
     {
         Feature.Translate => TranslationAvailable,
-        Feature.Uninstall => false, // Legacy profile value only. Keep subsequent numeric IDs stable.
+        Feature.Uninstall or Feature.ImageTools => false, // Keep legacy profile IDs stable.
         Feature.Mold => MoldAvailable,
         Feature.Copy or Feature.Follow or Feature.Drag or Feature.Logo => false,
         Feature.MinerU => MinerUAvailable,
@@ -51,17 +51,17 @@ internal static class Features
     // Simulate is the temporary confirmation binding for StartTyping, never a second entry point.
     internal static readonly Feature[] Defaults =
     [
-        Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate, Feature.StartTyping, Feature.Simulate,
-        Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Search, Feature.Favorites,
-        Feature.Shortcuts
+        Feature.Avatar, Feature.Voice, Feature.Pin, Feature.Entry, Feature.FileSearch,
+        Feature.Translate, Feature.Scan, Feature.StartTyping, Feature.LinkDownload, Feature.Favorites,
+        Feature.Shortcuts, Feature.Simulate
     ];
     internal static readonly Feature[] MenuOrder =
     [
-        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.ImageTools, Feature.Save, Feature.LinkDownload, Feature.Avatar,
+        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.Save, Feature.LinkDownload, Feature.Avatar,
         Feature.Trick, Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.ClearRecent
     ];
-    internal static bool DefaultHeader(Feature f) => f is Feature.FileSearch or Feature.Appearance
-        or Feature.Pin or Feature.Translate or Feature.StartTyping;
+    internal static bool DefaultHeader(Feature f) => f is Feature.Avatar or Feature.Voice
+        or Feature.Pin or Feature.Entry or Feature.FileSearch;
     internal static bool Placeable(Feature f) => CanPin(f) && !IsCapture(f)
         && f is not (Feature.More or Feature.Desk or Feature.CopyNote or Feature.Simulate);
 
@@ -73,7 +73,7 @@ internal static class Features
         Feature.Simulate => KeyScope.Confirm,
         Feature.Voice or Feature.Save or Feature.Appearance or Feature.Pin or
         Feature.Search or Feature.StartTyping or Feature.VoiceSettings or
-        Feature.ImageTools or Feature.More or Feature.Tutorial or Feature.Updates or Feature.ResetAppearance or
+        Feature.More or Feature.Tutorial or Feature.Updates or Feature.ResetAppearance or
         Feature.Favorites or Feature.Shortcuts or Feature.Translate or Feature.FileSearch => KeyScope.Both,
         Feature.OpenDesk => KeyScope.Quick,
         Feature.CopyNote or Feature.ClearRecent => KeyScope.History,
@@ -127,7 +127,6 @@ internal static class Features
             Feature.Search => ("搜它", "Look It Up"),
             Feature.StartTyping => ("不让粘贴？", "Type for Me"),
             Feature.VoiceSettings => ("语音设置", "Voice Settings"),
-            Feature.ImageTools => ("拍点啥", "Screen Grabs"),
             Feature.Scroll => ("一截到底", "The Long Shot"),
             Feature.Record => ("开录", "Roll Camera"),
             Feature.PinCapture => ("贴这儿", "Stick It Here"),
@@ -212,7 +211,7 @@ internal static class Features
             Feature.Tutorial => ("新手教程", "Getting started"),
             Feature.Help => ("使用指南", "Help"),
             Feature.Updates => ("检查更新…", "Check for updates…"),
-            Feature.ResetAppearance => ("恢复默认外观", "Restore default appearance"),
+            Feature.ResetAppearance => ("恢复默认布局和外观", "Restore default layout and appearance"),
             Feature.CopyNote => ("复制所选记录", "Copy selected note"),
             Feature.ClearRecent => ("清空最近记录", "Clear recent notes"),
             Feature.Favorites => ("功能", "Features"),

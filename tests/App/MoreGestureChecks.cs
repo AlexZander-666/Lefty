@@ -29,7 +29,12 @@ internal static partial class Checks
         }
         try
         {
-            var map = KeyMap.Default;
+            // Keep Save in the fifth slot. The second and fourth rows will be
+            // moved out of the menu before the final ordinary-click check.
+            var map = KeyMap.Default with
+            {
+                MoreOrder = [Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.Appearance, Feature.Save, Feature.Search]
+            };
             panel.Shortcuts = map;
             panel.UpdateShortcutHints();
             panel.Editor.Text = "synthetic note";

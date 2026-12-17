@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 
-private enum UpdateFailure: Error { case invalid, missingCLI, unavailable, exists }
+enum UpdateFailure: Error { case invalid, missingCLI, unavailable, exists, staleCatalog }
 
 enum MacUpdateSource: Int, CaseIterable {
     case mirror, github
@@ -18,10 +18,13 @@ enum MacUpdateSource: Int, CaseIterable {
         switch self {
         case .mirror:
             guard let package else { throw UpdateFailure.invalid }
-            address = "https://gh-proxy.com/https://github.com/\(ReleaseRequest.repository)/releases/download/\(package.tag)/\(package.name)"
+            address = "https://gh-proxy.com/" + package.publicAddress
         case .github:
-            let endpoint = package.map { "/assets/\($0.id)" } ?? "?per_page=50"
-            address = "https://api.github.com/repos/\(ReleaseRequest.repository)/releases\(endpoint)"
+            if let package, package.origin == .catalog {
+                address = package.publicAddress
+            } else {
+                address = try "https://api.github.com/" + ReleaseRequest.apiPath(for: package)
+            }
         }
         guard let url = URL(string: address) else { throw UpdateFailure.invalid }
         return url
@@ -29,23 +32,32 @@ enum MacUpdateSource: Int, CaseIterable {
 }
 
 struct MacUpdate {
+    enum Origin { case github, catalog }
+    let origin: Origin
+    let sameVersion: Bool
     let tag: String
-    let id: Int64
+    let id: Int64?
     let name: String
     let size: Int64
     let digest: String
+    fileprivate var publicAddress: String {
+        "https://github.com/\(ReleaseRequest.repository)/releases/download/\(tag)/\(name)"
+    }
 
     private struct Asset: Decodable {
-        let id: Int64
+        let id: Int64?
         let name: String
         let size: Int64
         let digest: String?
         let state: String?
     }
 
-    private init(tag: String, asset: Asset, digest: String) {
+    private init(tag: String, asset: Asset, digest: String, origin: Origin, sameVersion: Bool) {
+        self.origin = origin
+        self.sameVersion = sameVersion
         self.tag = tag
-        self.id = asset.id
+        // A public catalog never chooses a GitHub API resource or an authenticated path.
+        self.id = origin == .github ? asset.id : nil
         self.name = asset.name
         self.size = asset.size
         self.digest = digest
@@ -53,8 +65,9 @@ struct MacUpdate {
 
     private struct Release: Decodable {
         let tag_name: String
-        let draft: Bool
-        let prerelease: Bool
+        let draft: Bool?
+        let prerelease: Bool?
+        let published_at: String?
         let assets: [Asset]
     }
 
@@ -69,43 +82,49 @@ struct MacUpdate {
         return numbers
     }
 
-    static func available(in data: Data, current: String) throws -> MacUpdate? {
+    static func available(in data: Data, current: String, origin: Origin = .github) throws -> MacUpdate? {
         // Windows and Mac are released independently. GitHub's "latest" can
         // point at a Windows-only tag even when a newer Mac build exists.
-        if let releases = try? JSONDecoder().decode([Release].self, from: data) {
-            let installed = try components(current)
-            var best: (numbers: [Int], release: Release)?
-            var ambiguous = false
-            for release in releases where !release.draft && !release.prerelease {
-                let tag = release.tag_name
-                let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-                guard let numbers = try? components(version),
-                      release.assets.contains(where: { $0.name == "Lefty-v\(version)-macos-universal.zip" }),
-                      installed.lexicographicallyPrecedes(numbers) else { continue }
-                if best?.numbers == numbers { ambiguous = true; continue }
-                guard (best?.numbers ?? installed).lexicographicallyPrecedes(numbers) else { continue }
-                best = (numbers, release)
-                ambiguous = false
-            }
-            guard let best else { return nil }
-            guard !ambiguous else { throw UpdateFailure.invalid }
-            return try verified(best.release, current: current)
+        let decoder = JSONDecoder()
+        let releases: [Release]
+        if let rows = try? decoder.decode([Release].self, from: data) {
+            releases = rows
+        } else if origin == .github, let one = try? decoder.decode(Release.self, from: data) {
+            releases = [one]
+        } else {
+            throw UpdateFailure.invalid
         }
-        let release = try JSONDecoder().decode(Release.self, from: data)
-        return try verified(release, current: current)
-    }
-
-    private static func verified(_ release: Release, current: String) throws -> MacUpdate? {
-        guard !release.draft, !release.prerelease else { throw UpdateFailure.invalid }
-        let tag = release.tag_name
-        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-        guard try components(current).lexicographicallyPrecedes(components(version)) else { return nil }
-        let matches = release.assets.filter { $0.name == "Lefty-v\(version)-macos-universal.zip" }
-        guard matches.count == 1, let asset = matches.first, asset.state == "uploaded", asset.id > 0, asset.size > 0,
+        let installed = try components(current)
+        var best: (numbers: [Int], release: Release, name: String)?
+        var ambiguous = false
+        let dates = ISO8601DateFormatter()
+        for release in releases {
+            if origin == .github && (release.draft == nil || release.prerelease == nil) { throw UpdateFailure.invalid }
+            guard release.draft != true, release.prerelease != true else { continue }
+            let tag = release.tag_name
+            let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            let name = "Lefty-v\(version)-macos-universal.zip"
+            guard let numbers = try? components(version), !numbers.lexicographicallyPrecedes(installed),
+                  release.assets.contains(where: { $0.name == name }) else { continue }
+            if let existing = best {
+                if existing.numbers == numbers { ambiguous = true; continue }
+                guard existing.numbers.lexicographicallyPrecedes(numbers) else { continue }
+            }
+            best = (numbers, release, name)
+            ambiguous = false
+        }
+        guard let best else { return nil }
+        if origin == .catalog {
+            guard let date = best.release.published_at, dates.date(from: date) != nil else { throw UpdateFailure.invalid }
+        }
+        let matches = best.release.assets.filter { $0.name == best.name }
+        guard !ambiguous, matches.count == 1, let asset = matches.first, asset.state == "uploaded",
+              origin == .catalog || (asset.id ?? 0) > 0, asset.size > 0,
               asset.size <= 1_073_741_824, let digest = asset.digest, digest.hasPrefix("sha256:"),
               digest.utf8.count == 71, digest.dropFirst(7).allSatisfy({ $0.isASCII && $0.isHexDigit })
         else { throw UpdateFailure.invalid }
-        return MacUpdate(tag: tag, asset: asset, digest: digest)
+        return MacUpdate(tag: best.release.tag_name, asset: asset, digest: digest,
+                         origin: origin, sameVersion: installed == best.numbers)
     }
 
     // Only publish a complete, verified ZIP. Stage on the same volume, outside Downloads.
@@ -161,19 +180,68 @@ final class UpdateRedirectPolicy: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private enum ReleaseRequest {
+enum ReleaseRequest {
     static let repository = "AlexZander-666/Lefty"
+    static let catalogAddress = "https://lefty.zuo.dpdns.org/downloads.json"
     enum Response { case checked(MacUpdate?), saved(URL) }
+
+    static func apiPath(for package: MacUpdate?) throws -> String {
+        let path = "repos/\(repository)/releases"
+        guard let package else { return path + "?per_page=50" }
+        guard package.origin == .github, let id = package.id, id > 0 else { throw UpdateFailure.invalid }
+        return path + "/assets/\(id)"
+    }
+
+    static func mayUseCatalog(after error: Error, package: MacUpdate?) -> Bool {
+        guard package == nil else { return false }
+        switch error {
+        case UpdateFailure.unavailable, UpdateFailure.missingCLI: return true
+        case let network as URLError:
+            return [.timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+                    .dnsLookupFailed, .notConnectedToInternet, .resourceUnavailable].contains(network.code)
+        default: return false
+        }
+    }
 
     static func run(_ process: Process, current: String, package: MacUpdate?, source: MacUpdateSource) async throws -> Response {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = package == nil ? 30 : 900
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
+        do {
+            return try await request(session, process, current: current, package: package, source: source)
+        } catch {
+            guard source == .github, mayUseCatalog(after: error, package: package) else { throw error }
+            try Task.checkCancellation()
+            return try await catalog(session, current: current)
+        }
+    }
+
+    private static func catalog(_ session: URLSession, current: String) async throws -> Response {
+        guard let url = URL(string: catalogAddress) else { throw UpdateFailure.invalid }
+        var request = URLRequest(url: url)
+        request.setValue("Lefty", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        let (file, response) = try await session.download(for: request, delegate: UpdateRedirectPolicy())
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse, http.url == url, http.statusCode == 200,
+              http.mimeType?.lowercased() == "application/json",
+              let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, (1...1_048_576).contains(size)
+        else { throw UpdateFailure.invalid }
+        guard let package = try MacUpdate.available(in: Data(contentsOf: file), current: current, origin: .catalog)
+        else { throw UpdateFailure.staleCatalog }
+        return .checked(package)
+    }
+
+    private static func request(_ session: URLSession, _ process: Process, current: String,
+                                package: MacUpdate?, source: MacUpdateSource) async throws -> Response {
         var url = try source.url(for: package)
         for hop in 0...3 {
             try Task.checkCancellation()
@@ -185,7 +253,7 @@ private enum ReleaseRequest {
             defer { try? FileManager.default.removeItem(at: file) }
             try Task.checkCancellation()
             guard let http = response as? HTTPURLResponse else { throw UpdateFailure.unavailable }
-            if source == .github && hop == 0 && [401, 403, 404, 429].contains(http.statusCode) {
+            if source == .github && hop == 0 && package?.origin != .catalog && [401, 403, 404, 429].contains(http.statusCode) {
                 return try signedIn(process, current: current, package: package)
             }
             if [301, 302, 303, 307, 308].contains(http.statusCode) {
@@ -218,9 +286,9 @@ private enum ReleaseRequest {
             throw UpdateFailure.missingCLI
         }
         process.executableURL = URL(fileURLWithPath: gh)
-        let endpoint = package.map { "/assets/\($0.id)" } ?? "?per_page=50"
+        let endpoint = try apiPath(for: package)
         let accept = package == nil ? "application/vnd.github+json" : "application/octet-stream"
-        process.arguments = ["api", "--hostname", "github.com", "repos/\(repository)/releases\(endpoint)", "-H", "Accept: \(accept)"]
+        process.arguments = ["api", "--hostname", "github.com", endpoint, "-H", "Accept: \(accept)"]
         var env = ProcessInfo.processInfo.environment
         env["GH_PROMPT_DISABLED"] = "1"
         env["GH_NO_UPDATE_NOTIFIER"] = "1"
@@ -358,8 +426,10 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
     func offer(_ update: MacUpdate) {
         package = update
         let size = update.size < 100_000 ? "\(update.size) B" : String(format: "%.1f MB", Double(update.size) / 1_000_000)
-        display(style.l("发现新版本。下载并校验后保存在「下载」文件夹，不会自动安装。",
-                        "Update available. The verified ZIP will be saved in Downloads. Installation is manual.") +
+        let origin = update.origin == .catalog ? style.l("官网目录可能滞后。", "The website catalog may lag behind. ") : ""
+        let message = update.sameVersion ? style.l("可重新下载本机版本。", "Download your installed version again.") :
+            style.l("发现比本机更新的版本。", "A newer version is available.")
+        display(origin + message + style.l("校验后保存到「下载」。", " Saved in Downloads after verification.") +
                 "\n\(update.name) · \(size)", style.l("下载并校验", "Download & Verify"))
     }
 
@@ -387,8 +457,11 @@ final class UpdatePanel: NSWindowController, NSWindowDelegate {
             switch result {
             case .success(.checked(let update?)): offer(update)
             case .success(.checked(nil)):
-                display(style.l("GitHub 上没有更新的正式版。", "No newer stable release is available on GitHub."),
+                display(style.l("GitHub 没有本机或更高版本的 Mac 正式包。", "GitHub has no Mac package for this version or a newer one."),
                         style.l("再次检查", "Check Again"))
+            case .failure(UpdateFailure.staleCatalog):
+                display(style.l("GitHub 暂不可用。官网目录可能滞后，未找到本机或更高版本的 Mac 包。",
+                                "GitHub is unavailable. The website catalog may lag behind and has no matching or newer Mac package."), retry)
             case .success(.saved(let file)):
                 saved = file
                 display(style.l("已通过 SHA-256 校验。退出换版前，请先另存重要草稿。",

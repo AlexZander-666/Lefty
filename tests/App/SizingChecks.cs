@@ -85,7 +85,7 @@ internal static partial class Checks
                 $"More closed before layout verification (workspace active: {desk.IsActive}).");
             var rows = popup.Items.OfType<MenuItem>().ToArray();
             Expect(popup.IsOpen && !desk.Drawer.IsVisible && Bounds().Size == home.Size &&
-                rows.Select(item => (Feature)item.Tag).SequenceEqual(MoreCommands) &&
+                rows.Select(item => (Feature)item.Tag).SequenceEqual(StockMoreItems) &&
                 rows.All(item => item.ActualHeight > 0) && rows.Zip(rows.Skip(1)).All(pair =>
                 {
                     var offset = pair.Second.TranslatePoint(new Point(), pair.First);
@@ -117,11 +117,12 @@ internal static partial class Checks
         // accidentally become the user's new preferred height.
         Feature[] topTools = [Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.StartTyping,
             Feature.Search, Feature.Shortcuts, Feature.Entry, Feature.Avatar, Feature.Recent];
-        Feature[] bottomTools = [Feature.Voice, Feature.Scan, Feature.Scroll, Feature.Record, Feature.ImageTools,
+        Feature[] bottomTools = [Feature.Voice, Feature.Scan, Feature.Scroll, Feature.Record, Feature.LinkDownload,
             Feature.Save, Feature.VoiceSettings, Feature.Favorites, Feature.Updates, Feature.Tutorial];
         desk.Shortcuts = KeyMap.Default.WithPins([..topTools, Feature.Simulate, ..bottomTools]) with
         {
-            HeaderOrder = topTools, HomeOrder = bottomTools, InHeader = topTools.ToDictionary(f => f, _ => true)
+            HeaderOrder = topTools, HomeOrder = bottomTools,
+            InHeader = topTools.Concat(bottomTools).ToDictionary(f => f, f => topTools.Contains(f))
         };
         desk.UpdateShortcutHints();
         desk.Editor.Text = "draft";
@@ -187,42 +188,39 @@ internal static partial class Checks
         desk.UpdateShortcutHints();
         desk.ResizeFrom(Bounds(), "RB", new Vector(574 - desk.ActualWidth,292 - desk.ActualHeight));
         await Settle();
-        // Exercise the same five-button layout in both builds without relying on a hidden control.
-        var layout = Features.TranslationAvailable ? normal : normal with
-        {
-            InHeader = new() { [Feature.Search] = true },
-            HeaderOrder = [Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Search, Feature.StartTyping]
-        };
-        desk.Shortcuts = layout.WithKeys(Feature.FileSearch, [new(Key.F9, ModifierKeys.Control | ModifierKeys.Shift)])
+        // Both editions have the same five header actions. Give the final two long labels.
+        desk.Shortcuts = normal.WithKeys(Feature.FileSearch, [new(Key.F9, ModifierKeys.Control | ModifierKeys.Shift)])
             .WithKeys(Feature.Pin, [new(Key.P, ModifierKeys.Alt)])
-            .WithKeys(Features.TranslationAvailable ? Feature.Translate : Feature.Search, [new(Key.T, ModifierKeys.Alt)])
+            .WithKeys(Feature.Avatar, [new(Key.T, ModifierKeys.Alt)])
             .WithKeys(Feature.More, [new(Key.F6, ModifierKeys.Control)])
-            .WithKeys(Feature.StartTyping, [new(Key.F8, ModifierKeys.Control | ModifierKeys.Shift)]);
+            .WithKeys(Feature.Entry, [new(Key.F8, ModifierKeys.Control | ModifierKeys.Shift)]);
         desk.UpdateShortcutHints();
         desk.ResizeFrom(Bounds(), "RB", new Vector(-500, 0));
         await Settle();
         Save(desk, "narrow-buttons");
-        var beforeTyping = desk.FindName("TranslateButton") as Button ?? desk.WebSearch;
-        var toolEnd = beforeTyping.TranslatePoint(new Point(beforeTyping.ActualWidth, 0), desk.Header);
-        var simulateStart = desk.Simulate.TranslatePoint(new Point(), desk.Header);
+        var entry = desk.Header.Children.OfType<Button>().Single(b => b.Tag is Feature.Entry);
+        var toolEnd = entry.TranslatePoint(new Point(entry.ActualWidth, 0), desk.Header);
+        var searchStart = desk.FindFilesButton.TranslatePoint(new Point(), desk.Header);
         Expect(desk.BrandName.IsVisible && desk.HomeLogo.IsVisible &&
-            !ShowsKey(desk.Customize, "Ctrl+R") && desk.Customize.ToolTip is string hint && hint.Contains("Ctrl+R") &&
+            !ShowsKey(desk.Mic, "Ctrl+W") && desk.Mic.ToolTip is string hint && hint.Contains("Ctrl+W") &&
+            desk.Header.Children.OfType<Button>().Count(b => b.IsVisible) == 5 &&
             desk.Header.Children.OfType<Button>().Where(button => button.IsVisible)
                 .All(button => button.ActualWidth >= 26) &&
-            beforeTyping.IsVisible && (toolEnd.X <= simulateStart.X || toolEnd.Y + beforeTyping.ActualHeight <= simulateStart.Y + .5),
-            $"narrow header keeps every icon and falls back to shortcut tooltips ({toolEnd} / {simulateStart})");
+            entry.IsVisible && desk.FindFilesButton.IsVisible &&
+            (toolEnd.X <= searchStart.X || toolEnd.Y + entry.ActualHeight <= searchStart.Y + .5),
+            $"narrow header keeps every icon and falls back to shortcut tooltips ({toolEnd} / {searchStart})");
         CheckHomeCorner(desk, "narrow");
         desk.ResizeFrom(Bounds(), "RB", new Vector(116, 0));
         await Settle();
         Expect(desk.BrandName.IsVisible && desk.Header.Children.OfType<Button>().Where(b => b.IsVisible)
-            .All(b => b.ActualWidth >= 26) && !ShowsKey(desk.Simulate, "Ctrl+Shift+F8"),
+            .All(b => b.ActualWidth >= 26) && !ShowsKey(entry, "Ctrl+Shift+F8"),
             "restoring the wordmark keeps long shortcut labels inside the available width");
         // Keep the same available width for shortcut labels alongside the new fixed button.
         desk.ResizeFrom(Bounds(), "RB", new Vector(334 + desk.Tip.DesiredSize.Width, 0));
         await Settle();
         Expect(desk.BrandName.IsVisible && desk.BrandName.OpacityMask == Wordmark.Mask &&
-            ShowsKey(desk.Customize, "Ctrl+R") && ShowsKey(desk.FindFilesButton, "Ctrl+Shift+F9") &&
-            ShowsKey(desk.Simulate, "Ctrl+Shift+F8"), "wider header restores the remapped shortcuts");
+            ShowsKey(desk.Mic, "Ctrl+W") && ShowsKey(desk.FindFilesButton, "Ctrl+Shift+F9") &&
+            ShowsKey(entry, "Ctrl+Shift+F8"), "wider header restores the remapped shortcuts");
         await CheckHome(snapshot: "file-search-shortcut");
         desk.Shortcuts = normal;
         desk.UpdateShortcutHints();
@@ -230,7 +228,8 @@ internal static partial class Checks
         foreach (bool english in new[] { false, true })
         foreach (string theme in new[] { "light", "dark", "ivory" })
         {
-            desk.ApplyAppearance(Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" });
+            var palette = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
+            desk.ApplyAppearance(palette);
             await Settle();
             CheckHomeCorner(desk, $"move handle, English={english}, theme={theme}");
             Expect(!ShowsKey(desk.More, desk.Shortcuts.Hint(Feature.More)) &&
@@ -242,11 +241,7 @@ internal static partial class Checks
             Expect(desk.TipHeart.Fill is SolidColorBrush { Color: { A: 255 } } heart &&
                 heart.Color == Color.FromRgb(242,56,79) && desk.Tip.Content == desk.TipHeart,
                 "Tip keeps the original red heart without a text label in every theme");
-            foreach (string key in new[] { "Paper", "Layer", "Ink", "Secondary", "Edge", "Stage", "Accent", "OnAccent" })
-            {
-                var tone = ((SolidColorBrush)desk.Resources[key]).Color;
-                Expect(tone.R == tone.G && tone.G == tone.B, $"neutral {key} in {theme}");
-            }
+            CheckThemePalette(desk, palette);
             if (theme == "light")
             {
                 desk.Editor.Text = "draft";

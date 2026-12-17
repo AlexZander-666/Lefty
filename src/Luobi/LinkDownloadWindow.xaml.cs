@@ -77,7 +77,7 @@ internal partial class LinkDownloadWindow : Window
         SetIcon(Browse, L("选择文件夹", "Choose folder"), "M2 20V4H9L12 7H21V11M2 20L5 11H22L19 20Z");
         SetIcon(Reset, L("恢复默认设置", "Restore defaults"), "M3 3V9H9M3 9A9 9 0 1 1 4 16");
         SetIcon(Done, L("保存设置", "Save settings"), "M3 12L9 18L21 5");
-        QualityLabel.Text = L("最高画质", "Maximum video quality");
+        QualityLabel.Text = L("画质", "Video quality");
         LocationLabel.Text = L("保存位置", "Save to");
         foreach (int height in new[] { 0, 2160, 1440, 1080, 720, 480 })
             Quality.Children.Add(new RadioButton { Content = QualityName(height), Tag = height });

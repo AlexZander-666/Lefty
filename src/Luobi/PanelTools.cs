@@ -303,9 +303,7 @@ public partial class Desk
         });
     }
 
-    private void ScanClick(object sender, RoutedEventArgs e) => BeginScan(
-        Shortcuts.Enabled(Feature.Scan) ? CaptureMode.Region :
-        Shortcuts.Enabled(Feature.Scroll) ? CaptureMode.Scroll : CaptureMode.Record);
+    private void ScanClick(object sender, RoutedEventArgs e) => BeginScan();
     private bool CanRecognizeCapture => Shortcuts.Enabled(Feature.Scan) || Shortcuts.Enabled(Feature.Ocr) ||
         Shortcuts.Enabled(Feature.CopyFull);
     private bool CanUseCaptureImage => Shortcuts.Enabled(Feature.CopyCapture) || Shortcuts.Enabled(Feature.PinCapture);

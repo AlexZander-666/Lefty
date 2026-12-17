@@ -13,7 +13,7 @@ internal static partial class Checks
 {
     private static readonly Feature[] MoreCommands =
     [
-        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.ImageTools, Feature.Save, Feature.LinkDownload, Feature.Avatar,
+        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.Save,
         Feature.Trick, Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.ClearRecent
     ];
 
@@ -41,6 +41,12 @@ internal static partial class Checks
             var dialog = new LinkDownloadWindow(style with { English = english });
             try
             {
+                if (style.Ivory)
+                    Expect(((SolidColorBrush)dialog.Resources["Paper"]).Color == Color.FromRgb(247,243,232) &&
+                        ((SolidColorBrush)dialog.Resources["Layer"]).Color == Color.FromRgb(236,230,215) &&
+                        ((SolidColorBrush)dialog.Resources["Ink"]).Color == Color.FromRgb(48,45,38) &&
+                        dialog.FindResource("Text.Ivory").Equals(english ? "Ivory" : "米白"),
+                        "the third theme restores ivory paper, controls and text");
                 Expect(dialog.Title == (english ? "Download from Link" : "链接下载") &&
                     dialog.Link.Text.Length == 0 && dialog.Video.IsChecked == true && !dialog.Start.IsEnabled,
                     "download starts with an empty link and no automatic action");
@@ -50,6 +56,9 @@ internal static partial class Checks
                     dialog.BrandName.OpacityMask == Wordmark.Mask && dialog.FolderButton.Content is System.Windows.Shapes.Path,
                     "download uses Downloads by default and exposes settings");
                 dialog.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect(dialog.QualityLabel.Text == (english ? "Video quality" : "画质") &&
+                    ((RadioButton)dialog.Quality.Children[0]).Content.Equals(english ? "Best" : "最高"),
+                    "quality heading is distinct from the best-quality choice");
                 Expect(dialog.SettingsPane.Visibility == Visibility.Visible && dialog.Quality.Children.Count == 6 &&
                     dialog.Inputs.Visibility == Visibility.Collapsed, "settings offer quality and destination");
                 dialog.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -102,18 +111,7 @@ internal static partial class Checks
     {
         FeatureLabelChecks();
         LinkDownloadChecks();
-        var toolsOnly = KeyMap.Default.WithPins([]).WithRemoval(true).ChangePin(Feature.ImageTools, true);
-        Expect(toolsOnly.Enabled(Feature.Scan) && toolsOnly.Enabled(Feature.ImageTools) &&
-            !toolsOnly.ChangePin(Feature.Scan, false).Enabled(Feature.ImageTools),
-            "screen grabs restores a capture mode and leaves with the last mode");
-        foreach (var mode in new[] { Feature.Scroll, Feature.Record })
-        {
-            var alternate = KeyMap.Default.WithPins([mode]).WithRemoval(true).ChangePin(Feature.ImageTools, true);
-            Expect(alternate.Enabled(Feature.ImageTools) && !alternate.Enabled(Feature.Scan) &&
-                !alternate.ChangePin(mode, false).Enabled(Feature.ImageTools) &&
-                toolsOnly.ChangePin(mode, true).ChangePin(Feature.Scan, false).Enabled(Feature.ImageTools),
-                "screen grabs can use " + mode + " without enabling a new global key");
-        }
+        HomeDefaultsChecks();
         var trick = new Chord(Key.Space, ModifierKeys.Control);
         var explicitSpace = KeyMap.Default.WithKeys(Feature.Entry, [trick]);
         var upgradedSpace = explicitSpace.UpgradeDefaults();
@@ -147,7 +145,7 @@ internal static partial class Checks
             "workspace Save remains available without enabling the Quick note global shortcut");
         var quickKey = new Chord(Key.F7, ModifierKeys.Alt);
         foreach (var f in new[] { Feature.Appearance, Feature.Pin,
-            Feature.Search, Feature.StartTyping, Feature.VoiceSettings, Feature.ImageTools, Feature.More,
+            Feature.Search, Feature.StartTyping, Feature.VoiceSettings, Feature.More,
             Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.Favorites, Feature.Shortcuts,
             Feature.Translate, Feature.FileSearch })
         {
@@ -285,17 +283,17 @@ internal static partial class Checks
             !reopened.WithKeys(Feature.Record, [reduced.Simulate]).Valid &&
             reopened.WithRemoval(false).InMenu(Feature.Voice),
             "a reduced installation keeps dragged tools and their key reservations across restarts");
-        var retainedMode = reduced.ChangePin(Feature.ImageTools, true).ChangePin(Feature.Save, true)
+        var retainedMode = reduced.ChangePin(Feature.Save, true)
             .PlaceOnHome(Feature.Record, false).ChangePin(Feature.Save, false);
-        Expect(retainedMode.InMenu(Feature.Record) && retainedMode.OnHome(Feature.ImageTools) &&
-            !retainedMode.Enabled(Feature.Scan), "an unrelated star cannot drop the capture launcher or revive Scan");
-        var orphaned = original.WithPins([Feature.ImageTools, Feature.Trick, Feature.ClearRecent]);
+        Expect(retainedMode.InMenu(Feature.Record) && !retainedMode.Enabled(Feature.ImageTools) &&
+            !retainedMode.Enabled(Feature.Scan), "an unrelated star cannot drop recording or revive a capture launcher");
+        var orphaned = original.WithPins([Feature.PinCapture, Feature.Trick, Feature.ClearRecent]);
         var confirmed = orphaned.WithRemoval(true);
         Expect(orphaned.InMenu(Feature.Scan) && orphaned.InMenu(Feature.Avatar) && orphaned.InMenu(Feature.Recent) &&
             confirmed.OnHome(Feature.Scan) && confirmed.OnHome(Feature.Avatar) && confirmed.OnHome(Feature.Recent) &&
             !confirmed.Enabled(Feature.Record) && !confirmed.Enabled(Feature.Scroll),
             "explicit removal keeps the required parents of tools dragged out of More");
-        panel.Shortcuts = legacy.WithPins([Feature.Search, Feature.Scroll, Feature.Record, Feature.Save, Feature.ImageTools]);
+        panel.Shortcuts = legacy.WithPins([Feature.Search, Feature.Scroll, Feature.Record, Feature.Save, Feature.LinkDownload]);
         panel.UpdateShortcutHints();
         panel.UpdateLayout();
         Expect(panel.WebSearch.IsVisible && !panel.FindFilesButton.IsVisible && !panel.Scan.IsVisible &&
@@ -330,8 +328,8 @@ internal static partial class Checks
         panel.UpdateLayout();
         var allBottom = Features.All.Except(new[]
         {
-            Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate, Feature.Desk,
-            Feature.Simulate, Feature.StartTyping, Feature.More, Feature.PinCapture, Feature.CopyCapture,
+            Feature.FileSearch, Feature.Avatar, Feature.Pin, Feature.Voice, Feature.Entry, Feature.Desk,
+            Feature.Simulate, Feature.More, Feature.PinCapture, Feature.CopyCapture,
             Feature.CopyFull, Feature.CopyNote
         }).ToArray();
         Expect(panel.Viewport.ScrollableHeight < 1 && panel.Favorites.Children.Count == allBottom.Length && panel.Favorites.Children.OfType<Button>()
@@ -341,7 +339,7 @@ internal static partial class Checks
         Expect(ShowsKey(panel.Customize, "Ctrl+R") && ShowsKey(panel.Mic, "Ctrl+W") && ShowsKey(panel.Scan, "Ctrl+4"),
             "default shortcuts are readable beside the home icons");
         var tools = allBottom.Except(MoreCommands).ToArray();
-        panel.Shortcuts = original.WithPins(new[] { Feature.More, Feature.Search, Feature.Recent }.Union(original.Pins).ToArray())
+        panel.Shortcuts = original.WithPins(new[] { Feature.More, Feature.Search, Feature.Recent, Feature.Appearance }.Union(original.Pins).ToArray())
             .WithKeys(Feature.Appearance, [])
             .WithKeys(Feature.Search, [new(Key.G, ModifierKeys.Alt), new(Key.U, ModifierKeys.Control)])
             .WithKeys(Feature.More, [new(Key.F6, ModifierKeys.Control), new(Key.NumPad3, ModifierKeys.Alt)]);
@@ -349,16 +347,12 @@ internal static partial class Checks
         await panel.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         panel.UpdateLayout();
         var translationButton = panel.FindName("TranslateButton") as Button;
-        Button[] header = translationButton != null
-            ? [panel.FindFilesButton, panel.Customize, panel.Pin, translationButton]
-            : [panel.FindFilesButton, panel.Customize, panel.Pin];
-        var last = header[^1];
-        var end = last.TranslatePoint(new Point(last.ActualWidth, 0), panel.Header);
-        var keyboard = panel.Simulate.TranslatePoint(new Point(), panel.Header);
-        Expect(panel.Header.Children.Cast<UIElement>().Skip(1).Take(header.Length).SequenceEqual(header) &&
-            (translationButton != null && panel.Header.Children.Contains(translationButton)) == Features.TranslationAvailable &&
-            panel.FindFilesButton.ToolTip is "找个东西  Ctrl+G" && end.X <= keyboard.X,
-            $"installed tools follow the logo and precede typing ({panel.FindFilesButton.ToolTip}, {end} to {keyboard})");
+        var header = panel.Header.Children.OfType<Button>().Where(b => b != panel.Mold).ToArray();
+        Expect(header.Length == 5 && header[0].Tag is Feature.Avatar && header[1] == panel.Mic &&
+            header[2] == panel.Pin && header[3].Tag is Feature.Entry && header[4] == panel.FindFilesButton &&
+            (translationButton != null && panel.Favorites.Children.Contains(translationButton)) == Features.TranslationAvailable &&
+            panel.Favorites.Children.Contains(panel.Simulate) && panel.FindFilesButton.ToolTip is "找个东西  Ctrl+G",
+            "header and footer keep their default groups after adding favorite tools");
         var icons = panel.Favorites.Children.OfType<Button>().ToArray();
         Expect(icons.Length == tools.Length && icons[0] == panel.WebSearch && icons[1].Tag is Feature.Recent &&
             icons.All(b => b.IsVisible && b.ContentTemplate != null) && panel.FavoriteScroll.ScrollableHeight < 1 &&
@@ -471,7 +465,7 @@ internal static partial class Checks
             panel.UpdateLayout();
             panel.PressHomeIcon(panel.Header, Center(panel.Pin));
             panel.BeginHomeReorder();
-            Expect(panel.ReleaseHomeIcon(Center(panel.FindFilesButton)) && edits == 2 &&
+            Expect(panel.ReleaseHomeIcon(Center((Button)panel.Header.Children[1])) && edits == 2 &&
                 panel.Header.Children[1] == panel.Pin && panel.Shortcuts.Pins.SequenceEqual(pins) &&
                 panel.Shortcuts.Global().SequenceEqual(map.Global()) && panel.Editor.Text == draft,
                 "move header icons independently without changing favorites, keys or draft");
