@@ -211,16 +211,9 @@ dialog {
 }
 dialog::backdrop { background: #01090dbb; backdrop-filter: blur(6px); }
 #tutorial { width: min(1120px, 96vw); padding: 0; overflow: auto; border-radius: 14px; }
-#tutorial form { padding: 6px 10px 6px 18px; }
-#tutorial h2 { font-size: 16px; line-height: 36px; }
-#tutorial video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: max(180px, 90dvh - 154px); background: black; }
+#tutorial form { display: flex; justify-content: flex-end; padding: 4px 10px; }
+#tutorial video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: max(180px, 90dvh - 48px); background: black; }
 #video-file { padding: 10px 18px; }
-.chapters, .film-note { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; column-gap: 20px; padding: 0 12px; }
-.chapters button { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 40px; }
-.chapters span { color: white; }
-.chapters button:is(:hover, [aria-current]) span { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
-.film-note { column-gap: 8px; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
-.film-note a { min-height: 34px; }
 .downloads { clear: both; padding: 12px 0; }
 .downloads a {
   display: flex;
@@ -308,8 +301,6 @@ summary span { margin-right: auto; }
   .platforms button { font-size: 13px; }
   .access { font-size: 13px; padding: 0; gap: clamp(10px, 4.5vw, 20px); }
   .access > * { gap: 5px; }
-  .chapters { column-gap: 15px; }
-  .chapters button { font-size: 13px; }
   .command > span { font-size: 16px; align-self: start; line-height: 23px; }
   .star { font-size: 13px; width: 88px; margin-left: -44px; }
   .inner p { font-size: 16px; }
