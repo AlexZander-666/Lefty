@@ -175,32 +175,32 @@
     start(files[link.dataset.package]);
   };
   const bundledWindows = {
-    "tag_name": "v1.3.3",
+    "tag_name": "v1.3.7",
     "assets": [
       {
-        "digest": "sha256:43ff53eef3fb1ea10c0da6890e9405d177ff1a639f0b6681af0da8fbcbf87762",
-        "name": "Lefty-v1.3.3-win-x64.zip",
-        "size": 194536315,
+        "digest": "sha256:a7bd0ee72a71d0339ea9492cd958728e2951ea5007e3cc837d790b96c9ee81f5",
+        "name": "Lefty-v1.3.7-win-x64.zip",
+        "size": 327749464,
         "state": "uploaded"
       },
       {
-        "digest": "sha256:047dce62600cf40df43a3bd28abc587d43eb1a92a1d435cf279d6e0746c320c3",
-        "name": "Lefty-v1.3.3-win-x64-lite.zip",
-        "size": 3329972,
+        "digest": "sha256:f7ee0250de5e48ee9f5b6a00c57cee338b449c19a2f4ca8ff5490c8acb8be868",
+        "name": "Lefty-v1.3.7-win-x64-lite.zip",
+        "size": 200349464,
         "state": "uploaded"
       }
     ]
   };
   const bundled = [
     {
-      "tag_name": "v1.3.2",
-      "published_at": "2026-12-16T13:38:18Z",
+      "tag_name": "v1.3.7",
+      "published_at": "2026-12-17T09:04:53Z",
       "prerelease": false,
       "assets": [
         {
-          "digest": "sha256:0328e0cd6eb2bd05a604a916bcb60411c837280dd0d327110615f5fe2ccd3935",
-          "name": "Lefty-v1.3.2-macos-universal.zip",
-          "size": 3168574,
+          "digest": "sha256:6d30e6b37ff30899abbade20445e1422b0ed3ea2f49cd6106ad503ab74a0cbcf",
+          "name": "Lefty-v1.3.7-macos-universal.zip",
+          "size": 3517789,
           "state": "uploaded"
         }
       ]
@@ -243,26 +243,10 @@
   $('#watch').onclick = $('#demo-watch').onclick = () => {
     if (desktop === 'mac') { location.hash = '#features'; return; }
     tutorial.showModal();
-    if (location.protocol !== 'file:') {
-      for (const track of video.textTracks) track.mode = track.language === t('zh', 'en') ? 'showing' : 'disabled';
-    }
     play();
-  };
-  const chapters = [...all('.chapters button')];
-  for (const chapter of chapters) chapter.onclick = () => {
-    video.currentTime = Number(chapter.dataset.time);
-    play();
-  };
-  video.ontimeupdate = () => {
-    const current = chapters.filter(chapter => Number(chapter.dataset.time) <= video.currentTime).pop();
-    for (const chapter of chapters) {
-      if (chapter === current) chapter.setAttribute('aria-current', 'time');
-      else chapter.removeAttribute('aria-current');
-    }
   };
   video.onerror = () => { direct.hidden = false; };
   tutorial.onclose = () => video.pause();
-  $('.film-note a').onclick = () => tutorial.close();
   for (const popup of [reader, download, support, tutorial]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;

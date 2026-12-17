@@ -24,11 +24,11 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 首页命令下方仅保留居中的语言切换。GitHub、关于 Alex、视频教程和三颗金色「点我！」星交替排列。悬停或聚焦时轨道停止移动。拖动星盘可调整方向，点击空白处或成功复制命令可触发光波。动画遵循系统减弱动态效果设置。
 
-点击「视频教程」后，浏览器使用原生播放器按需加载 1080p 视频。可跳转到工作台、快写与输入、截图与取词、长截图与录屏、翻译与听写、小闪电、文件与卸载七个章节。字幕随网页语言选择，也可在播放器内更改。关闭弹窗会暂停播放。通过 HTTP 复测字幕、跳转、关闭及重新播放。网页视频由 pixel13/Lefty.mp4 转码，保留 24 fps 和原 AAC 音轨，使用 H.264 和 MP4 faststart。中英文 WebVTT 字幕从原片提取。
+点击「视频教程」后，浏览器使用原生播放器按需加载 [链接下载宣传片](lefty-link.mp4)。关闭弹窗会暂停播放。
 
-## 链接下载预告
+## 链接下载
 
-旧的 #preview 地址打开使用指南。教程和指南分别链接到 [工作版宣传片](lefty-link.mp4)，保留原教程及双语字幕。链接下载尚未随正式版发布。
+旧的 #preview 地址打开使用指南。Windows v1.3.7 两版均支持 Ctrl+Shift+X。粘贴有权保存的公开链接并按回车，选择视频、音频、字幕或全部。部分网站可能限制下载。
 
 ## GitHub Star
 
@@ -36,9 +36,9 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 ## 下载与更新
 
-网站指南介绍 Windows 11 x64 C# v1.3.3 版。完整版自带 .NET 8 桌面运行时和离线翻译模型，动画教程共 13 步。精简版需安装 .NET 8 Desktop Runtime x64，省去翻译入口、模型、推理库和翻译教程，共 12 步。其余功能相同。文案与[应用说明](../README.md#选择安装包)同步。
+Windows 11 x64 v1.3.7 两版均自带 .NET 8 桌面运行时。完整版包含离线中英互译，动画教程共 12 课。精简版省去翻译功能及对应教程，共 11 课。完整解压后打开 Lefty.exe，保留同目录文件。详见[应用说明](../README.md#选择安装包)。
 
-The guide describes the Windows 11 x64 C# v1.3.3 editions. Full includes the .NET 8 Desktop Runtime, offline translation and 13 lessons. Lite requires .NET 8 Desktop Runtime x64 and omits translation controls, models, inference libraries and the translation lesson. Its tour has 12 lessons. Both editions share the other features.
+Both Windows 11 x64 v1.3.7 editions include the .NET 8 Desktop Runtime and Download from Link (Ctrl+Shift+X). Full includes offline translation and 12 lessons. Lite skips translation and has 11 lessons. Extract all files before opening Lefty.exe.
 
 Windows 版保留 Léfty 字标，提供明亮、暗黑、米白三套主题。应用图标、托盘图标与约 1.6 秒的启动动画都使用没有嘴巴、只有两只黑眼睛的小闪电。
 
@@ -52,14 +52,14 @@ Both editions offer 18 built-in actions under **Do a trick**. Each foot spins in
 
 ```powershell
 gh repo view AlexZander-666/Lefty --json visibility,defaultBranchRef
-gh release view v1.3.3 -R AlexZander-666/Lefty --json tagName,assets --jq '{tagName,assets:[.assets[] | {name,size,digest}]}'
+gh release view v1.3.7 -R AlexZander-666/Lefty --json tagName,assets --jq '{tagName,assets:[.assets[] | {name,size,digest}]}'
 ```
 
 Windows 的 `#download-win` 和 `#download-lite` 保留 GitHub 原始入口。升级前另存草稿，退出旧版并将旧目录改名备份。将新版解压到空目录，再放回原位置并沿用原目录名，保留 Lefty.exe 的完整路径。
 
 首页并行读取工作流生成的 `downloads.json` 与 GitHub `/releases?per_page=100`。GitHub 目录按数字版本为 Windows 完整版、精简版和 Mac 通用包分别匹配最新正式附件，校验文件名、上传状态、大小范围及 SHA-256 格式。若接口不可用，则在已取得的清单和内置版本中选择。当前工作流仍只导出成对的 Windows 附件。发布后同步更新 `app.js` 的内置数据、`index.html` 的三条直链与默认命令和测试中的固定版本。
 
-内置 Windows 文件名为 `Lefty-v1.3.3-win-x64.zip` 和 `Lefty-v1.3.3-win-x64-lite.zip`。GitHub 的 [清单工作流](https://github.com/AlexZander-666/Lefty/actions/workflows/downloads.yml) 由发布事件、手动运行和每小时第 17 分钟触发。不要把未发布的 Mac 构建产物写入清单。
+内置 Windows 文件名为 `Lefty-v1.3.7-win-x64.zip` 和 `Lefty-v1.3.7-win-x64-lite.zip`。GitHub 的 [清单工作流](https://github.com/AlexZander-666/Lefty/actions/workflows/downloads.yml) 在正式发布或手动运行时刷新目录。推送网站文件仅部署官网，不会创建 Release。若首页版本落后，先查 GitHub 的 Latest、各平台正式 ZIP 的大小和 SHA-256，再检查 gh-pages/downloads.json 与官网 /_sync.json。不要把未发布的 Mac 构建产物写入清单。
 
 Mac 的 `#download-mac` 和自动选线仅尝试 [GH-Proxy](https://gh-proxy.com/docs/github-accelerator) 的两个域名。自动下载须核对大小和官方 SHA-256 才交给浏览器保存。运行 `node --test tests/downloads.test.cjs` 检查动态目录、平台切换、命令、选线及损坏包拦截。手动直链不执行网页校验。
 
