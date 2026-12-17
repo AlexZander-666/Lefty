@@ -175,32 +175,32 @@
     start(files[link.dataset.package]);
   };
   const bundledWindows = {
-    "tag_name": "v1.3.7",
+    "tag_name": "v1.3.8",
     "assets": [
       {
-        "digest": "sha256:a7bd0ee72a71d0339ea9492cd958728e2951ea5007e3cc837d790b96c9ee81f5",
-        "name": "Lefty-v1.3.7-win-x64.zip",
-        "size": 327749464,
+        "digest": "sha256:b1547d00388122272bd3ee6b74159248f631026a5455859def6cba4c5ac4718d",
+        "name": "Lefty-v1.3.8-win-x64.zip",
+        "size": 327768033,
         "state": "uploaded"
       },
       {
-        "digest": "sha256:f7ee0250de5e48ee9f5b6a00c57cee338b449c19a2f4ca8ff5490c8acb8be868",
-        "name": "Lefty-v1.3.7-win-x64-lite.zip",
-        "size": 200349464,
+        "digest": "sha256:e09a35928d4e778c5cd9d1e86f9418aa623fe054b4949e9800b98c9e2f6339f1",
+        "name": "Lefty-v1.3.8-win-x64-lite.zip",
+        "size": 200366387,
         "state": "uploaded"
       }
     ]
   };
   const bundled = [
     {
-      "tag_name": "v1.3.7",
-      "published_at": "2026-12-17T09:04:53Z",
+      "tag_name": "v1.3.8",
+      "published_at": "2026-12-17T11:13:58Z",
       "prerelease": false,
       "assets": [
         {
-          "digest": "sha256:6d30e6b37ff30899abbade20445e1422b0ed3ea2f49cd6106ad503ab74a0cbcf",
-          "name": "Lefty-v1.3.7-macos-universal.zip",
-          "size": 3517789,
+          "digest": "sha256:92ed78287eb20f76c089e831b3dc894ccac58a2e1507fe276309a88335e7f816",
+          "name": "Lefty-v1.3.8-macos-universal.zip",
+          "size": 3563964,
           "state": "uploaded"
         }
       ]

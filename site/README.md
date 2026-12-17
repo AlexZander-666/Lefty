@@ -28,7 +28,7 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 ## 链接下载
 
-旧的 #preview 地址打开使用指南。Windows v1.3.7 两版均支持 Ctrl+Shift+X。粘贴有权保存的公开链接并按回车，选择视频、音频、字幕或全部。部分网站可能限制下载。
+旧的 #preview 地址打开使用指南。Windows v1.3.8 两版均支持 Ctrl+Shift+X。粘贴有权保存的公开链接并按回车，选择视频、音频、字幕或全部。部分网站可能限制下载。
 
 ## GitHub Star
 
@@ -36,9 +36,9 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 ## 下载与更新
 
-Windows 11 x64 v1.3.7 两版均自带 .NET 8 桌面运行时。完整版包含离线中英互译，动画教程共 12 课。精简版省去翻译功能及对应教程，共 11 课。完整解压后打开 Lefty.exe，保留同目录文件。详见[应用说明](../README.md#选择安装包)。
+Windows 11 x64 v1.3.8 两版均自带 .NET 8 桌面运行时。完整版包含离线中英互译，动画教程共 12 课。精简版省去翻译功能及对应教程，共 11 课。完整解压后打开 Lefty.exe，保留同目录文件。详见[应用说明](../README.md#选择安装包)。
 
-Both Windows 11 x64 v1.3.7 editions include the .NET 8 Desktop Runtime and Download from Link (Ctrl+Shift+X). Full includes offline translation and 12 lessons. Lite skips translation and has 11 lessons. Extract all files before opening Lefty.exe.
+Both Windows 11 x64 v1.3.8 editions include the .NET 8 Desktop Runtime and Download from Link (Ctrl+Shift+X). Full includes offline translation and 12 lessons. Lite skips translation and has 11 lessons. Extract all files before opening Lefty.exe.
 
 Windows 版保留 Léfty 字标，提供明亮、暗黑、米白三套主题。应用图标、托盘图标与约 1.6 秒的启动动画都使用没有嘴巴、只有两只黑眼睛的小闪电。
 
@@ -52,14 +52,14 @@ Both editions offer 18 built-in actions under **Do a trick**. Each foot spins in
 
 ```powershell
 gh repo view AlexZander-666/Lefty --json visibility,defaultBranchRef
-gh release view v1.3.7 -R AlexZander-666/Lefty --json tagName,assets --jq '{tagName,assets:[.assets[] | {name,size,digest}]}'
+gh release view v1.3.8 -R AlexZander-666/Lefty --json tagName,assets --jq '{tagName,assets:[.assets[] | {name,size,digest}]}'
 ```
 
 Windows 的 `#download-win` 和 `#download-lite` 保留 GitHub 原始入口。升级前另存草稿，退出旧版并将旧目录改名备份。将新版解压到空目录，再放回原位置并沿用原目录名，保留 Lefty.exe 的完整路径。
 
-首页并行读取工作流生成的 `downloads.json` 与 GitHub `/releases?per_page=100`。GitHub 目录按数字版本为 Windows 完整版、精简版和 Mac 通用包分别匹配最新正式附件，校验文件名、上传状态、大小范围及 SHA-256 格式。若接口不可用，则在已取得的清单和内置版本中选择。当前工作流仍只导出成对的 Windows 附件。发布后同步更新 `app.js` 的内置数据、`index.html` 的三条直链与默认命令和测试中的固定版本。
+首页并行读取工作流生成的 `downloads.json` 与 GitHub `/releases?per_page=100`。GitHub 目录按数字版本为 Windows 完整版、精简版和 Mac 通用包分别匹配最新正式附件，校验文件名、上传状态、大小范围及 SHA-256 格式。若接口不可用，则在已取得的清单和内置版本中选择。工作流成对导出 Windows 附件，独立保留 Mac 通用包。发布后同步更新 `app.js` 的内置数据、`index.html` 的三条直链与默认命令和测试中的固定版本。
 
-内置 Windows 文件名为 `Lefty-v1.3.7-win-x64.zip` 和 `Lefty-v1.3.7-win-x64-lite.zip`。GitHub 的 [清单工作流](https://github.com/AlexZander-666/Lefty/actions/workflows/downloads.yml) 在正式发布或手动运行时刷新目录。推送网站文件仅部署官网，不会创建 Release。若首页版本落后，先查 GitHub 的 Latest、各平台正式 ZIP 的大小和 SHA-256，再检查 gh-pages/downloads.json 与官网 /_sync.json。不要把未发布的 Mac 构建产物写入清单。
+内置 Windows 文件名为 `Lefty-v1.3.8-win-x64.zip` 和 `Lefty-v1.3.8-win-x64-lite.zip`。GitHub 的 [清单工作流](https://github.com/AlexZander-666/Lefty/actions/workflows/downloads.yml) 在正式发布或手动运行时刷新目录。推送网站文件仅部署官网，不会创建 Release。若首页版本落后，先查 GitHub 的 Latest、各平台正式 ZIP 的大小和 SHA-256，再检查 gh-pages/downloads.json 与官网 /_sync.json。不要把未发布的 Mac 构建产物写入清单。
 
 Mac 的 `#download-mac` 和自动选线仅尝试 [GH-Proxy](https://gh-proxy.com/docs/github-accelerator) 的两个域名。自动下载须核对大小和官方 SHA-256 才交给浏览器保存。运行 `node --test tests/downloads.test.cjs` 检查动态目录、平台切换、命令、选线及损坏包拦截。手动直链不执行网页校验。
 

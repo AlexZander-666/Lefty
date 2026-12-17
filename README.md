@@ -122,7 +122,7 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 
 完整版的工作台和快写默认开启本机互译。停输约 450 毫秒后开始翻译，中英混排默认译为英文，原有英文和链接保持不变。可点「中」或「EN」切换目标语言，继续编辑同一段混合文本时会保留手动选择。复制译文不会覆盖原稿。按 `Ctrl+Q` 或点「啥意思」可关闭或重新开启。取消星标后，可在「还有呢」中找到这项功能。
 
-完整版自带[离线翻译模型](docs/licenses/Translation.md)，翻译无需联网。停止翻译约 30 秒后会释放模型，下次翻译时重新载入。人名、术语和数字请对照原文核实。精简版不提供「啥意思」或对应快捷键，仍可使用中英文界面和系统输入法。
+完整版自带[离线翻译模型](docs/licenses/Translation.md)，翻译无需联网。当工作台和快写都没有可翻译的输入时，约 3 秒后释放模型。仍有输入时，空闲约 30 秒释放。下次翻译会重新载入，可能多等一会儿。人名、术语和数字请对照原文核实。精简版不提供「啥意思」或对应快捷键，仍可使用中英文界面和系统输入法。
 
 ## 离线听写
 
@@ -282,7 +282,7 @@ Drop a local PNG or JPG (up to 16 MB) onto the character or right-click and choo
 
 Confirm **Remove unused** to disable unstarred commands and their shortcuts. Removing recording may remove NAudio.Wasapi but keeps NAudio.Core for dictation. Star a tool again and click **Apply** to restore it. If a component is missing when you use a tool, click ↓ to fetch and verify it in the app. Cancel to skip that operation. Manage speech packs separately in **Voice Settings**.
 
-**Offline translation in Windows Full** starts automatically in Quick Note and the workspace. Lefty begins processing about 450 ms after you stop typing. Mixed text defaults to English. Choose **中** for Chinese or **EN** for English. A manual switch to Chinese stays in effect while you continue editing the mixed text. Copying the translation leaves the draft unchanged. Click **What’s That Mean?** on the toolbar or in **More Goodies** to turn it off or on. Full includes the [offline models](docs/licenses/Translation.md). After about 30 seconds of inactivity, Lefty releases the model and reloads it on the next translation.
+**Offline translation in Windows Full** starts automatically in Quick Note and the workspace. Lefty begins processing about 450 ms after you stop typing. Mixed text defaults to English. Choose **中** for Chinese or **EN** for English. A manual switch to Chinese stays in effect while you continue editing the mixed text. Copying the translation leaves the draft unchanged. Click **What’s That Mean?** on the toolbar or in **More Goodies** to turn it off or on. Full includes the [offline models](docs/licenses/Translation.md). Lefty releases the model after about 3 seconds when neither editor has translatable input, or after about 30 idle seconds if input remains. The next translation may take longer while the model reloads.
 
 **Lefty, your write-hand man.** Take notes in English or Chinese, dictate offline and extract text from your screen on Windows and macOS. No account is needed to write locally.
 

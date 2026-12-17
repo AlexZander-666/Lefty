@@ -26,6 +26,17 @@ test('published pages use the new tutorial and the intended download hosts', () 
   assert.doesNotMatch(fs.readFileSync(root + '/app.js','utf8'), /cnb\.cool/);
 });
 
+test('both guides explain reset and repeat downloads in both languages', () => {
+  const html = require('node:fs').readFileSync(root + '/index.html','utf8');
+  const [macGuide, windowsGuide] = html.split('id="mac-guide"')[1].split('id="guide"');
+  for (const guide of [macGuide, windowsGuide]) {
+    assert.match(guide, /Back to Basics[^"]*">[^<]*打回原形/);
+    assert.match(guide, /download the same version again[^"]*">[^<]*重新下载当前版本/);
+  }
+  assert.match(macGuide, /Screen Grabs[^"]*">[^<]*拍点啥/);
+  assert.doesNotMatch(windowsGuide, /拍点啥|Screen Grabs|Ctrl\+Shift\+B/);
+});
+
 const zip = Buffer.from('PK\x03\x04fixture');
 const digest = 'sha256:' + createHash('sha256').update(zip).digest('hex');
 const asset = name => ({name, state:'uploaded', size:zip.length, digest});
@@ -34,7 +45,7 @@ const release = (tag, ...names) => ({tag_name:tag, assets:names.map(asset), draf
 const native = release('native-v0.4.0', 'Lefty-native-v0.4.0-win-x64-full.zip',
   'Lefty-native-v0.4.0-win-x64.zip', 'Lefty-Translation-win-x64.zip');
 const windows = tag => release(tag, 'Lefty-'+tag+'-win-x64.zip', 'Lefty-'+tag+'-win-x64-lite.zip');
-const win = windows('v1.3.7');
+const win = windows('v1.3.8');
 const github = 'https://github.com/AlexZander-666/Lefty/releases/download/';
 const mirror = 'https://gh-proxy.com/';
 const mac = release('v1.3', 'Lefty-v1.3-macos-universal.zip','Lefty-v1.3-win-x64.zip');
@@ -46,7 +57,7 @@ test('Pages index keeps Mac independently and emits only complete C# Windows pai
   const rows = JSON.parse(raw);
   assert.deepEqual(rows.flatMap(r=>r.assets.map(a=>a.name)).sort(),
     [mac.assets[0].name,...win.assets.map(a=>a.name)].sort());
-  assert.equal(catalog(rows).win.tag,'v1.3.7');
+  assert.equal(catalog(rows).win.tag,'v1.3.8');
 });
 
 test('select matching C# editions independently of Mac and never substitute Native', () => {
@@ -160,7 +171,7 @@ test('three mirror buttons, original GitHub commands and one centered language c
   assert.doesNotMatch(html,/Lefty-native|Lefty-Translation|native-v|独立翻译组件/);
   const [full,lite] = win.assets.map(a=>github+win.tag_name+'/'+a.name);
   assert.ok(header.includes('href="'+mirror+full+'"'));
-  assert.ok(header.includes('href="'+mirror+github+'v1.3.7/Lefty-v1.3.7-macos-universal.zip"'));
+  assert.ok(header.includes('href="'+mirror+github+'v1.3.8/Lefty-v1.3.8-macos-universal.zip"'));
   assert.ok(html.includes('explorer.exe "'+full+'"'));
   assert.ok(header.includes('href="'+mirror+lite+'"'));
   assert.ok(html.includes('Both editions include the .NET 8 Desktop Runtime'));
