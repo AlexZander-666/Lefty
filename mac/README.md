@@ -1,14 +1,14 @@
-# 左助 · Lefty 1.3.2 · macOS 通用版
+# 左助 · Lefty 1.3.7 · macOS 通用版
 
 **个人非商业使用免费。公司使用（含内部办公）或任何商业用途（含个人接单）均须事先取得付费授权。** [许可全文](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [申请授权](https://github.com/AlexZander-666/Lefty/issues/new)
 
 Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
 
-[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.2)
+历史发布（1.3.2）　[国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.2)
 
-1.3.2 使用更圆润的控件和轻度毛玻璃背景。开启系统「减少透明度」或「增强对比度」后使用实色。语音模型优先从 HF Mirror 获取，网络失败或校验不通过时尝试原站。手动下载地址和完整校验值见应用资源内的 Voice.md。
+1.3.7 支持彩色截图标注、工作台分组拖放、可配置的模拟输入确认键和本机选区录屏。操作控件使用中性色，打赏爱心保留红色。Mac 使用系统框架，语音包按需安装。本包不包含 Windows 完整版的离线翻译模型。
 
-右击菜单栏图标，在「设置」中管理快捷键、外观和离线听写。主图标和动图倒计时分别保存位置。快写按行高调整大小，换行时优先保持顶边不动。设置或听写期间仍可按 ⌃4 截图，截取静态图片与录制动图各有独立任务。系统视频录制由 macOS「截屏」管理。
+右击菜单栏图标，在「设置」中管理快捷键、外观和离线听写。主图标和动图倒计时分别保存位置。快写按行高调整大小，换行时优先保持顶边不动。设置或听写期间仍可按 ⌃4 截图，截取静态图片与录制动图各有独立任务。直接录屏在 Lefty 内完成，也可选择 macOS「截屏」设置。
 
 支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 Lefty.app。应用使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
@@ -36,7 +36,7 @@ Windows 原生版与 Mac 分别编号。左助从最近的 GitHub 正式版中�
 
 想看演示时，右击菜单栏图标选择「动画教程」，或在工作台点「还有呢」→「动画教程」。用 ← / → 翻页，底部语言按钮可切换中英文。点「跳过」或按 Esc 关闭。
 
-Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步演示语音模型下载与校验，第 6–7 步演示截图工具栏、系统录屏和取词。演示只用示例数据，不下载模型、申请权限或开始录制。
+Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步演示语音模型下载与校验，第 6–7 步演示截图工具栏、选区录屏和取词。演示只用示例数据，不下载模型、申请权限或开始录制。
 
 ## 快写和最近记录
 
@@ -54,7 +54,7 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 
 点标志旁的齿轮或右击菜单栏图标从「设置」进入「好喜欢 · 一键搞定」。左侧「好喜欢」可按中英文新旧名称搜索，例如「听我说」或「离线听写」。右侧「一键搞定」用于改键。勾选要常用的工具，点名称再用「前移」「后移」排序，点「应用」。工作台左下角显示常用图标，悬停可查看名称，放不下的收进下拉菜单。快写、最近记录、回改和截图结果的子功能保留在对应窗口，勾选子功能会带上所属入口，取消父项会同时取消其子项。
 
-「还有呢」列出「语音设置」「动画教程」「有新活吗」「打回原形」等工具，加入常用后会排到菜单上方。显示或收起工作台、保存并复制仍可使用各自的快捷键。截图和录屏工具共用一个截图图标。若已移除截图但保留了录屏等工具，点图标会列出仍启用的工具。
+按住 Shift 连选，按住 Command 或 Control 逐个增减选择。普通单击退出多选。拖到「还有呢」可收纳工具，在菜单内拖动可排序，拖回工作台会加入常用。窄窗口下放不下的图标可以从菜单访问。
 
 在「皮肤」中画出闭合轮廓，再拖动边缘圆点捏形，松手后可撤销。应用后，常用按钮自动分布到书写区外的可用空间。按住 Option 拖动图标调整位置，按住 Option 双击取消该定位。在「好喜欢 · 一键搞定」点「重排按钮」清空定位，或取消「按钮贴合手绘轮廓」恢复普通工具栏，然后点「应用」。空间不足或展开面板时自动使用普通布局。开启系统「减弱动态效果」后不播放回弹。
 
@@ -104,8 +104,8 @@ Each command starts with one shortcut. Only global keys are registered across ap
 - 拖动书写区右下角的双向箭头可固定本次运行的大小。圆角窗口可分别调整宽高，异形窗口沿原轮廓等比缩放。回改或取词需要更大空间时会临时展开。双击箭头恢复自动调整，重新启动也会恢复自动模式。
 - 按 Control+3 唤起或收起工作台。也可从快写按 Control+Q 进入工作台。输入文字请使用系统输入法。
 - 快写和工作台都可按 Control+E 回改，按 Control+F 打开「不让粘贴？」核对模拟输入。快写回改时按 Esc 关闭回改面板，两份草稿互不覆盖。Control+4 启动框选识别，需允许屏幕录制。可直接置顶原图或复制截图，识别完成后可复制全文。最多同时置顶 5 张图。拖动移动，滚轮缩放，双击切换缩略，Esc 关闭，⌘C 复制，⇧⌘C 复制成功后关闭。退出后不保留贴图。
-- 在「还有呢」选「真敲了啊」会打开「不让粘贴？」的模拟输入引导，两种名称都能在设置中搜索。单行模拟输入需辅助功能权限。先选择其他应用的普通可编辑文本框，再点「确认输入」。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
-- 在快写或工作台按 Control+R 切换简体中文或 English 界面、明亮 / 暗黑 / 米白主题及预设轮廓。还可以手绘轮廓或导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义轮廓，并沿用当前主题和语言。
+- 在「还有呢」选「真敲了啊」会打开「不让粘贴？」的模拟输入引导，两种名称都能在设置中搜索。单行模拟输入需辅助功能权限。先选择其他应用的普通可编辑文本框，再按 ⌃5 或点击 ✓ 确认。确认键可单独改绑。未设置或发生冲突时保留按钮。切换焦点可中止。请只在有权输入且允许自动输入的场景使用，并核对结果。
+- 在快写或工作台按 Control+R 切换简体中文或 English 界面、明亮 / 暗黑 / 浅灰主题及预设轮廓。还可以手绘轮廓或导入素描。选择本地图片时请使用纯色背景、清晰闭合的外轮廓。升级时恢复旧版暂存的自定义轮廓，并沿用当前主题和语言。
 - 以上组合用的是 Control（⌃）。复制、粘贴、撤销等系统编辑操作仍用 Command（⌘）。旧版自定义键优先，若占用了新加入的窗口快捷键，可以从菜单或按钮使用对应功能。
 
 ## 截图与录屏
@@ -114,31 +114,31 @@ Each command starts with one shortcut. Only global keys are registered across ap
 
 | 阶段 | 按键与操作 |
 |---|---|
-| 拖动前 | A 框选、W 点窗口、F 点显示器、D 切换 3 秒延时、S 或 L 长图、R 打开系统录屏控件 |
+| 拖动前 | A 框选、W 点窗口、F 点显示器、D 切换 3 秒延时、S 或 L 长图、R 进入选区录屏 |
 | 普通框选松开后 | 拖动框内移动，拖动四边或四角调整大小，在框外重新画框。按回车或双击框内确认，Esc 或右击取消 |
 | 截图结果 | C 或回车复制图片、P 贴图、E 标注、O 进入取词搜索、S 存储 PNG、T 识别表格、Q 只查看二维码、L 向下续接 |
 
 选择长图后拖出首屏范围，在 3 秒内向下滚动并保留重叠内容。截图结果面板还支持 ⌘C、⌘T、⌘S 或相应的 Control 组合。点入草稿或搜索框后，单字母恢复输入，Control+S 在编辑器中保存并复制文字。Esc 退出当前截图或结果，二维码只显示文本。
 
 - 按 Control+4 后拖动框选，按住 ⌥ 点窗口可截取它在当前显示器上的可见区域，画面可能包含遮挡物。⌘ 点按截取整个显示器。松开鼠标时按住 ⇧ 可延时 3 秒，选择中按 Esc 或右键取消。文字及二维码用本机 Vision 识别，二维码内容作为文字显示，不主动打开链接。
-- 在结果面板点「编辑 ▾」→「圈圈画画」。可添加箭头、形状、画笔、文字、序号和高亮，也能裁剪、取原图颜色或打码。模糊和马赛克仍可能泄露信息，敏感处请用「实心遮挡」。⌘Z 撤销，⇧⌘Z 重做。复制和存储输出合成图。点「应用并识别」替换面板里的原图并重新识别，点「取消」保留原图。
+- 在结果面板点「编辑 ▾」→「圈圈画画」。可添加箭头、形状、画笔、文字、序号和高亮，也能裁剪、取当前图像颜色或打码。调色板可选 9 种彩色与 7 档灰阶，手柄和选框保持黑白灰。模糊和马赛克仍可能泄露信息，敏感处请用「实心遮挡」。⌘Z 撤销，⇧⌘Z 重做。复制和存储输出合成图。点「应用并识别」替换面板里的原图并重新识别，点「取消」保留原图。
 - 「拼接」会把剪贴板图片接到当前编辑结果下方或右侧并重新识别。结果面板的「编辑 ▾」也能把图片等分为两张贴图，需留出两个空位。
 - 只框选表格，点「编辑 ▾」→「表格搬家」。本机 Vision 需将每个单行单元格识别为独立文字框，至少两行两列，行列须对齐且无空缺。首行用作表头，结果以纯文本预览，核对后点「插入完整 Markdown 表格」或「全抄走」。无法可靠区分行列时保留原结果。可选「编辑 ▾」→「字回来」重新识别文字。
 - 滚动长图请先框选不含固定栏的区域，点「编辑 ▾」→「一截到底」。面板收起后，在原窗口向下滚动一次，保留约三分之一重叠区域。左助在 3 秒后对同一位置取图并匹配，期间请勿切换页面或窗口。可多次续接。重复白边不会单独构成第二个有效匹配。左助会核对重叠区全部像素，重复正文、动画、重绘变化、重叠不足或超出 2400 万像素上限时可能无法拼接，原图仍可使用。
 - 右击菜单栏图标打开「拍点啥」，可整理贴图、置顶剪贴板图片或短文字、编辑已复制的 PNG/TIFF 图片、打开画板。只有主动点按相应命令才读取剪贴板。复制会写入系统剪贴板，系统或其他软件可能保留内容。
-- 选录制 GIF 或 APNG 后框选，开始最长 5 秒的无声录制。长边最大 960 像素，最多 20 帧。点菜单栏中红色倒计时可取消。APNG 使用 .png 扩展名。截图与动图在内存中处理，仅确认存储才导出。拍摄前请清理敏感内容。
-- 需要视频或麦克风时选「开录」，由 macOS 的「截屏」工具控制录制。先在「选项」核对音频和保存位置，再点「录制」。音频选项因系统版本而异。系统录屏工具有自己的自动保存设置，可能将视频存到桌面。
+- 选录制 GIF 或 APNG 后框选，开始最长 5 秒的无声录制。长边最大 960 像素，最多 20 帧。点菜单栏中倒计时可取消。APNG 使用 .png 扩展名。截图与动图在内存中处理，仅确认存储才导出。拍摄前请清理敏感内容。
+- 按 ⌃⇧3 或选择「开录」，框选后按 Return 开始录制无声 MP4。点击菜单栏停止按钮或再按录屏快捷键结束，文件保存到 `~/Movies/Lefty`。最高 24 帧/秒，按比例限制到长边 1920、短边 1080。点 … 进入 macOS 自带的「截屏」工具，录音与保存位置以系统选项为准。
 
 ## 离线听写
 
-- 在快写或工作台点麦克风，或按 **⌃W**。缺少语音包时先打开「离线听写」，也可右击菜单栏图标从「设置」打开。下载会连接 GitHub 和 Hugging Face。支持在本次下载中暂停和继续，关闭并取消会丢弃未完成的文件。也可导入对应架构的原始 tar.gz 与 GGUF 文件。文件须与应用内清单完全一致。
-- 可选 Qwen3-ASR 0.6B Q4、Transcribe 2 Nano Q8 或「双模型」。点模型旁的「下载此模型」即可在应用内下载并校验 GGUF。点「下载并校验」可补齐所选模型和引擎。已有本地包可选「导入文件…」。选择「双模型」后，「英语」使用 Nano Q8，「自动识别」和「中文」使用 Qwen。旧版的其他 Transcribe 2 选择会切换到 Nano Q8，原文件保留在原目录。
-- 安装后点麦克风开始录音，首次需允许麦克风权限。再点一次结束并转写，最长 60 秒。Esc 取消听写。隐藏输入窗口或切到其他应用会结束录音并继续本机转写。原稿和选区未变时回填原输入框，⌘Z 可撤销。若位置或文字已变，请在结果面板核对后复制。录音不写入文件，不自动写入其他软件。
+- 在快写或工作台点麦克风，或按 **⌃W**。缺少语音包时先打开「离线听写」，也可右击菜单栏图标从「设置」打开。选「国外链接」用 GitHub 和 Hugging Face，选「国内链接」用 GH-Proxy 和 HF Mirror。校验通过后自动导入，失败不自动切换来源。支持在本次下载中暂停和继续，关闭并取消会丢弃未完成的文件。也可导入对应架构的原始 tar.gz 与 GGUF 文件。文件须与应用内清单完全一致。
+- 可选 Qwen3-ASR 0.6B Q4、Transcribe 2 Nano Q8 或「双模型」。自动识别语言，双模型优先使用已安装的 Qwen，只有 Nano 可用时使用 Nano。点击模型下载按钮时会一并获取缺失的共享引擎。已有本地包也可以手动导入。
+- 安装后点麦克风开始录音，首次需允许麦克风权限。再点一次结束并转写，时长上限可选 30、60、120 或 300 秒。Esc 取消听写。隐藏输入窗口或切到其他应用会结束录音并继续本机转写。原稿和选区未变时回填原输入框，⌘Z 可撤销。若位置或文字已变，请在结果面板核对后复制。录音不写入文件，不自动写入其他软件。
 - 语音设置自动保存，默认目录为 `~/Library/Application Support/Luobi/Voice`。升级会沿用此前设置的 `Lefty Voice` 或 `Zephyr Voice` 目录，已有文件保留在原位置。退出后已安装的语音包保留，可从设置删除。
 
 ## English
 
-In 1.3.1, right-click the menu bar icon and open Settings for keyboard shortcuts, appearance and dictation. Quick Note grows downward as you type. Control+4 can take a screenshot during dictation or animation capture. Hiding the editor ends recording and keeps transcription running locally. An unchanged draft receives the text at the original selection. If the draft or selection has changed, review and copy the transcript instead.
+In 1.3.7, right-click the menu bar icon and open Settings for keyboard shortcuts, appearance and dictation. Quick Note grows downward as you type. Control+4 can take a screenshot during dictation or animation capture. Hiding the editor ends recording and keeps transcription running locally. An unchanged draft receives the text at the original selection. If the draft or selection has changed, review and copy the transcript instead.
 
 On macOS 13 or later, unzip the archive and open `Lefty.app` in Finder. This preview is ad hoc signed and has not been notarized. macOS may prevent it from opening.
 
@@ -160,13 +160,13 @@ Press Control + Space to show the pet on the display under the pointer. Each pre
 
 ### My Faves & Hotkeys (free)
 
-Choose **Go for It** in **More Goodies** to open **Type for Me**. Both names work in search. Select an editable text field in another app and click **Confirm typing** to start.
+Choose **Go for It** in **More Goodies** to open **Type for Me**. Both names work in search. Select an editable text field in another app and press Control+5 or click ✓ to confirm. Set the temporary confirmation key separately in Hotkeys.
 
 Hover over a tool to see its name and current shortcut. Use the gear to open **My Faves & Hotkeys**. Search **My Faves** by new or old names in either language, such as **Talk to Type** or **Offline dictation**. Edit bindings under **Hotkeys**. Click **Apply** after changing, clearing or resetting keys to refresh the workspace and Quick Note immediately. Capture letters work only in the relevant capture view. A ⚠︎ marks a shortcut that could not be registered. You can still click the action.
 
 Make It Mine, Pin It and My Faves & Hotkeys appear beside the workspace logo by default. Click the filled pin to unpin the window. Hold an icon for about half a second, then drag it onto another icon in the same group. The header and favorites keep their own order. Release to save or press Esc to cancel. On custom outlines, hold and drag a button to place it.
 
-Voice Settings, Animated Tour, What’s New? and Back to Basics appear in More Goodies. Marking them as favorites moves them up in the menu. Peekaboo and Save keep their shortcuts. Capture and recording tools share a single Capture icon. If you remove Capture and keep related tools, the icon opens a list of the remaining tools.
+Shift-click selects a range. Command-click or Control-click toggles a tool. A plain click clears the selection. Drag a selected group to More Goodies, reorder it in the menu or drag it back to the workspace to add it to favorites.
 
 Icons placed in the outer shape do not repeat in the toolbar. Only the remaining icons affect toolbar sizing. When all fit outside, the toolbar collapses.
 
@@ -185,24 +185,26 @@ All features are free for personal, noncommercial use. The latest 50 notes stay 
 
 Press Control+R and select English to change the interface. You can draw an outline or import a sketch. Control+3 opens the workspace. In Quick Note, press Control+Q for the workspace. Type with the system keyboard or IME. In either editor, use Control+E for revision, Control+F to begin the typing confirmation process and Control+4 for local OCR. Esc closes revision. The two drafts stay separate. Standard editing commands still use Command. Simulated typing requires Accessibility permission and an editable non-password field.
 
-Press Control+W in either editor to set up offline dictation. Choose Qwen3-ASR 0.6B Q4, Transcribe 2 Nano Q8 or **Dual models**. Lefty keeps any previously configured speech folder. Choose **Download model** for a single verified model or **Download & Verify** for the selected models and local engine. Choose **Import File** for an existing local pack. Older Transcribe 2 selections switch to Nano Q8 without deleting files. Use Control+W to start and stop recording. Allow microphone access when prompted. Each clip is limited to one minute. Press Esc to cancel or Command+Z to undo an insertion. With Control+4 you can also pin or copy the image before text recognition finishes. Double-click a pin to shrink or restore it. Shift+Command+C copies and closes it on success.
+Press Control+W in either editor to set up offline dictation. Choose Qwen3-ASR 0.6B Q4, Transcribe 2 Nano Q8 or **Dual models**. Lefty keeps any previously configured speech folder. Choose **Download model** for a single verified model or **Download & Verify** for the selected models and local engine. Choose **Import File** for an existing local pack. Older Transcribe 2 selections switch to Nano Q8 without deleting files. Use Control+W to start and stop recording. Allow microphone access when prompted. Choose 30, 60, 120 or 300 seconds. Language detection is automatic. With Dual models, Qwen is preferred when available. Select China mirror or Original source. Lefty installs verified files automatically. Press Esc to cancel or Command+Z to undo an insertion. With Control+4 you can also pin or copy the image before text recognition finishes. Double-click a pin to shrink or restore it. Shift+Command+C copies and closes it on success.
 
 ### Capture & Record
 
-Click **Snap It** or press **Control+4**, then release Control. Use the bottom-right controls to choose a capture mode, or open Tools for GIF, APNG, clipboard, pin and whiteboard actions. Before selecting, use A for an area, W for a window, F for a display, D to toggle a three-second delay, S or L for a scrolling capture, or R for macOS recording controls. For a scrolling capture, select the first area, then scroll down within three seconds and keep some overlap.
+Click **Snap It** or press **Control+4**, then release Control. Use the bottom-right controls to choose a capture mode, or open Tools for GIF, APNG, clipboard, pin and whiteboard actions. Before selecting, use A for an area, W for a window, F for a display, D to toggle a three-second delay, S or L for a scrolling capture, or R to select a region for recording. For a scrolling capture, select the first area, then scroll down within three seconds and keep some overlap.
 
 After drawing an area, drag inside to move it, drag any edge or corner to resize it, or drag outside to redraw. Press Return or double-click inside to capture.
 
 In the focused capture results, C or Return copies the image, P pins it, E opens annotation, O focuses text search, S saves a PNG, T reads a table, Q shows QR text only and L extends the captured area. Command or Control with C, T or S also copies, pins or saves the image. Disabled tools stay inactive. Letter shortcuts stop when you focus a text field or leave capture. In an editor, Control+S saves and copies text.
 
 - After Control+4, drag a region, Option-click a window’s visible bounds on the current display, or Command-click the whole display. Hold Shift when releasing the mouse for a three-second delay. Esc or right-click cancels selection. Vision reads text and QR codes locally. QR results are plain text.
-- Choose **Edit → Mark It Up**. Add shapes, arrows, steps or text, highlight, crop or sample a color. Use **Redact** for private details, as blur and mosaic can expose information. ⌘Z undoes and ⇧⌘Z redoes. Copy or save a flattened PNG. **Apply & OCR** replaces the capture and reads it again. **Stitch** appends a copied PNG or TIFF below or to the right and reads the result. Cancel keeps the original. The Edit menu also splits the image into two pins.
+- Choose **Edit → Mark It Up**. Add shapes, arrows, steps or text, highlight, crop or sample the current image. The palette includes nine colors and seven grays. Use **Redact** for private details, as blur and mosaic can expose information. ⌘Z undoes and ⇧⌘Z redoes. Copy or save a flattened PNG. **Apply & OCR** replaces the capture and reads it again. **Stitch** appends a copied PNG or TIFF below or to the right and reads the result. Cancel keeps the original. The Edit menu also splits the image into two pins.
 - For scrolling captures, exclude fixed bars. Choose **Edit → The Long Shot** and scroll once, leaving about one third of the original visible. The same screen area is captured after three seconds. Stay on that page. Repeat as needed. Lefty checks every overlapping pixel and ignores competing matches made of blank margins alone. Ambiguous or changed overlaps and results over 24 megapixels leave the previous image intact.
 - Select just the table and choose **Edit → Grab the Table**. Local Vision must detect one text box per single-line cell, with at least two aligned rows and columns and no missing cells. The first row becomes the header. Review the plain text before choosing **Insert Markdown table** or **Grab All Text**. Ambiguous layouts preserve your previous results. Choose **Edit → Back to Text** to run ordinary OCR again.
 - Right-click the menu bar icon and choose **Screen Grabs** to arrange pins, pin copied text or images, edit a clipboard image or open the whiteboard. Clipboard access is manual. Other apps may retain copied data. ⌘C copies a pin.
-- Choose GIF or APNG, then select an area to record a silent loop of up to five seconds, 20 frames and 960 pixels on the longer side. Click the red timer in the menu bar to cancel. APNG uses the .png extension. Images and loops remain in memory until you explicitly export them. For video, **Roll Camera** opens Apple’s Screenshot app. Check audio options and the automatic save location before recording.
+- Choose GIF or APNG, then select an area to record a silent loop of up to five seconds, 20 frames and 960 pixels on the longer side. Click the timer in the menu bar to cancel. APNG uses the .png extension. Images and loops remain in memory until you explicitly export them. For silent MP4, select a region in **Roll Camera** and press Return. Stop with the menu bar control or the same shortcut. Look in `~/Movies/Lefty`. Choose … to open the separate macOS Screenshot controls for other options.
 
 ## 构建与本地数据
+
+选区录屏使用 macOS 的 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/scstream) 与 [AVAssetWriter](https://developer.apple.com/documentation/avfoundation/avassetwriter)，参考 [ScreenCaptureKit Recording 示例](https://github.com/nonstrict-hq/ScreenCaptureKit-Recording-example)的分帧写入方式。录制在本机完成，无需外部编码器。
 
 打包使用 `assets/Lefty-pet-mac.bin`，即安卓小左 1.2 导出数据经配套的 `Palette.java` 无损合并后的调色表版本。该版本的 LEFTYP01 文件共享一套 64 段轨迹（含待机），每个颜色索引对应 50 款皮肤的 ARGB 值。不要直接换用未合并的原始文件。脚本复制为 `Resources/Lefty-pet.bin`，解压后用 `cmp` 核对。播放器复用本项目 LaunchMark 的 AppKit 透明浮窗和 Core Animation 最近邻渲染方式，热键沿用 Carbon。首次唤出才在后台读取本地资源，无需新增框架、网络或键盘监听。
 

@@ -50,7 +50,7 @@ final class SimulatedTyping: NSObject {
     private var draft = ""
     private var notify: ((String) -> Void)?
     private var style = Appearance.standard
-    private let startButton = NSButton(title: "", target: nil, action: nil)
+    private let startButton = StudioButton(frame: .zero)
     private let hint = NSTextField(wrappingLabelWithString: "")
 
     static func rejection(_ text: String, style: Appearance = .standard) -> String? {
@@ -111,31 +111,21 @@ final class SimulatedTyping: NSObject {
         }
         hint.textColor = style.ink
         hint.frame = NSRect(x: 18, y: 52, width: 352, height: 42)
-        startButton.title = style.l("确认输入", "Confirm typing")
-        startButton.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: startButton.title)
-        startButton.imagePosition = .imageOnly
-        startButton.contentTintColor = style.onAccent
-        startButton.toolTip = startButton.title
-        startButton.setAccessibilityLabel(startButton.title)
+        startButton.style = style
+        startButton.primary = true
+        startButton.setSymbol("checkmark", label: style.l("确认输入", "Confirm typing"))
         startButton.target = self
         startButton.action = #selector(confirm)
         startButton.frame = NSRect(x: 232, y: 12, width: 140, height: 32)
         startButton.isBordered = false
-        startButton.wantsLayer = true
-        startButton.layer?.backgroundColor = style.accent.cgColor
-        startButton.roundSurface(15)
-        startButton.attributedTitle = NSAttributedString(string: startButton.title,
-            attributes: [.foregroundColor: style.onAccent, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
         startButton.alphaValue = 1
         startButton.isEnabled = true
-        let stop = NSButton(title: style.l("停止", "Stop"), target: self, action: #selector(cancel))
-        stop.frame = NSRect(x: 130, y: 12, width: 94, height: 32)
+        let stop = StudioButton(frame: NSRect(x: 130, y: 12, width: 94, height: 32))
+        stop.target = self
+        stop.action = #selector(cancel)
+        stop.style = style
+        stop.setSymbol("stop.fill", label: style.l("停止", "Stop"))
         stop.isBordered = false
-        stop.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: stop.title)
-        stop.imagePosition = .imageOnly
-        stop.toolTip = stop.title
-        stop.setAccessibilityLabel(stop.title)
-        stop.contentTintColor = style.ink
         panel.contentView?.addSubview(hint)
         panel.contentView?.addSubview(startButton)
         panel.contentView?.addSubview(stop)
@@ -241,12 +231,17 @@ final class SimulatedTyping: NSObject {
         guard let view = panel.contentView else { return false }
         let valid = !panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible &&
             panel.title == LeftyCommand.simulate.name(style) && fixture.hint.stringValue == style.l("按 ⌃5 进行输入", "Press ⌃5 to type") &&
-            fixture.startButton.imagePosition == .imageOnly && fixture.startButton.image != nil &&
+            fixture.startButton.symbolName == "checkmark" &&
+            NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) != nil &&
+            fixture.startButton.toolTip == fixture.startButton.title &&
             fixture.startButton.title == style.l("确认输入", "Confirm typing") &&
             fixture.startButton.target === fixture && fixture.startButton.action == #selector(SimulatedTyping.confirm) &&
             fixture.startButton.keyEquivalent.isEmpty &&
             view.subviews.allSatisfy { view.bounds.contains($0.frame) }
         var results: [String] = []
+        if !valid {
+            print("Confirmation fixture: passive=\(!panel.canBecomeKey && !panel.canBecomeMain && !panel.isVisible), title=\(panel.title == LeftyCommand.simulate.name(style)), chord=\(fixture.promptKey?.label == "⌃5"), symbol=\(fixture.startButton.symbolName == "checkmark"), action=\(fixture.startButton.action == #selector(SimulatedTyping.confirm)), noImplicitKey=\(fixture.startButton.keyEquivalent.isEmpty), fits=\(view.subviews.allSatisfy { view.bounds.contains($0.frame) })")
+        }
         fixture.notify = { results.append($0) }
         fixture.controls = panel
         fixture.draft = "sample"

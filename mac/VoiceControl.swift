@@ -104,7 +104,7 @@ final class VoiceControl: NSObject {
         button.toolTip = label + shortcutHint
         button.setAccessibilityHelp(button.toolTip)
         button.setAccessibilityLabel(label)
-        button.contentTintColor = active ? .systemRed : style.ink
+        button.contentTintColor = style.ink
     }
 
     @objc private func resigned(_ note: Notification) {
