@@ -1,5 +1,9 @@
 # 左助 · Léfty 1.3.3
 
+**个人非商业使用免费。公司使用（含内部办公）或任何商业用途（含个人接单）均须事先取得付费授权。** [许可全文](LICENSE.md) · [申请授权](https://github.com/AlexZander-666/Lefty/issues/new)
+
+Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
+
 **[Windows 完整版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64.zip)　·　[Windows 精简版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64-lite.zip)　·　[macOS 通用版](https://github.com/AlexZander-666/Lefty/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip)　·　[官网](https://alexzander-666.github.io/Lefty/)　·　[发布说明与 SHA-256](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3.3)**
 
 Windows 11 x64 主版本已切换至 C# / WPF。完整版解压即用，包含离线翻译。精简版需要 .NET 8 桌面运行时，不含翻译。两版都支持托盘自动恢复、镜像下载听写模型和长截图原图编辑。
@@ -150,7 +154,7 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 - **把文字带到其他应用**　按 `Ctrl+S` 保存并复制，再到目标位置按 `Ctrl+V`。也可选择「不让粘贴？」，点选允许模拟输入的文本框后按 `Ctrl+F` 确认。多行草稿请使用支持换行的 Windows 标准编辑框。
 - **涂抹取词**　按 `O` 后，识别结果在工作台的独立面板中显示。按住左键划过文字块即可连选，松开后可再选另一段。点已选文字块取消选择。核对后点「复制」或「插入」。点放大镜可按原文、英文片段或拼音首字母筛选。取词需要对应的 Windows OCR 语言组件，详见[取词说明](docs/capture-tools.md#贴图和取词)。
 
-## 打字动画人物（Windows，免费）
+## 打字动画人物（Windows）
 
 完整版和精简版都默认显示 Lefty。这只黑白灰的像素小闪电有两只黑眼睛、一双短脚，脸上没有嘴巴。它会看向鼠标指针，只有在工作台草稿框或快写框中按键时才会随你打字。左助不记录全局按键。隐藏后，右击工作台左上角的 **Léfty** 标志或托盘图标，选择「Lefty」即可重新显示。
 
@@ -172,13 +176,13 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 
 把本地 PNG 或 JPG（最大 16 MB）拖到人物上，或右击选择「导入人物头像…」。左助居中裁成正方形，保留 PNG 透明区域，在本机保存 256 × 256 像素的副本。右击选择「移除本地头像」只删除副本，原图不变。详见 [KuroCat 动画算法与许可](docs/licenses/KuroCat.md)。
 
-## 查找文件（Windows，免费）
+## 查找文件（Windows）
 
 默认在工作台上栏点击 **找个东西**。输入文件名的一部分。空格分隔的词需要同时出现，例如 `年报 2026 pdf`。按 ↑ ↓ 选择，回车或双击在资源管理器中选中文件。Esc 关闭。不会运行文件或搜索文件内容。
 
 左助并行查询 Windows 索引和本机目录，优先检查桌面、下载、文档等常用位置。最多显示 50 个匹配项。即时遍历有时间和数量限制，未入索引的深层文件可能遗漏。关闭窗口后停止查找，不保存搜索记录。详见 [Lertaro 来源及范围](docs/licenses/Lertaro.md)。
 
-## 卸载软件（Windows，免费）
+## 卸载软件（Windows）
 
 默认在工作台底栏点击 **滚**（带叉的显示器图标），也可从托盘右键菜单进入。打开列表不会卸载软件。选中一个已注册的桌面软件，点「卸载…」核对软件名称、卸载程序和路径。**匹配的专属文件夹和注册表项默认勾选，清理时永久删除，不经过回收站，也不备份。** 可取消勾选需要保留的项目。点「确认卸载」后，按软件自己的卸载程序提示操作。
 
@@ -188,7 +192,7 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 
 结果页分开显示**卸载结果**和**残留清理**，区分卸载程序、辅助进程和 Windows 的返回码。若返回异常且安装记录已消失，可从结果页打开 Windows 已安装的应用进行核对，左助会跳过清理。即使软件已卸载，仍可能有部分文件夹或注册表项未清理。请查看清理数量和未完成项目。
 
-## 功能与布局（Windows，免费）
+## 功能与布局（Windows）
 
 工作台标志右侧默认依次是「找个东西」「皮肤」「钉住」，完整版还显示「啥意思」。右上角固定「赏你了」「还有呢」（…）和「收起」（−）。按 `Ctrl+3` 切换工作台显隐，按 `Ctrl+S` 保存并复制。
 
@@ -206,7 +210,7 @@ Single-letter controls such as `O` for **Grab Text** apply only in the capture o
 
 ## 外观、模拟输入与快捷键
 
-所有功能免费开放。Windows 工作台采用圆角面板和线条图标，左上角保留 **Léfty** 字标。点工作台首页的「皮肤」图标、按 **Ctrl+R**，或从托盘选择「皮肤」。选择中文或 English、明亮 / 暗黑 / 米白主题，核对预览后点「应用」。界面语言与输入方式独立。
+个人非商业用途可免费使用全部功能。Windows 工作台采用圆角面板和线条图标，左上角保留 **Léfty** 字标。点工作台首页的「皮肤」图标、按 **Ctrl+R**，或从托盘选择「皮肤」。选择中文或 English、明亮 / 暗黑 / 米白主题，核对预览后点「应用」。界面语言与输入方式独立。
 
 **查看当前快捷键**　在「一键搞定」中修改后点「应用」，首页、「还有呢」菜单、「好喜欢」页、托盘和快写的提示立即更新。每个功能只显示当前绑定的一个组合键。空间不足时，标题栏优先保留图标，悬停仍能查看。清空绑定后按键提示消失。截图浮层内的单字母是选区操作键，和打开截图的全局快捷键分开显示。
 
@@ -308,7 +312,7 @@ Simulated typing accepts up to 4,096 UTF-16 code units. Remove tabs and other co
 
 On Windows, dictation follows the system input by default. The recording bar shows its name. A moving meter can indicate noise from a virtual input. To choose a microphone for Lefty only, open **More Goodies → Voice Settings → Microphone** and select **Apply**. If that microphone is disconnected, choose another one before recording.
 
-All features are free. Lefty keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Preferences, shape data and optional voice packs persist. Copy updates the clipboard. **Look It Up** sends the selection or draft to Bing.
+All features are free for personal, noncommercial use. Lefty keeps up to 50 recent notes in memory. **Quitting clears all drafts and notes.** Save important text elsewhere. Preferences, shape data and optional voice packs persist. Copy updates the clipboard. **Look It Up** sends the selection or draft to Bing.
 
 ## 从源码构建
 

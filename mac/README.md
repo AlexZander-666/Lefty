@@ -1,10 +1,14 @@
 # 左助 · Lefty 1.3 · macOS 通用版
 
+**个人非商业使用免费。公司使用（含内部办公）或任何商业用途（含个人接单）均须事先取得付费授权。** [许可全文](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [申请授权](https://github.com/AlexZander-666/Lefty/issues/new)
+
+Free for personal, noncommercial use. Company use and all commercial use require a paid license in advance. [License](https://github.com/AlexZander-666/Lefty/blob/main/LICENSE.md) · [Request a license](https://github.com/AlexZander-666/Lefty/issues/new)
+
 [国内下载](https://cnb.cool/lefty-downloads/lefty/-/releases) · [GitHub 发布页](https://github.com/AlexZander-666/Lefty/releases/tag/v1.3)
 
 支持 macOS 13 及以上的 Apple 芯片与 Intel Mac。解压后从 Finder 启动 Lefty.app。应用使用临时签名，无 Apple 开发者签名及公证，系统可能限制打开。
 
-## 桌面小左（免费）
+## 桌面小左
 
 按 Control + 空格，在鼠标所在的屏幕唤出小左。每次都会从安卓小左 1.2 的 50 款皮肤和 63 个动作中随机各换一个。动作结束后，小左会留在落点待机。浮窗不拦截鼠标，也不接管键盘焦点。右击菜单栏图标，选择「隐藏小左」即可停止播放。下次启动时默认隐藏。
 
@@ -14,7 +18,7 @@
 
 Windows 原生版与 Mac 分别编号。若应用内检查无法识别 GitHub 最新版本，请从上方国内下载页查看 Mac 通用版。
 
-右击菜单栏图标，选择「有新活吗」。此功能免费，仅在主动检查或下载时访问 GitHub。发现更新的正式版后，点「下载并校验」获取 Mac 通用 ZIP。文件大小和 SHA-256 与 GitHub 一致后，点「在访达中显示」即可定位文件。文件会直接保存到「下载」文件夹，重名时自动编号。点「取消」可停止下载。不会自动安装，退出换版前请先另存草稿。
+右击菜单栏图标，选择「有新活吗」。仅在主动检查或下载时访问 GitHub。发现更新的正式版后，点「下载并校验」获取 Mac 通用 ZIP。文件大小和 SHA-256 与 GitHub 一致后，点「在访达中显示」即可定位文件。文件会直接保存到「下载」文件夹，重名时自动编号。点「取消」可停止下载。不会自动安装，退出换版前请先另存草稿。
 
 公开更新由应用直接下载，无需登录。遇到访问限制时，可复用本机已登录的 GitHub CLI（`/opt/homebrew/bin/gh`、`/usr/local/bin/gh` 或 `/opt/local/bin/gh`）。无法验证来源或文件时会提示并停止。
 
@@ -40,7 +44,7 @@ Mac 教程共 9 步。第 3 步介绍工作台布局和窗口缩放，第 5 步�
 - 点快写左侧图标也能保存并复制，即使没有分配保存快捷键。若已移除「保存」，请先从「好喜欢 · 一键搞定」恢复。
 - 悬停功能按钮可查看名称和当前快捷键。点工作台齿轮进入「好喜欢 · 一键搞定」，修改、移除或恢复默认后点「应用」，已打开的工作台和快写会同步更新。截图模式中的单字母键只在相应界面生效。Control 加数字可能与系统切换桌面等操作冲突，左助不会修改系统设置。注册失败的组合标记为 ⚠︎，功能仍可点按。自定义方案与现有注册冲突时会保留原方案。
 
-## 好喜欢 · 一键搞定（免费）
+## 好喜欢 · 一键搞定
 
 工作台标志右侧默认是「皮肤」「钉住」和「好喜欢 · 一键搞定」。点实心图钉可取消置顶。长按图标约半秒，拖到同一区域的另一图标上松开，即可调整顺序。顶部和底部常用区分别排序，松开后自动记住，按 Esc 取消。手绘轮廓上的图标可长按后直接拖到新位置。
 
@@ -171,7 +175,7 @@ Open **My Faves & Hotkeys** from the gear beside the logo or by right-clicking t
 - Select a removed tool and click **Reinstall Tool** to restore it offline. Check several items and apply, or choose **Restore All Tools** to reactivate everything while keeping your shortcuts. **Restore Defaults** resets favorites and bindings after you apply. Lefty keeps previous bindings if new shortcut registration fails. Check for macOS desktop shortcut conflicts.
 - Bundled tools are part of the signed app. Removing them reduces controls and active shortcuts while preserving the app bundle, session drafts and speech files. For disk space, open **Speech Files** here, select an installed file, choose **Delete** and confirm. Use **Download & Verify** or **Import File** to reinstall a model, even if dictation was removed.
 
-All features are free. The latest 50 notes stay in memory until you clear the list or quit. The separate workspace draft is lost when you quit.
+All features are free for personal, noncommercial use. The latest 50 notes stay in memory until you clear the list or quit. The separate workspace draft is lost when you quit.
 
 Press Control+R and select English to change the interface. You can draw an outline or import a sketch. Control+3 opens the workspace. In Quick Note, press Control+Q for the workspace. Type with the system keyboard or IME. In either editor, use Control+E for revision, Control+F to begin the typing confirmation process and Control+4 for local OCR. Esc closes revision. The two drafts stay separate. Standard editing commands still use Command. Simulated typing requires Accessibility permission and an editable non-password field.
 
@@ -196,7 +200,7 @@ In the focused capture results, C or Return copies the image, P pins it, E opens
 
 打包使用 `assets/Lefty-pet-mac.bin`，即安卓小左 1.2 导出数据经配套的 `Palette.java` 无损合并后的调色表版本。该版本的 LEFTYP01 文件共享一套 64 段轨迹（含待机），每个颜色索引对应 50 款皮肤的 ARGB 值。不要直接换用未合并的原始文件。脚本复制为 `Resources/Lefty-pet.bin`，解压后用 `cmp` 核对。播放器复用本项目 LaunchMark 的 AppKit 透明浮窗和 Core Animation 最近邻渲染方式，热键沿用 Carbon。首次唤出才在后台读取本地资源，无需新增框架、网络或键盘监听。
 
-所有功能均可免费使用。退出前请保存重要文字。草稿不写入磁盘。外观和快捷键偏好保存在本机。当前为独立草稿工具，使用系统输入法。
+个人非商业用途可免费使用全部功能。退出前请保存重要文字。草稿不写入磁盘。外观和快捷键偏好保存在本机。当前为独立草稿工具，使用系统输入法。
 
 快写复用 AppKit 的 [NSVisualEffectView](https://developer.apple.com/documentation/appkit/nsvisualeffectview) 和 NSPanel。调研了 [FloatingFilter](https://github.com/CleanCocoa/FloatingFilter) 的面板交互，原生控件可直接满足语言、键盘和系统透明度偏好，无需打包第三方显示框架。快写面板在首次打开快写或最近记录时加载。
 
