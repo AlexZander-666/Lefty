@@ -23,11 +23,6 @@
   let desktop = /mac/i.test(system) && !(navigator.maxTouchPoints > 1) ? 'mac' :
     /win/i.test(system) ? 'win' : 'other';
   let platform = desktop === 'other' ? 'source' : desktop;
-  // A new Mac release can predate the hourly CNB sync. Pin the verified
-  // mirror by digest and keep newer builds on their official URL until checked.
-  const mirrorMac = 'sha256:0328e0cd6eb2bd05a604a916bcb60411c837280dd0d327110615f5fe2ccd3935';
-  const packageUrl = file => officialOnly(file) || (file.name.endsWith('-macos-universal.zip') && file.digest !== mirrorMac)
-    ? file.url : domestic(file);
   let timer, attempt = 0;
 
   function resetCopy() {
@@ -60,7 +55,7 @@
 
   function selectPlatform(os) {
     platform = os;
-    if (os !== 'source') desktop = os;
+    if (os !== 'source') desktop = os === 'lite' ? 'win' : os;
     document.documentElement.dataset.desktop = desktop;
     const mac = desktop === 'mac';
     for (const node of links) {
@@ -69,18 +64,13 @@
     }
     for (const node of all('[data-for]')) node.hidden = node.dataset.for !== desktop;
     $('#mac-note').hidden = !mac || !!files.mac;
-    $('#lite-note').hidden = desktop !== 'win' || !officialOnly(files.lite);
-    const lite = $('#lite-direct');
-    lite.hidden = os !== 'win' || !files.lite;
-    if (lite.hidden) lite.removeAttribute('href');
-    else lite.href = packageUrl(files.lite);
+    $('#lite-note').hidden = desktop !== 'win' || !files.lite;
     $('#watch span').textContent = mac ? t('Mac 指南','Mac guide') : t('视频教程','Tutorial');
     $('#watch').setAttribute('aria-controls',mac ? 'reader' : 'tutorial');
     resetCopy();
     for (const button of all('[data-os]')) button.setAttribute('aria-pressed', String(button.dataset.os === os));
-    const file = files[os] || (os === 'win' && files.lite);
-    const target = os === 'source' ? files.source?.url || github
-      : file ? packageUrl(file) : mac ? github + '/releases' : $('[data-direct="win"]').href;
+    // Clipboard commands always point to GitHub, even when the top links use a mirror.
+    const target = files[os]?.url || github + '/releases';
     command.textContent = (mac ? 'open' : 'explorer.exe') + ' "' + target + '"';
   }
   for (const button of all('[data-os]')) button.onclick = () => selectPlatform(button.dataset.os);
@@ -92,7 +82,7 @@
       const file = files[direct.dataset.direct];
       direct.hidden = !file;
       if (file) {
-        direct.href = packageUrl(file);
+        direct.href = domestic(file);
         direct.title = file.name;
       }
       else direct.removeAttribute('href');
@@ -105,7 +95,7 @@
         link.removeAttribute('href');
         continue;
       }
-      link.href = key === 'source' ? file.url : packageUrl(file);
+      link.href = file.url;
       link.rel = 'noreferrer';
       link.querySelector('small').textContent = file.tag;
     }
@@ -134,7 +124,7 @@
 
   async function start(file) {
     if (active || !file) return;
-    if (officialOnly(file)) {
+    if (officialOnly(file) || file === files.win || file === files.lite) {
       note.textContent = t('已请求从 GitHub 下载，请查看浏览器下载记录。','GitHub download requested. Check your browser’s downloads.');
       location.assign(file.url);
       return;
@@ -179,7 +169,7 @@
     $('#save-zip').hidden = true;
   };
   for (const link of links) link.onclick = event => {
-    if (officialOnly(files[link.dataset.package]) || !$('#auto-route').checked || link.dataset.package === 'source' ||
+    if (link.dataset.package !== 'mac' || officialOnly(files.mac) || !$('#auto-route').checked ||
         event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     start(files[link.dataset.package]);
@@ -219,7 +209,7 @@
   showPackages(catalog(bundled,bundledWindows));
   const ready = refreshRelease();
   async function requestedDownload() {
-    const key = location.hash.match(/^#download-(win|mac)$/)?.[1];
+    const key = location.hash.match(/^#download-(win|lite|mac)$/)?.[1];
     if (!key) return;
     history.replaceState(null,'',location.pathname + location.search + '#home');
     selectPlatform(key);
@@ -227,7 +217,7 @@
     note.textContent = t('正在查找版本…','Checking releases…');
     await Promise.race([ready,new Promise(resolve => setTimeout(resolve,3000))]);
     if (!download.open || active) return;
-    const file = files[key] || (key === 'win' && files.lite);
+    const file = files[key];
     if (file) start(file);
     else note.textContent = t('当前平台暂未发布安装包。','No package is published for this platform yet.');
   }
@@ -306,13 +296,7 @@
   };
   video.onerror = () => { direct.hidden = false; };
   tutorial.onclose = () => video.pause();
-  $('.film-note a').onclick = event => {
-    tutorial.close();
-    if (location.hash === '#preview') {
-      event.preventDefault();
-      showPage(true);
-    }
-  };
+  $('.film-note a').onclick = () => tutorial.close();
   for (const popup of [reader, download, support, tutorial]) {
     popup.addEventListener('click', event => {
       if (event.target !== popup) return;
@@ -332,13 +316,7 @@
     if (tutorial.open) tutorial.close();
     const current = page();
     const home = current === 'home';
-    const preview = desktop !== 'mac' && location.hash === '#preview';
-    $('#guide').hidden = preview || desktop === 'mac';
-    $('#preview').hidden = !preview;
-    for (const link of all('.editions a')) {
-      if (link.hash === (preview ? '#preview' : '#features')) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    }
+    $('#guide').hidden = desktop === 'mac';
     for (const section of all('#reader section')) section.hidden = section.id !== current;
     if (home) {
       document.title = t('左助 · Léfty', 'Léfty · Quick notes');
@@ -374,7 +352,7 @@
     $('.platforms').setAttribute('aria-label', t('下载选项','Download options'));
     $('nav').setAttribute('aria-label', t('星系导航', 'Galaxy navigation'));
     for (const star of all('.support-star')) {
-      star.title = t('点我支持左助，网站支持数加一', 'Click me to support Léfty on this site');
+      star.title = t('点我！', 'Click me!');
       star.setAttribute('aria-label', star.title);
     }
     for (const button of all('dialog form button')) button.setAttribute('aria-label', t('关闭','Close'));
