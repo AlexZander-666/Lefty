@@ -5,6 +5,15 @@ const root = process.env.LEFTY_SITE || 'site';
 const downloads = require(require('node:path').resolve(root,'downloads.js'));
 const {catalog, receive} = downloads;
 
+test('Star dialog links to GitHub without counting visits or showing a footer', () => {
+  const fs = require('node:fs');
+  const popup = fs.readFileSync(root+'/index.html','utf8').match(/<dialog id="support"[\s\S]*?<\/dialog>/)[0];
+  assert.doesNotMatch(popup, /<small|<p\b|support-status/);
+  assert.match(popup, /href="https:\/\/github.com\/AlexZander-666\/Lefty"/);
+  assert.match(popup, /去 GitHub 点 Star/);
+  assert.doesNotMatch(fs.readFileSync(root+'/app.js','utf8'), /lefty-support|lefty\.support|support-status|支持数/);
+});
+
 test('published pages preserve both videos and the intended download hosts', () => {
   const fs = require('node:fs');
   const html = fs.readFileSync(root + '/index.html','utf8');
@@ -186,6 +195,11 @@ test('three mirror buttons, original GitHub commands and one centered language c
   }
   const next = windows('v1.3.10');
   await render([native,next]);
+  for (const star of stars) {
+    get('#support').open = false;
+    star.onclick();
+    assert.equal(get('#support').open,true);
+  }
   assert.equal(pinned[1].href,mirror+github+next.tag_name+'/'+next.assets[0].name);
   assert.equal(pinned[2].href,mirror+github+next.tag_name+'/'+next.assets[1].name);
   os[3].onclick();

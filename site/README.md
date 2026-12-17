@@ -30,13 +30,9 @@ python -m http.server 8048 --bind 127.0.0.1 --directory site
 
 旧的 #preview 地址打开使用指南。教程和指南分别链接到 [工作版宣传片](lefty-link.mp4)，保留原教程及双语字幕。链接下载尚未随正式版发布。
 
-## 网站支持与 GitHub Star
+## GitHub Star
 
-点击任意金色星都会打开支持窗口。网站支持不需要 GitHub 账号。点「去 GitHub 点 Star」只打开仓库，访客自行决定是否加星。网站不读取或修改 GitHub 登录状态。
-
-计数由独立的 [Sites 服务](https://lefty-support-az666.pure-lucky666.chatgpt.site/support) 维护。首次点击发送随机 UUID，成功后浏览器只保留已支持标志，再次点击只读总数。请求失败时用相同编号重试。服务器通过 [R2 条件写入](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) 保存总数及最近 512 个编号，不提供减一接口。不同浏览器、清除站点数据或自动化请求都可能重复计数，不能据此统计独立人数。
-
-复测时使用模拟请求检查连续点击、失败重试、跨语言切换与重复编号。公网仅用 GET 核对总数，避免测试污染。发布服务时 R2 绑定名须为字符串 BUCKET。若 Git 推送因连接中断未确认，先用 Sites 源码助手核对远端提交，再重试打包。2026-12-15 已按此流程重试并完成部署。
+点击任意金色「点我！」星打开弹窗。弹窗只显示星形、标题、关闭按钮和 GitHub 仓库链接。打开弹窗不发送请求，不记录点击次数。访客自行决定是否在 GitHub 加星。
 
 ## 下载与更新
 
