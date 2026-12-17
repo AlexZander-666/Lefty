@@ -107,7 +107,6 @@
 
   const stars = [...document.querySelectorAll('nav .star')];
   const home = document.querySelector('#home');
-  const motion = document.querySelector('#motion');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let w, h, rx, ry, tilt, density, trackX, trackY, clearance, bend, shade;
   let pending = false, paused = reduced.matches, held = false;
@@ -279,17 +278,10 @@
     requestFrame();
   }
 
-  function motionLabel() {
-    const english = document.documentElement.lang === 'en';
-    motion.title = paused ? (english ? 'Play galaxy' : '播放星系') : (english ? 'Pause galaxy' : '暂停星系');
-    motion.setAttribute('aria-label', motion.title);
-    motion.querySelector('use').setAttribute('href', paused ? '#play' : '#pause');
-  }
   function setPaused(value) {
     paused = value;
     velocity = 0;
     ripple = null;
-    motionLabel();
     requestFrame();
   }
   function burst(x, y) {
@@ -297,9 +289,6 @@
   }
 
   reduced.addEventListener('change', e => setPaused(e.matches));
-  motion.hidden = false;
-  motion.onclick = () => setPaused(!paused);
-  document.addEventListener('lefty-language', motionLabel);
   document.addEventListener('copied', () => burst(w/2,h/2));
   document.addEventListener('visibilitychange', requestFrame);
   for (const popup of document.querySelectorAll('dialog')) popup.addEventListener('close', requestFrame);

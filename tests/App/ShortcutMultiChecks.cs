@@ -102,7 +102,6 @@ internal static partial class Checks
                     (Feature.Voice, new[] { "语音转文字", "听写", "语音输入" }),
                     (Feature.Translate, new[] { "翻译", "中英互译" }),
                     (Feature.FileSearch, new[] { "找个东西", "上哪儿找去", "查找文件", "Find files" }),
-                    (Feature.Uninstall, new[] { "卸载软件", "Uninstall software" })
                 })
                 {
                     bool expected = feature != Feature.Translate || Features.TranslationAvailable;
@@ -114,6 +113,105 @@ internal static partial class Checks
                     });
                     Expect(matches, $"settings search shows {feature} by name and alias only when installed");
                 }
+                editor.Filter.Clear();
+                var host = (FrameworkElement)editor.Content;
+                host.Measure(new Size(390, 670));
+                host.Arrange(new Rect(0, 0, 390, 670));
+                host.UpdateLayout();
+                Point At(Feature f)
+                {
+                    var row = editor.Rows.Children.OfType<DockPanel>().Single(r => Equals(r.Tag, f));
+                    return row.TranslatePoint(new Point(80, row.ActualHeight / 2), editor.ListScroll);
+                }
+                Feature[] Checked() => editor.Rows.Children.OfType<DockPanel>()
+                    .Where(r => ((CheckBox)r.Children[0]).IsChecked == true).Select(r => (Feature)r.Tag).ToArray();
+                void Pick(Feature feature, ModifierKeys modifiers)
+                {
+                    Point origin = At(feature);
+                    editor.PressRow(feature,origin,modifiers);
+                    editor.ReleaseRows(origin);
+                    host.UpdateLayout();
+                }
+                var beforeModifiers = editor.Value;
+                Pick(original[1],ModifierKeys.None);
+                Pick(original[4],ModifierKeys.Shift);
+                Expect(Checked().SequenceEqual(original[1..5]), "Shift selects a range from a plain label click");
+                Pick(original[0],ModifierKeys.Shift);
+                Expect(Checked().SequenceEqual(original[..2]), "Shift shrinks and reverses a range from the same anchor");
+                Pick(original[4],ModifierKeys.Control);
+                Expect(Checked().SequenceEqual(new[] {original[0],original[1],original[4]}),
+                    "Ctrl adds a nonadjacent row without activating its action");
+                Pick(original[6],ModifierKeys.Control | ModifierKeys.Shift);
+                Expect(Checked().SequenceEqual(original[..2].Concat(original[4..7])),
+                    "Ctrl+Shift appends the range from the last Ctrl click");
+                Pick(original[4],ModifierKeys.Control);
+                Expect(Checked().SequenceEqual(original[..2].Concat(original[5..7])), "Ctrl toggles one row off");
+                Pick(original[0],ModifierKeys.None);
+                Expect(Checked().Length == 0 && editor.Value == beforeModifiers && editor.Apply.IsEnabled &&
+                    editor.DoneSelecting.Visibility == Visibility.Collapsed, "plain click on a checked row only exits selection");
+                Pick(original[2],ModifierKeys.Control);
+                Pick(original[5],ModifierKeys.Control);
+                Pick(original[3],ModifierKeys.None);
+                Expect(Checked().Length == 0 && editor.Value == beforeModifiers && saved == null,
+                    "plain click on an unchecked row exits without recording, starring or moving anything");
+                // The same press must select rows rather than drop the anchor onto the last row.
+                // Skip over rows in one event and reverse without releasing the button.
+                var beforeHold = editor.Value;
+                editor.PressRow(original[0], At(original[0]));
+                editor.ReleaseRows(At(original[0]));
+                Expect(Checked().Length == 0 && editor.Value == beforeHold,
+                    "an ordinary label click does not enter selection or edit the command");
+                editor.PressRow(original[1], At(original[1]));
+                editor.HoldRow();
+                host.UpdateLayout();
+                editor.MoveHeldRows(At(original[4]));
+                Expect(Checked().SequenceEqual(original[1..5]) && editor.DropMarker.Visibility == Visibility.Collapsed,
+                    "left hold selects every crossed row without a drop marker");
+                editor.MoveHeldRows(At(original[0]));
+                Expect(Checked().SequenceEqual(original[..2]), "reversing a sweep contracts the range past its anchor");
+                editor.ReleaseRows(At(original[3]));
+                Expect(Checked().SequenceEqual(original[1..4]) && RowsOf(editor).SequenceEqual(original) &&
+                    editor.Value == beforeHold && saved == null,
+                    "release samples the final row without changing order, groups or shortcuts");
+                Expect(editor.DoneSelecting.ContentTemplate != null && editor.SelectedCount.Text == "3" &&
+                    editor.SelectedCount.Visibility == Visibility.Visible &&
+                    AutomationProperties.GetName(editor.DoneSelecting) == "完成 (3)",
+                    "the selection icon preserves the visible and spoken selection count");
+                Expect(At(original[6]).Y < editor.ListScroll.ViewportHeight,
+                    "both group headings and the target of the second sweep fit in the fixture");
+                editor.PressRow(original[5], At(original[5]));
+                editor.MoveHeldRows(At(original[6]));
+                editor.ReleaseRows(At(original[6]));
+                Expect(Checked().SequenceEqual(original[1..4].Concat(original[5..7])),
+                    "a second sweep from an unchecked row adds a disjoint range");
+                editor.EndSelection();
+                host.UpdateLayout();
+                editor.PressRow(original[0], At(original[0]));
+                var edge = new Point(80, editor.ListScroll.ActualHeight + 30);
+                editor.MoveHeldRows(edge);
+                int firstPage = Checked().Length;
+                editor.ListScroll.ScrollToBottom();
+                host.UpdateLayout();
+                editor.ReleaseRows(edge);
+                Expect(firstPage > 1 && firstPage < original.Length && Checked().SequenceEqual(original) &&
+                    editor.Value == beforeHold, "dragging past the viewport selects only rows reached while scrolling");
+                editor.ListScroll.ScrollToTop();
+                editor.Filter.Text = "Ctrl+Shift+";
+                host.UpdateLayout();
+                var sweepRows = editor.Rows.Children.OfType<DockPanel>().Where(r => r.Visibility == Visibility.Visible)
+                    .Select(r => (Feature)r.Tag).ToArray();
+                Pick(sweepRows[3],ModifierKeys.Shift);
+                Expect(Checked().SequenceEqual(new[] {sweepRows[3]}), "filtering discards the earlier selection anchor");
+                Pick(sweepRows[0],ModifierKeys.Shift);
+                Expect(Checked().SequenceEqual(sweepRows[..4]), "Shift includes visible matches only, skipping filtered rows and dividers");
+                editor.EndSelection();
+                host.UpdateLayout();
+                editor.PressRow(sweepRows[2], At(sweepRows[2]));
+                editor.MoveHeldRows(At(sweepRows[0]));
+                Expect(Checked().SequenceEqual(sweepRows[..3]), "reverse sweeps skip filtered rows and section labels");
+                editor.EndSelection();
+                editor.ReleaseRows(At(sweepRows[1]));
+                Expect(Checked().Length == 0 && editor.Value == beforeHold, "late button-up cannot commit a cancelled sweep");
                 editor.Filter.Clear();
                 // Choose nonadjacent items in reverse order. A move preserves their display order.
                 var selected = pins ? new[] { Feature.Appearance, Feature.Search } : new[] { original[0], original[^1] };
@@ -127,9 +225,17 @@ internal static partial class Checks
                     editor.Value.Pins.SequenceEqual(initial.Pins) &&
                     Features.All.All(f => editor.Value.KeysFor(f).SequenceEqual(initial.KeysFor(f))),
                     "move disjoint rows to the bottom in display order without changing commands");
-                editor.MoveSelection(0, pins);
+                // A new drag on a checked row keeps the original sorting gesture.
+                editor.ListScroll.ScrollToBottom();
+                host.UpdateLayout();
+                editor.PressRow(selected[0], At(selected[0]));
+                var top = new Point(80, 1);
+                editor.MoveHeldRows(top);
+                editor.ListScroll.ScrollToTop();
+                host.UpdateLayout();
+                editor.ReleaseRows(top);
                 Expect(RowsOf(editor).Take(2).SequenceEqual(selected),
-                    "move the selected group back to the start");
+                    "drag the checked rows together back to the start after releasing a selection");
                 if (pins)
                 {
                     Expect(editor.Value.Pins.SequenceEqual(selected.Concat(initial.Pins)),

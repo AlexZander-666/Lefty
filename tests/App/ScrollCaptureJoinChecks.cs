@@ -1,4 +1,5 @@
 using System;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -9,7 +10,8 @@ internal static class ScrollCaptureJoinChecks
     internal static void Run()
     {
         const int w = 168, h = 152, top = 18, bottom = 14;
-        static BitmapSource View(int start, bool repeat = false, bool cursor = false, bool badge = false)
+        static BitmapSource View(int start, bool repeat = false, bool cursor = false, bool badge = false,
+            int thumbStep = 0, bool subtle = false)
         {
             var pixels = new byte[w * h * 3];
             for (int y = 0; y < h; y++)
@@ -18,7 +20,7 @@ internal static class ScrollCaptureJoinChecks
                 int row = y < top || y >= h - bottom ? y + 8000 : (start + y) % (repeat ? 100 : 8000);
                 if (!repeat && x >= w - 8)
                 {
-                    int thumb = 8 + start / 8;
+                    int thumb = 8 + start / 8 + thumbStep;
                     row = x < w - 2 && y >= thumb && y < thumb + 32 ? 9000 : 10000;
                     if (badge && y is >= 90 and < 99 && x < w - 2) row = 11000;
                 }
@@ -26,6 +28,7 @@ internal static class ScrollCaptureJoinChecks
                 pixels[at] = (byte)row;
                 pixels[at + 1] = (byte)(row >> 8);
                 if (cursor && y == 42 && x == 40) pixels[at + 2] = 128;
+                if (subtle && y == 8 && x == 40) pixels[at + 2] = 1;
             }
             var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr24, null, pixels, w * 3);
             image.Freeze();
@@ -44,6 +47,17 @@ internal static class ScrollCaptureJoinChecks
         var singleStep = new ScrollCapture.Sequence(View(0));
         if (!singleStep.Append(View(1)) || singleStep.Height != h + 1)
             throw new InvalidOperationException("A quantized scrollbar blocked a one-pixel scroll.");
+        // The compositor can present a one-pixel thumb advance before moving
+        // the document. Neither change the reference nor invent a new strip.
+        var original = View(0);
+        var delayed = new ScrollCapture.Sequence(original);
+        Reject(delayed, View(0, thumbStep: -1));
+        Reject(delayed, View(0, thumbStep: 1, subtle: true));
+        Reject(delayed, View(0, badge: true, thumbStep: 1));
+        Reject(new ScrollCapture.Sequence(View(0, badge: true)), View(0, badge: true, thumbStep: 1));
+        if (delayed.Append(View(0, thumbStep: 1)) || delayed.Build() != original ||
+            delayed.LatestStrip != null || !delayed.Append(View(8)) || delayed.Height != h + 8)
+            throw new InvalidOperationException("A thumb-only refresh lost the next eight document rows.");
         Reject(sequence, View(47, cursor: true));
         Reject(sequence, View(47, badge: true));
         for (int i = 1; i <= 16; i++)
@@ -69,8 +83,140 @@ internal static class ScrollCaptureJoinChecks
                 throw new InvalidOperationException("A fixed bar or document pixel changed across a seam.");
         }
         HoverList(Reject);
+        ReadingPane(Reject);
+        CompositedText(Reject);
         CheckLastByte(Reject);
         CheckRowHashes();
+    }
+
+    private static void CompositedText(Action<ScrollCapture.Sequence, BitmapSource> reject)
+    {
+        // A real 150% WPF text raster, never a desktop read. Frame positions
+        // are in eighths of a physical pixel, as in native/core/tests/scroll_layout.cpp.
+        const int width = 610, height = 440, header = 42, footer = 26, left = 132, body = 372;
+        const int stride = width * 3;
+        var doc = new RenderTargetBitmap(body, 2400, 144, 144, PixelFormats.Pbgra32);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.WhiteSmoke, null, new Rect(0, 0, body, 2400));
+            var face = new Typeface("Segoe UI, Microsoft YaHei UI");
+            for (int i = 0; i < 72; i++)
+            {
+                string line = i % 2 == 0 ? $"Section {i + 1} · Daily notes" : $"第 {i + 1} 节，核对日期与内容";
+                dc.DrawText(new FormattedText(line, System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, face, 14, Brushes.Black, 1.5), new Point(4 + i * 17 % 51, i * 23));
+            }
+        }
+        doc.Render(visual);
+        var raster = new FormatConvertedBitmap(doc, PixelFormats.Bgr24, null, 0);
+        var source = new byte[body * 3 * doc.PixelHeight];
+        raster.CopyPixels(source, body * 3, 0);
+        BitmapSource View(int phase, int time, bool noise = true, bool repeated = false, bool inset = false, bool caret = false)
+        {
+            int start = phase / 8, blend = phase % 8;
+            var bytes = new byte[stride * height];
+            for (int y = 0; y < height; ++y)
+            {
+                int row = repeated ? (start + y) % 69 : start + y;
+                var dest = bytes.AsSpan(y * stride, stride);
+                dest.Fill((byte)(70 + y * 37 % 135)); // fixed rails
+                if (y >= header && y < height - footer)
+                {
+                    for (int i = 0; i < body * 3; ++i)
+                    {
+                        int p = row * body * 3 + i;
+                        int value = (source[p] * (8 - blend) + source[p + body * 3] * blend + 4) / 8;
+                        if (noise && value > 2 && value < 238) value += (time + i * 7 + y * 11) % 5 - 2;
+                        dest[left * 3 + i] = (byte)value;
+                    }
+                }
+                if (y is >= 11 and < 24) dest.Slice(245 * 3, 46 * 3).Fill((byte)(90 + time % 90));
+                if (caret && y is >= 185 and < 208) dest.Slice(310 * 3, 2 * 3).Fill(14);
+                int rail = inset ? left + 203 : width - 16;
+                if (inset) dest.Slice(rail * 3, 16 * 3).Fill(246);
+                int distance = Math.Abs(y - 96 - start / 10);
+                if (distance < 35)
+                {
+                    int trim = Math.Max(0, distance - 31);
+                    dest.Slice((rail + 4 + trim) * 3, (9 - 2 * trim) * 3).Fill((byte)(145 + time % 30));
+                }
+            }
+            var frame = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr24, null, bytes, stride);
+            frame.Freeze();
+            return frame;
+        }
+        var pages = new ScrollCapture.Sequence(View(0, 0));
+        if (pages.Append(View(0, 1)) || pages.Append(View(0, 26)) || pages.Append(View(0, 0, caret: true)) ||
+            pages.Height != height) throw new InvalidOperationException("A stationary clock, thumb or caret moved the page.");
+        reject(pages, View(501, 0, caret: true));
+        var embedded = new ScrollCapture.Sequence(View(0, 0, inset: true));
+        if (!embedded.Append(View(97 * 8, 12, inset: true)) || embedded.Height != height + 97)
+            throw new InvalidOperationException("An embedded rounded scrollbar blocked a valid match.");
+        int position = 0;
+        foreach (int step in new[] { 501, 853, 363, 1349, 19, 872, 946, 121, 1708, 357, 278, 744 })
+        {
+            position += step;
+            var frame = View(position, step);
+            if (!pages.Append(frame) || Math.Abs(pages.Height - height - position / 8d) > 1 || pages.Append(frame))
+                throw new InvalidOperationException($"Smooth text scroll drifted at {position}/8, height {pages.Height}.");
+        }
+        reject(pages, View(position - 563, 13));
+        reject(pages, View(position + height * 8, 63));
+        reject(new ScrollCapture.Sequence(View(0, 0, repeated: true)), View(635, 42, repeated: true));
+        var exact = new ScrollCapture.Sequence(View(0, 0, false));
+        foreach (int advance in new[] { 97, 147, 239, 369 })
+            if (!exact.Append(View(advance * 8, advance, false)) || exact.Height != height + advance)
+                throw new InvalidOperationException("A changing thumb blocked the text pane.");
+        var result = new byte[stride * exact.Height];
+        exact.Build().CopyPixels(result, stride, 0);
+        for (int y = header; y < exact.Height - footer; ++y)
+            if (!result.AsSpan(y * stride + left * 3, body * 3).SequenceEqual(source.AsSpan(y * body * 3, body * 3)))
+                throw new InvalidOperationException($"Text changed at a seam on row {y}.");
+    }
+
+    private static void ReadingPane(Action<ScrollCapture.Sequence, BitmapSource> reject)
+    {
+        const int width = 417, height = 260, left = 180, right = 252, header = 33, footer = 14;
+        static BitmapSource Page(int start, int clock, bool competing = false, bool corrupt = false)
+        {
+            var data = new byte[width * height * 3];
+            for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                bool article = x >= left && x < right && y >= header && y < height - footer;
+                int row = article ? y + start : (competing && x < left ? y + start / 2 : y) + 2000;
+                if (y is >= 6 and < 17 && x is >= 194 and < 230) row = clock;
+                if (corrupt && y == 65 && x == 213) row++;
+                int i = (y * width + x) * 3;
+                data[i] = (byte)row;
+                data[i + 1] = (byte)(row >> 8);
+                data[i + 2] = (byte)(17 * x + row);
+            }
+            var page = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr24, null, data, width * 3);
+            page.Freeze();
+            return page;
+        }
+        var sequence = new ScrollCapture.Sequence(Page(0, 1));
+        if (sequence.Append(Page(0, 2))) throw new InvalidOperationException("Clock advanced the document.");
+        reject(sequence, Page(66, 3, competing: true));
+        reject(sequence, Page(66, 3, corrupt: true));
+        foreach (int shift in new[] { 66, 67, 185, 251 })
+        {
+            if (!sequence.Append(Page(shift, shift)) || sequence.Height != height + shift)
+                throw new InvalidOperationException("Narrow document lost between stationary sidebars.");
+            reject(sequence, Page(shift - 5, shift + 1));
+        }
+        var image = sequence.Build();
+        var pixels = new byte[image.PixelHeight * width * 3];
+        image.CopyPixels(pixels, width * 3, 0);
+        for (int y = header; y < image.PixelHeight - footer; ++y)
+        for (int x = left; x < right; ++x)
+        {
+            int i = (y * width + x) * 3;
+            if (pixels[i] + pixels[i + 1] * 256 != y || pixels[i + 2] != (byte)(17 * x + y))
+                throw new InvalidOperationException("Torn article seam.");
+        }
     }
 
     private static void CheckRowHashes()

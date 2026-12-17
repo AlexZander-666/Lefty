@@ -1,6 +1,5 @@
 <Window x:Class="Luobi.UpdateWindow" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:local="clr-namespace:Luobi"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
  Width="462" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
@@ -15,8 +14,8 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="face" Background="{TemplateBinding Background}">
-       <Border x:Name="edge" BorderThickness="1" Padding="12,7">
+      <Border CornerRadius="8" x:Name="face" Background="{TemplateBinding Background}">
+       <Border CornerRadius="8" x:Name="edge" BorderThickness="1" Padding="12,7">
         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
        </Border>
       </Border>
@@ -35,7 +34,7 @@
    </Setter>
   </Style>
  </Window.Resources>
- <local:PixelFrame Margin="12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Ink}"
+ <Border CornerRadius="18" Margin="12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}"
          BorderThickness="1" Padding="22,20">
   <StackPanel>
    <StackPanel Background="Transparent" MouseLeftButtonDown="DragHeader">
@@ -44,13 +43,19 @@
    </StackPanel>
    <TextBlock x:Name="Message" TextWrapping="Wrap" Margin="0,15,0,0" LineHeight="20"
               AutomationProperties.LiveSetting="Polite"/>
+   <TextBlock x:Name="Guide" TextWrapping="Wrap" Margin="0,10,0,0" LineHeight="19"
+              Foreground="{DynamicResource Secondary}" Visibility="Collapsed"/>
    <ProgressBar x:Name="Meter" Height="5" Maximum="1" Margin="0,12,0,0" Visibility="Collapsed"
                 BorderThickness="0" Background="{DynamicResource Layer}" Foreground="{DynamicResource Accent}"/>
    <WrapPanel Margin="-6,14,0,0" HorizontalAlignment="Right">
+    <Button x:Name="AppFolder" Click="AppFolderClick" Width="64" Visibility="Collapsed"/>
     <Button x:Name="Dismiss" Background="Transparent" Click="CloseClick"/>
-    <Button x:Name="Primary" Click="PrimaryClick" Background="{DynamicResource Accent}"
+    <Button x:Name="Domestic" Visibility="Collapsed" Click="SourceClick" Width="88" FontSize="14"/>
+    <Button x:Name="International" Visibility="Collapsed" Click="SourceClick" Width="88" FontSize="14"
+            Background="{DynamicResource Ink}" Foreground="{DynamicResource Paper}" FontWeight="SemiBold"/>
+    <Button x:Name="Primary" Click="PrimaryClick" Width="64" Background="{DynamicResource Accent}"
             Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold"/>
    </WrapPanel>
   </StackPanel>
- </local:PixelFrame>
+ </Border>
 </Window>

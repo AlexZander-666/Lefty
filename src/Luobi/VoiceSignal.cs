@@ -52,24 +52,23 @@ internal static class VoiceSignal
     internal static double Level(ReadOnlySpan<short> samples) => samples.IsEmpty ? 0 :
         Math.Min(1, Math.Sqrt(Analyze(samples).Energy / samples.Length) / 8192);
 
-    internal static string EmptyMessage(byte[] wav, string input, bool english)
+    internal static string EmptyMessage(byte[] wav, bool english)
     {
-        if (string.IsNullOrWhiteSpace(input)) input = english ? "Microphone" : "麦克风";
         var pcm = wav.Length > 44 ? MemoryMarshal.Cast<byte, short>(wav.AsSpan(44)) : Span<short>.Empty;
         var signal = Analyze(pcm);
         if (!signal.Usable)
-            return english ? $"No usable input from {input}. Check mute and Voice settings." :
-                $"「{input}」没有有效信号。请检查静音和语音设置。";
+            return english ? "No microphone signal.\nCheck mute and Voice Settings." :
+                "麦克风没有有效信号。\n请检查静音和语音设置。";
         if (signal.Peak < 33)
-            return english ? $"{input} is very quiet. Check the input volume." :
-                $"「{input}」音量过低。请检查输入音量。";
-        return english ? $"Signal from {input}, but no text. Check the microphone and language in Voice settings." :
-            $"「{input}」有信号，但没有转写出文字。请在语音设置中核对麦克风和语言。";
+            return english ? "Input is too quiet.\nCheck the microphone volume." :
+                "麦克风音量过低。\n请调高输入音量。";
+        return english ? "Audio detected, but no text.\nCheck the microphone and language in Voice Settings." :
+            "有信号，但没有转写出文字。\n请在语音设置中核对麦克风和语言。";
     }
 
     internal static byte[] Prepare(byte[] wav)
     {
-        if (wav.Length <= 44 || wav.Length > 60 * Rate * 2 + 44 || (wav.Length & 1) != 0)
+        if (wav.Length <= 44 || wav.Length > VoiceOptions.MaxSeconds * Rate * 2 + 44 || (wav.Length & 1) != 0)
             throw new InvalidDataException();
         var samples = MemoryMarshal.Cast<byte, short>(wav.AsSpan(44));
         var signal = Analyze(samples);

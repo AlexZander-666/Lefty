@@ -78,13 +78,18 @@ internal static partial class Checks
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);
             panel.UpdateLayout();
         }
-        Expect(panel.Editor.IsVisible && panel.Mic.IsVisible && panel.Scan.IsVisible &&
-            panel.TranslateButton.IsVisible == Features.TranslationAvailable &&
+        // Recorder fixtures can finish with no active WPF window. A popup
+        // on an inactive owner closes before its first layout pass.
+        panel.Reveal();
+        await Render();
+        Expect(panel.IsActive && panel.Editor.IsVisible && panel.Mic.IsVisible && panel.Scan.IsVisible &&
+            (panel.FindName("TranslateButton") is Button { IsVisible: true }) == Features.TranslationAvailable &&
             !panel.Shortcuts.Enabled(Feature.Pick) && !panel.Shortcuts.Enabled(Feature.Deliver) &&
             panel.WebSearch.IsVisible && !panel.Status.IsVisible, "home tools without target controls");
         panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Render();
-        var menu = panel.More.ContextMenu!;
+        var menu = panel.More.ContextMenu ?? throw new InvalidOperationException(
+            $"Workspace menu closed before layout (active={panel.IsActive}).");
         var items = menu.Items.OfType<MenuItem>().ToArray();
         Expect(menu.IsOpen && panel.Favorites.Children.Contains(panel.WebSearch) && panel.Header.Children.Contains(panel.Customize) &&
             panel.Favorites.Children.Contains(panel.Scan) && items.Select(item => item.Header)
@@ -107,8 +112,8 @@ internal static partial class Checks
         Save(panel, "custom");
         Expect(panel.Editor.SelectedText == "草稿" && panel.WebSearch.IsVisible, "customizations preserve selection");
         Expect(panel.Shell.Clip == null && panel.OutlineEdge.Data == null && panel.Edges.IsVisible &&
-            panel.Surface.CornerRadius == new CornerRadius(0) && panel.Surface.Effect == null,
-            "the pixel frame avoids a blur pass and old outlines cannot clip the rectangular workspace");
+            panel.Surface.CornerRadius == new CornerRadius(18) && panel.Surface.Effect == null,
+            "the rounded workspace avoids a blur pass and old outlines cannot clip its contents");
         Expect(panel.Editor.IsVisible && panel.Editor.ActualWidth > 250 && panel.Viewport.ScrollableHeight < 1,
             "custom window fits core controls");
         Expect(!panel.HandleKey(Key.E, ModifierKeys.Control) && !panel.Drawer.IsVisible,
@@ -138,19 +143,18 @@ internal static partial class Checks
             !panel.HandleKey(Key.ImeProcessed, ModifierKeys.Control) &&
             !panel.HandleKey(Key.C, ModifierKeys.Control) && !panel.Drawer.IsVisible,
             "the tutorial shortcut respects composition and native editing keys are left alone");
-        bool sawStudio = false;
-        _ = panel.Dispatcher.InvokeAsync(() =>
-        {
-            var studio = panel.OwnedWindows.OfType<Studio>().FirstOrDefault();
-            sawStudio = studio?.IsVisible == true;
-            studio?.Close();
-        }, DispatcherPriority.ApplicationIdle);
-        Expect(panel.HandleKey(Key.R, ModifierKeys.Control) && sawStudio, "Ctrl+R opens appearance");
+        Expect(panel.HandleKey(Key.R, ModifierKeys.Control) && panel.IsEnabled && panel.IsVisible && !panel.IsModal,
+            "Ctrl+R opens appearance without disabling Home");
+        var studio = Application.Current.Windows.OfType<Studio>().Single(w => w.IsVisible);
+        panel.RunFeature(Feature.Appearance);
+        Expect(Application.Current.Windows.OfType<Studio>().Single(w => w.IsVisible) == studio,
+            "reopening appearance reuses the editor");
+        studio.Close();
         panel.Editor.Select(2,2);
         panel.ApplyAppearance(Appearance.Default with { Ivory = true, English = true });
         await Render();
         Expect(panel.Title == "Lefty" && panel.Editor.SelectedText == "草稿" &&
-            ((SolidColorBrush)panel.Surface.Background).Color == Color.FromRgb(247,243,232), "live language and full ivory palette");
+            ((SolidColorBrush)panel.Surface.Background).Color == Color.FromRgb(235,235,235), "live language and neutral gray palette");
         panel.Editor.Text = "Bring the blue notebook.";
         panel.Editor.CaretIndex = panel.Editor.Text.Length;
         async Task CheckEnglish(string state)

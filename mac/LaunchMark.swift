@@ -14,7 +14,7 @@ final class LaunchMark: NSPanel {
     private var reveal: Task<Void, Never>?
 
     static func placement(on display: CGRect) -> CGRect {
-        CGRect(x: display.midX - 107, y: display.midY - 107, width: 214, height: 214)
+        CGRect(x: display.midX - 225, y: display.midY - 107, width: 450, height: 214)
     }
 
     static func make(on display: CGRect, reduceMotion: Bool) -> LaunchMark? {
@@ -51,6 +51,11 @@ final class LaunchMark: NSPanel {
         face.shadowRadius = 3
         face.shadowOffset = CGSize(width: 0, height: -1)
         root.addSublayer(face)
+        let name = CALayer()
+        name.frame = CGRect(x: 194, y: 43, width: 224, height: 96)
+        name.contents = LuobiMark.wordmark(.white)
+        name.magnificationFilter = .nearest
+        face.addSublayer(name)
 
         // Clip the reflection to exactly the same pixels as the face.
         let silhouette = CALayer()
@@ -143,7 +148,8 @@ final class LaunchMark: NSPanel {
     func checkTimeline() -> Bool {
         let phases: [NSNumber] = [0, 0.25, 0.6875, 1]
         return fade.duration == 1.6 && fade.keyTimes == phases &&
-               sweep.beginTime == 0.4 && sweep.duration == 0.7 && face.sublayers?.count == 1 &&
+               sweep.beginTime == 0.4 && sweep.duration == 0.7 && face.sublayers?.count == 2 &&
+               face.sublayers?.first?.contents != nil &&
                face.contents != nil && face.magnificationFilter == .nearest &&
                beam.superlayer?.mask?.contents != nil && sweep.path != nil && face.opacity == 0
     }

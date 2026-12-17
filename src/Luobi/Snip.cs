@@ -17,7 +17,17 @@ using Forms = System.Windows.Forms;
 namespace Luobi;
 
 internal enum CaptureMode { Region, Scroll, Record }
-internal readonly record struct CaptureArea(D.Rectangle Area, CaptureMode Mode, Feature Action, BitmapSource? Frozen = null);
+internal readonly record struct CaptureArea(D.Rectangle Area, CaptureMode Mode, Feature Action,
+    BitmapSource? Frozen = null, bool StartRecording = false)
+{
+    internal static bool ValidRecording(D.Rectangle area) =>
+        area.Width is >= 6 and <= 8192 && area.Height is >= 6 and <= 8192 &&
+        (long)area.Width * area.Height <= 9_000_000;
+
+    internal static bool ValidScroll(D.Rectangle area) =>
+        area.Width is >= 6 and <= 5000 && area.Height is >= 24 and <= 5000 &&
+        (long)area.Width * area.Height <= 24_000_000;
+}
 
 internal sealed partial class Snip : Window
 {
@@ -38,8 +48,9 @@ internal sealed partial class Snip : Window
         protected override void OnRender(DrawingContext dc)
         {
             dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(104, 0, 0, 0)), null, shade);
-            dc.DrawGeometry(null, new Pen(Cyan, 2), Frame);
-            dc.DrawGeometry(Cyan, new Pen(Brushes.White, 1.5), Markers);
+            dc.DrawGeometry(null, new Pen(Brushes.Black, 3), Frame);
+            dc.DrawGeometry(null, new Pen(Brushes.White, 1.5), Frame);
+            dc.DrawGeometry(Brushes.Black, new Pen(Brushes.White, 1.5), Markers);
         }
     }
 
@@ -58,6 +69,7 @@ internal sealed partial class Snip : Window
     private bool hideOriginal;
     private FrozenDesktop? desktop;
     private bool refreshing;
+    private int visibilityRevision;
     private string? failure;
     private readonly List<D.Rectangle> windows = new();
     private bool windowsReady;
@@ -107,13 +119,15 @@ internal sealed partial class Snip : Window
     }
 
     private readonly KeyMap shortcuts;
+    private readonly Dictionary<Chord, Feature> imageKeys;
+    private readonly bool independent;
     private readonly bool english;
     private readonly WrapPanel options = new();
     private readonly Border toolbar = new()
     {
-        Padding = new Thickness(5), Background = new SolidColorBrush(Color.FromArgb(245, 38, 40, 48)),
-        BorderBrush = new SolidColorBrush(Color.FromRgb(82, 84, 88)),
-        BorderThickness = new Thickness(2), Cursor = Cursors.Arrow
+        Padding = new Thickness(5), Background = new SolidColorBrush(Color.FromRgb(38, 38, 38)),
+        BorderBrush = Brushes.DimGray,
+        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Cursor = Cursors.Arrow
     };
     private static readonly (Key Key, CaptureMode Mode)[] Modes =
     [
@@ -124,9 +138,20 @@ internal sealed partial class Snip : Window
         (Key.C, Feature.CopyCapture), (Key.P, Feature.PinCapture), (Key.O, Feature.Scan), (Key.X, Feature.CopyFull)
     ];
     internal bool HasSelection => result != null;
+    internal static bool CanSaveByKey(KeyMap map, Func<int,bool>? available = null, bool longShot = false)
+    {
+        var save = new Chord(Key.S,ModifierKeys.Control);
+        if (!longShot && map.Local(KeyScope.Workspace).TryGetValue(save,out var action) &&
+            action is Feature.CopyCapture or Feature.PinCapture or Feature.CopyFull) return false;
+        foreach (var (id,key,_) in map.Registrations())
+            if (key == save && (available == null || available(id))) return false;
+        return true;
+    }
+    internal bool CanSuspend => HasSelection && !LiveMode && !refreshing && start == null && Choice == null;
     internal Feature? PendingAction { get; private set; }
     internal CaptureArea? Choice { get; private set; }
-    private bool Allowed(Feature tool) => shortcuts.Enabled(tool);
+    private bool Allowed(Feature tool) => shortcuts.Enabled(tool) &&
+        (!independent || tool is not (Feature.Scroll or Feature.Record));
     private string L(string zh, string en) => english ? en : zh;
 
     private void ShowTools()
@@ -148,18 +173,22 @@ internal sealed partial class Snip : Window
         PositionTools();
     }
 
-    private static readonly ControlTemplate CaptureButtonTemplate = ButtonFace();
+    internal static readonly ControlTemplate CaptureButtonTemplate = ButtonFace();
     private static ControlTemplate ButtonFace()
     {
-        var edge = new FrameworkElementFactory(typeof(Border));
+        var edge = new FrameworkElementFactory(typeof(Border), "Edge");
+        edge.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
         edge.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
         edge.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
-        edge.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        edge.AppendChild(content);
         var face = new ControlTemplate(typeof(Button)) { VisualTree = edge };
         foreach (var property in new[] { IsKeyboardFocusedProperty, IsMouseOverProperty })
         {
             var trigger = new Trigger { Property = property, Value = true };
-            trigger.Setters.Add(new Setter(BackgroundProperty, new SolidColorBrush(Color.FromRgb(65, 78, 93))));
+            trigger.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.Gray, "Edge"));
             face.Triggers.Add(trigger);
         }
         var inactive = new Trigger { Property = IsEnabledProperty, Value = false };
@@ -222,6 +251,22 @@ internal sealed partial class Snip : Window
 
     private bool LiveMode => mode is CaptureMode.Scroll or CaptureMode.Record;
 
+    private bool CheckLiveArea(CaptureMode next, D.Rectangle area)
+    {
+        if (next == CaptureMode.Region) return true;
+        if (!bounds.Contains(area) || (!Program.Testing && Forms.SystemInformation.VirtualScreen != bounds))
+            dimensions.Text = L("显示区域已变，请退出后重新框选。", "Display changed. Close and reselect.");
+        else if (next == CaptureMode.Scroll && !CaptureArea.ValidScroll(area))
+            dimensions.Text = L("请调整选区，至少 6 × 24，单边最多 5000，最多 2400 万像素。",
+                "Resize to at least 6 × 24 px, up to 5000 px per side and 24 MP.");
+        else if (next == CaptureMode.Record && !CaptureArea.ValidRecording(area))
+            dimensions.Text = L("请调整选区，至少 6 × 6，单边最多 8192，最多 900 万像素。",
+                "Resize to at least 6 × 6 px, up to 8192 px per side and 9 MP.");
+        else return true;
+        PositionDimensions(Local(area));
+        return false;
+    }
+
     private void ToggleOriginal()
     {
         if (original == null || HasSelection || LiveMode) return;
@@ -229,10 +274,18 @@ internal sealed partial class Snip : Window
         ChooseMode(mode);
     }
 
+    private void ConfirmRecording(bool immediate)
+    {
+        if (mode != CaptureMode.Record || start != null || refreshing || !Allowed(Feature.Record) ||
+            result is not { } area || !CheckLiveArea(mode, area)) return;
+        Finish(area, Feature.Record, immediate);
+    }
+
     private void ChooseMode(CaptureMode next)
     {
-        if (!shortcuts.Enabled(Features.Capture(next))) return;
-        if (markup?.HasEdits == true && next != CaptureMode.Region) return;
+        if (!Allowed(Features.Capture(next))) return;
+        if (markup?.HasEdits == true && next != CaptureMode.Region) { ExplainEdits(); return; }
+        if (result is { } selected && !CheckLiveArea(next, selected)) return;
         ClearMarkup();
         mode = next;
         bool showOriginal = !LiveMode && !hideOriginal;
@@ -250,18 +303,25 @@ internal sealed partial class Snip : Window
             }
         }
         if (next is CaptureMode.Scroll or CaptureMode.Record) PendingAction = null;
-        // Capture the adjusted physical rectangle after hiding the original window.
-        if (LiveMode && result is { } area)
+        // Switching from a still capture to recording is not consent to record.
+        // Keep the physical selection editable until Enter or the settings icon.
+        if (next == CaptureMode.Scroll && result is { } area)
         {
             Finish(area, Features.Capture(next));
             return;
         }
-        result = null;
-        layer.Markers.Children.Clear();
-        Cursor = Cursors.Cross;
-        ClearHighlight();
+        if (next == CaptureMode.Record && result is { } recordingArea)
+            Highlight(Local(recordingArea));
+        else
+        {
+            result = null;
+            layer.Markers.Children.Clear();
+            Cursor = Cursors.Cross;
+            ClearHighlight();
+        }
         if (visibilityChanged)
         {
+            visibilityRevision++;
             windowsReady = false;
             // During the pending render pass, B/A/S/R may change the desired view again.
             // The single refresh reads the final visibility state before any selection starts.
@@ -286,24 +346,35 @@ internal sealed partial class Snip : Window
             if (!IsVisible) return;
             if (Program.Testing || Forms.SystemInformation.VirtualScreen != bounds)
                 throw new InvalidOperationException();
-            const int cloak = 13; // DWMWA_CLOAK
-            int value = 1;
             var hwnd = this.Handle();
-            Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(hwnd, cloak, ref value, sizeof(int)));
+            Cloak(hwnd, true);
             try
             {
-                Marshal.ThrowExceptionForHR(DwmFlush());
-                desktop = FrozenDesktop.Capture(bounds, ReadPixels);
+                // A second B or mode change can race the read. Only publish
+                // pixels for the last actually presented visibility state.
+                while (true)
+                {
+                    int version = visibilityRevision;
+                    var next = await FreezeAsync(bounds, true);
+                    if (!IsVisible) return;
+                    if (Forms.SystemInformation.VirtualScreen != bounds) throw new InvalidOperationException();
+                    if (version == visibilityRevision) { desktop = next; break; }
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                    if (!IsVisible) return;
+                }
             }
             finally
             {
-                value = 0;
-                Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(hwnd, cloak, ref value, sizeof(int)));
+                if (IsVisible && this.Handle() == hwnd) Cloak(hwnd, false);
             }
             ((Grid)Content).Background = desktop.Preview;
             windowsReady = false;
-            ClearHighlight();
-            if (!LiveMode) UpdateHover();
+            if (result is { } selection) Highlight(Local(selection));
+            else
+            {
+                ClearHighlight();
+                if (!LiveMode) UpdateHover();
+            }
         }
         catch (Exception)
         {
@@ -446,10 +517,10 @@ internal sealed partial class Snip : Window
     private Rect Local(D.Rectangle rect) => new(PointFromScreen(new Point(rect.Left, rect.Top)),
         PointFromScreen(new Point(rect.Right, rect.Bottom)));
 
-    private void Finish(D.Rectangle area, Feature action)
+    private void Finish(D.Rectangle area, Feature action, bool startRecording = false)
     {
         if (refreshing) return;
-        try { Choice = new(area, mode, action, LiveMode ? null : markup?.Render() ?? desktop?.Crop(area)); }
+        try { Choice = new(area, mode, action, LiveMode ? null : markup?.Render() ?? desktop?.Crop(area), startRecording); }
         catch (System.IO.InvalidDataException)
         {
             failure = L("选区过大，请一次选择较少的内容。", "The selection is too large. Select a smaller area.");
@@ -474,23 +545,41 @@ internal sealed partial class Snip : Window
 
     internal void SelectArea(D.Rectangle rect)
     {
-        if (mode is CaptureMode.Record or CaptureMode.Scroll) { Finish(rect, Features.Capture(mode)); return; }
+        // A direct recording shortcut must allow the same grip adjustments as a normal snip.
+        // Scroll starts on the first valid drag. A rejected drag stays on screen for correction.
+        bool firstScroll = mode == CaptureMode.Scroll && !HasSelection;
         if (PendingAction is { } action) { Finish(rect, action); return; }
         result = rect;
         Highlight(Local(rect));
+        if (CheckLiveArea(mode, rect) && firstScroll) { Finish(rect, Feature.Scroll); return; }
         ShowTools();
     }
 
     private void SessionKey(object sender, KeyEventArgs e)
     {
-        if (markup?.HandleKey(e.Key, Keyboard.Modifiers) == true) return;
-        e.Handled = HandleKey(e.Key, Keyboard.Modifiers, e.IsRepeat);
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (markup?.HandleKey(key, Keyboard.Modifiers) == true) return;
+        e.Handled = HandleKey(key, Keyboard.Modifiers, e.IsRepeat);
+    }
+
+    private void ExplainEdits()
+    {
+        if (result is not { } area) return;
+        dimensions.Text = L("请先按 Ctrl+Z 撤销标注，再重选或切换模式。",
+            "Undo annotations with Ctrl+Z before reselecting or switching modes.");
+        PositionDimensions(Local(area));
     }
 
     internal bool HandleKey(Key pressed, ModifierKeys modifiers = ModifierKeys.None, bool repeat = false)
     {
-        if (pressed == Key.Escape) { Close(); return true; }
+        if (pressed == Key.Escape) { if (!repeat) Close(); return true; }
         if (start != null || repeat) return true;
+        if (HasSelection && !LiveMode && imageKeys.TryGetValue(new Chord(pressed,modifiers), out var assigned) &&
+            assigned is Feature.CopyCapture or Feature.PinCapture or Feature.CopyFull)
+        {
+            Output(assigned);
+            return true;
+        }
         if (modifiers == ModifierKeys.Control)
         {
             if (HasSelection)
@@ -513,8 +602,13 @@ internal sealed partial class Snip : Window
                 toolbar.Visibility = toolbar.IsVisible ? Visibility.Hidden : Visibility.Visible;
                 if (toolbar.IsVisible) PositionTools();
                 return true;
-            case Key.Back: PendingAction = null; ChooseMode(mode); return true;
+            case Key.Back:
+                if (markup?.HasEdits == true) { ExplainEdits(); return true; }
+                PendingAction = null; result = null; ChooseMode(mode); return true;
             case Key.B: ToggleOriginal(); return true;
+            case Key.Enter when HasSelection && mode == CaptureMode.Record: ConfirmRecording(true); return true;
+            case Key.Enter when HasSelection && mode == CaptureMode.Scroll: ChooseMode(mode); return true;
+            case Key.T or Key.M when LiveMode: return true;
             case Key.T when HasSelection: SelectMark(MarkKind.Text); return true;
             case Key.M when HasSelection: SelectMark(MarkKind.Mosaic); return true;
             case Key.S when HasSelection: ChooseMode(CaptureMode.Scroll); return true;
@@ -534,12 +628,14 @@ internal sealed partial class Snip : Window
     }
 
     internal Snip(D.Rectangle bounds, bool english = false, CaptureMode initial = CaptureMode.Region, KeyMap? map = null,
-        Window? original = null, bool frozenPreview = false)
+        Window? original = null, bool frozenPreview = false, bool independent = false)
     {
         this.original = original;
+        this.independent = independent;
         this.bounds = bounds;
         this.english = english;
         shortcuts = map ?? KeyMap.Default;
+        imageKeys = shortcuts.Local(KeyScope.Workspace);
         Title = Ui.Translate("左助 · 框选区域", english);
         WindowStyle = WindowStyle.None;
         // A frozen preview fills the entire window. Avoid uploading a full-screen
@@ -563,7 +659,8 @@ internal sealed partial class Snip : Window
             ClearMarkup();
             this.desktop = null;
         };
-        SourceInitialized += (_, _) => Native.SetWindowPos(this.Handle(), -1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0040);
+        SourceInitialized += (_, _) => Native.SetWindowPos(this.Handle(), -1, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            independent ? 0x0010u : 0x0040u);
         Loaded += (_,_) => ChooseMode(initial);
         SizeChanged += (_, _) =>
         {
@@ -572,14 +669,19 @@ internal sealed partial class Snip : Window
             if ((result ?? hover) is { } area) Highlight(Local(area));
         };
         PreviewKeyDown += SessionKey;
-        MouseRightButtonDown += (_, _) => Close();
+        MouseRightButtonDown += (_, _) =>
+        {
+            if (markup?.Label.IsMouseOver != true) Close();
+        };
         MouseLeftButtonDown += (_, e) =>
         {
             if (refreshing || toolbar.IsMouseOver || markup?.IsMouseOver == true) return;
             var point = e.GetPosition(this);
-            if (e.ClickCount == 2 && HitGrip(point) == Grip.Move && Allowed(Feature.CopyCapture))
+            if (e.ClickCount == 2 && HitGrip(point) == Grip.Move && (LiveMode || Allowed(Feature.CopyCapture)))
             {
-                Output(Feature.CopyCapture);
+                if (mode == CaptureMode.Record) return;
+                if (LiveMode) ChooseMode(mode);
+                else Output(Feature.CopyCapture);
                 return;
             }
             BeginSelection(point);
@@ -618,7 +720,23 @@ internal sealed partial class Snip : Window
         return r.Width < 6 || r.Height < 6 ? null : r;
     }
 
-    internal static async Task<CaptureArea?> ChooseAsync(bool english, CaptureMode initial, KeyMap map, Window? original)
+    internal static void Cloak(nint hwnd, bool hidden)
+    {
+        const int cloak = 13; // DWMWA_CLOAK does not end a modal WPF dialog.
+        int value = hidden ? 1 : 0;
+        Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(hwnd, cloak, ref value, sizeof(int)));
+    }
+
+    internal static void FlushDesktop() => Marshal.ThrowExceptionForHR(DwmFlush());
+
+    private static Task<FrozenDesktop> FreezeAsync(D.Rectangle bounds, bool flush) => Task.Run(() =>
+    {
+        if (flush) Marshal.ThrowExceptionForHR(DwmFlush());
+        return FrozenDesktop.Capture(bounds, ReadPixels);
+    });
+
+    internal static async Task<CaptureArea?> ChooseAsync(bool english, CaptureMode initial, KeyMap map, Window? original,
+        bool independent = false, bool excludeFromRecording = false, bool editorHidden = false)
     {
         var bounds = Forms.SystemInformation.VirtualScreen;
         bool freeze = !Program.Testing;
@@ -626,12 +744,8 @@ internal sealed partial class Snip : Window
         if (hide) original!.Hide();
         // Overlap the one-off desktop read with building the toolbar. The selector
         // has no HWND yet and cannot appear in the capture or flash a black frame.
-        var frame = freeze ? Task.Run(() =>
-        {
-            if (hide) Marshal.ThrowExceptionForHR(DwmFlush());
-            return FrozenDesktop.Capture(bounds, ReadPixels);
-        }) : null;
-        var snip = new Snip(bounds, english, initial, map, original, freeze);
+        var frame = freeze ? FreezeAsync(bounds, hide || editorHidden) : null;
+        var snip = new Snip(bounds, english, initial, map, original, freeze, independent);
         if (frame != null)
         {
             try
@@ -646,7 +760,17 @@ internal sealed partial class Snip : Window
             }
             frame = null;
         }
-        snip.ShowDialog();
+        // A selector owns its own completion, not the input state of every
+        // window on this dispatcher. Other tools can keep processing commands.
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        snip.Closed += (_, _) => closed.TrySetResult();
+        if (excludeFromRecording && !CaptureFrame.Exclude(new System.Windows.Interop.WindowInteropHelper(snip).EnsureHandle()))
+        {
+            snip.Close();
+            throw new InvalidOperationException(FreezeError(english));
+        }
+        snip.Show();
+        await closed.Task;
         if (snip.failure != null) throw new InvalidOperationException(snip.failure);
         return snip.Choice;
     }

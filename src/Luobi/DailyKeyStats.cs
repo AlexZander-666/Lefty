@@ -18,7 +18,8 @@ internal sealed class DailyKeyStats : IDisposable
     private readonly Timer? writer;
     private DateOnly day;
     private long count;
-    private bool enabled = true, queued, dirty, closed;
+    private State? checkpoint;
+    private bool enabled = true, queued, dirty, closed, pausePending;
 
     // A null path is an entirely in-memory session, including all desktop self-tests.
     internal DailyKeyStats(string? path = null, Func<DateOnly>? today = null, TimeSpan? delay = null)
@@ -31,19 +32,29 @@ internal sealed class DailyKeyStats : IDisposable
         writer = new Timer(_ => WritePending(null), null, Timeout.Infinite, Timeout.Infinite);
         try
         {
-            using var stream = File.OpenRead(path);
-            if (stream.Length > 1024 || JsonSerializer.Deserialize<State>(stream) is not { Count: >= 0 } state ||
-                state.Day == default) throw new InvalidDataException();
+            if (Read(path) is not { } state) return;
+            checkpoint = state;
             enabled = state.Enabled;
             if (state.Day == day) count = state.Count;
             else QueueWrite();
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception e) when (StorageError(e) || e is JsonException or InvalidDataException)
         {
             // A corrupt or unreadable preference might represent an explicit pause.
             enabled = false;
         }
+    }
+
+    private static State? Read(string path)
+    {
+        try
+        {
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (stream.Length > 1024 || JsonSerializer.Deserialize<State>(stream) is not { Count: >= 0 } state ||
+                state.Day == default) throw new InvalidDataException();
+            return state;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
 
     internal long Today
@@ -100,10 +111,10 @@ internal sealed class DailyKeyStats : IDisposable
             lock (gate)
             {
                 if (closed) return false;
+                CheckDay();
                 if (preference.HasValue)
                 {
-                    CheckDay();
-                    if (!preference.Value) enabled = false;
+                    if (!preference.Value) { enabled = false; pausePending = true; }
                 }
                 else
                 {
@@ -113,9 +124,10 @@ internal sealed class DailyKeyStats : IDisposable
                 snapshot = new(day, count, preference ?? enabled);
                 dirty = false;
             }
-            bool saved = Save(snapshot);
+            bool saved = Save(snapshot, preference);
             lock (gate)
             {
+                if (saved) pausePending = false;
                 if (preference.HasValue) enabled = saved && preference.Value;
                 if (!saved)
                 {
@@ -130,16 +142,45 @@ internal sealed class DailyKeyStats : IDisposable
     private static bool StorageError(Exception error) => error is IOException or UnauthorizedAccessException
         or System.Security.SecurityException or NotSupportedException or ArgumentException;
 
-    private bool Save(State state)
+    private bool Save(State snapshot, bool? preference = null) => file == null ||
+        SettingsWriter.TryWrite(file, () => MergeAndSave(file, snapshot, preference ?? (pausePending ? false : null)));
+
+    private static long Add(long total, long delta) => total + Math.Clamp(delta, 0, long.MaxValue - total);
+
+    private bool MergeAndSave(string path, State snapshot, bool? preference)
     {
-        if (file == null) return true;
-        string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            State? previous;
+            try { previous = Read(path); }
+            catch (Exception e) when (preference.HasValue && e is JsonException or InvalidDataException)
+            {
+                previous = null; // Only an explicit preference may repair a damaged file.
+            }
+            if (snapshot.Day != today()) return false;
+            // Add only events since this copy's last successful write. If a
+            // different copy paused, discard any ambiguous pending events.
+            long delta = snapshot.Count - (checkpoint?.Day == snapshot.Day ? checkpoint.Count : 0);
+            long total = previous?.Day == snapshot.Day ? previous.Count : 0;
+            var state = new State(snapshot.Day, Add(total, previous?.Enabled == false ? 0 : delta),
+                preference ?? previous?.Enabled ?? snapshot.Enabled);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(state));
-            File.Move(temp, file, overwrite: true);
+            File.Move(temp, path, overwrite: true);
+            checkpoint = state;
+            lock (gate)
+            {
+                // Record may have run while the disk write was in progress.
+                if (day == snapshot.Day) count = Add(state.Count, state.Enabled ? count - snapshot.Count : 0);
+                if (!state.Enabled) enabled = false;
+            }
             return true;
+        }
+        catch (Exception e) when (e is JsonException or InvalidDataException)
+        {
+            lock (gate) enabled = false;
+            return false;
         }
         catch (Exception e) when (StorageError(e))
         {

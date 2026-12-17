@@ -1,4 +1,4 @@
-# Framework-dependent Windows x64 package without offline translation.
+# Self-contained Windows x64 package without offline translation.
 param([switch]$SideBySide, [switch]$CaptureFixture, [string]$BundleFolder)
 
 $ErrorActionPreference = 'Stop'

@@ -82,7 +82,15 @@ internal sealed partial class RegionRecorder
         return null;
     }
 
-    internal static ProcessStartInfo Command(string executable, Rectangle area, string path, string format, string? audio)
+    internal static ProcessStartInfo Command(string executable, Rectangle area, string path, string format, string? audio) =>
+        BuildCommand(executable, area, path, format, audio, reserved: false);
+
+    private static ProcessStartInfo StagedCommand(string executable, Rectangle area, FileStream reservation,
+        string format, string? audio) =>
+        BuildCommand(executable, area, reservation.Name, format, audio, reserved: true);
+
+    private static ProcessStartInfo BuildCommand(string executable, Rectangle area, string path, string format,
+        string? audio, bool reserved)
     {
         var info = CreateInfo(executable);
         void Add(params string[] args) { foreach (string arg in args) info.ArgumentList.Add(arg); }
@@ -91,7 +99,8 @@ internal sealed partial class RegionRecorder
         // from all logical CPUs, even for a small selection.
         bool large = (long)area.Width * area.Height > 1920 * 1080;
         static string Workers(int limit) => Math.Min(Environment.ProcessorCount, limit).ToString(CultureInfo.InvariantCulture);
-        Add("-hide_banner", "-loglevel", "error", "-nostats", "-n", "-abort_on", "empty_output_stream",
+        // Only a locked staging file created by this session may already exist.
+        Add("-hide_banner", "-loglevel", "error", "-nostats", reserved ? "-y" : "-n", "-abort_on", "empty_output_stream",
             "-filter_threads", Workers(large ? 4 : 2),
             "-progress", "pipe:1", "-f", "gdigrab",
             "-framerate", video ? "24" : "12", "-offset_x", area.X.ToString(CultureInfo.InvariantCulture),
@@ -107,7 +116,10 @@ internal sealed partial class RegionRecorder
         switch (format)
         {
             case "mp4":
-                Add("-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-preset", "veryfast",
+                string filter = "pad=ceil(iw/2)*2:ceil(ih/2)*2";
+                if (((area.Width | area.Height) & 1) != 0)
+                    filter = $"format=gbrp,{filter},fillborders=right={area.Width & 1}:bottom={area.Height & 1}:mode=smear";
+                Add("-vf", filter, "-c:v", "libx264", "-preset", "veryfast",
                     "-threads:v", Workers(large ? 8 : 4), "-tune", "zerolatency", "-crf", "20",
                     "-pix_fmt", "yuv420p", "-g", "48");
                 break;
@@ -121,6 +133,33 @@ internal sealed partial class RegionRecorder
         }
         Add("-f", format, path);
         return info;
+    }
+
+    // FFmpeg may leave a partial movie after an error (or no frames).
+    // Reserve a private sibling before launch and deny deletion/renaming
+    // until the child has exited. Never ask FFmpeg to open the final path.
+    internal static async Task<bool> EncodeStagedAsync(string path, Func<FileStream, Task<bool>> encode, Func<bool> discard)
+    {
+        string folder = Path.GetDirectoryName(path)!;
+        string temporary = Path.Combine(folder, Guid.NewGuid().ToString("N") + Path.GetExtension(path));
+        var reservation = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite);
+        bool published = false;
+        try
+        {
+            using (reservation)
+            {
+                if (!await encode(reservation).ConfigureAwait(false) || reservation.Length == 0 ||
+                    !LocalRecordingFolder(folder).Equals(folder, StringComparison.OrdinalIgnoreCase) || discard()) return false;
+            }
+            try { File.Move(temporary, path); }
+            catch (IOException) when (File.Exists(path) || Directory.Exists(path)) { return false; }
+            published = true;
+            return true;
+        }
+        finally
+        {
+            if (!published) File.Delete(temporary);
+        }
     }
 
     private static void Kill(Process process)
@@ -199,6 +238,7 @@ internal sealed partial class RegionRecorder
         {
             Kill(encoder);
             lifetime.Cancel();
+            if (!encoder.HasExited) await encoder.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
             if (pump != null)
             {
                 try { await pump.ConfigureAwait(false); }

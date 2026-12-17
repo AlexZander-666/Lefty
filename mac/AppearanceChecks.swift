@@ -75,6 +75,8 @@ func appearanceChecks() throws {
     guard let scanIndex = sculpted.shortcuts.toolbar.firstIndex(of: .scan) else { throw OutlineError.invalid }
     existingButtons[scanIndex].performClick(nil)
     sculpted.settings.performClick(nil)
+    try check(dispatched == [.scan, .settings], "shaped capture and settings dispatch once in order: \(dispatched)")
+    try check(existingButtons.allSatisfy { $0.state == .off }, "shaped buttons remain momentary")
     try check(dispatched == [.scan, .settings] && !existingButtons.isEmpty &&
               centers.count == existingButtons.count && existingButtons.count == sculpted.favoriteButtons.count &&
               existingButtons.enumerated().allSatisfy { i, button in
@@ -117,11 +119,21 @@ func appearanceChecks() throws {
     try check(!restored.english && !restored.ivory && restored.l("外观", "Appearance") == "外观",
               "older preferences default to Chinese without changing theme")
     let darkPaper = style.paper
+    func neutral(_ look: Appearance) -> Bool {
+        [look.paper, look.layer, look.ink, look.secondary, look.edge, look.accent, look.onAccent].allSatisfy {
+            guard let color = $0.usingColorSpace(.sRGB) else { return false }
+            return abs(color.redComponent - color.greenComponent) < 0.001 &&
+                abs(color.greenComponent - color.blueComponent) < 0.001
+        }
+    }
+    try check(neutral(.standard) && neutral(style) && style.current.hex == "5D7289" &&
+              Appearance.tipRed.redComponent > Appearance.tipRed.greenComponent,
+              "legacy tint is stored while the interface stays neutral except for the tip heart")
     style.english = true
     style.ivory = true
     try check(!style.dark && style.ivory && style.paper != darkPaper && style.paper != Appearance.standard.paper &&
-              style.layer != Appearance.standard.layer && style.ink != Appearance.standard.ink,
-              "Ivory palette covers text, paper and controls")
+              style.layer != Appearance.standard.layer && style.ink == Appearance.standard.ink && neutral(style),
+              "Gray keeps dark text and a separate neutral paper and control palette")
     style.current.hex = "202020"
     style.current.shape = .oval
     var old = Legacy(current: style.current, proPreview: false, useEnglish: true)
@@ -137,7 +149,7 @@ func appearanceChecks() throws {
               Appearance.restore(localized).current == migrated.current && Appearance.restore(localized).english &&
               OutlineError.cramped.message(migrated).contains("space"), "new settings round-trip without plan fields")
     migrated.dark = true
-    try check(!migrated.ivory && migrated.dark && migrated.paper == darkPaper, "Dark replaces Ivory")
+    try check(!migrated.ivory && migrated.dark && migrated.paper == darkPaper, "Dark replaces Gray")
     migrated.dark = false
     try check(migrated.paper == Appearance.standard.paper && !migrated.ivory, "Light restores default paper")
     try check(Appearance.restore(Data([0, 0])).current == Appearance.standard.current, "corrupt preferences recover")
@@ -183,7 +195,7 @@ func appearanceChecks() throws {
         return light - dark > 0.45
     }
     let editor = AppearanceStudio(style: restored) { _ in }
-    guard let controls = editor.window?.contentView?.subviews,
+    guard let controls = editor.window?.contentView?.subviews.filter({ !($0 is PaperGlass) }),
           let apply = controls.compactMap({ $0 as? NSButton }).first(where: { $0.title == "应用" }),
           let lang = controls.compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.label(forSegment: 0) == "中文" }) else {
         throw OutlineError.invalid
@@ -204,6 +216,14 @@ func appearanceChecks() throws {
                   apply.frame.maxX == preview.frame.maxX &&
                   [lang.frame, cancel.frame, apply.frame].allSatisfy { $0.midY == theme.frame.midY },
                   "restore sits above preview and both equal groups align with Cancel and Apply")
+        let heading = controls.compactMap { $0 as? NSImageView }.first
+        try check(editor.window?.titleVisibility == .hidden && heading?.image != nil &&
+                  heading?.toolTip == (english ? "Make It Mine" : "皮肤") &&
+                  buttons.allSatisfy { $0.symbolName != nil && $0.toolTip == $0.title && !$0.title.isEmpty } &&
+                  theme.label(forSegment: 2) == (english ? "Gray" : "浅灰") &&
+                  groups.allSatisfy { group in
+                      (0..<group.segmentCount).allSatisfy { group.toolTip(forSegment: $0) == group.label(forSegment: $0) }
+                  }, "localized icons preserve action names, gray theme and segment hints")
         func fits(_ title: String, _ width: CGFloat) -> Bool {
             let font = NSFont.systemFont(ofSize: 13)
             return (title as NSString).size(withAttributes: [.font: font]).width + 8 <= width
@@ -226,8 +246,33 @@ func appearanceChecks() throws {
     editor.close()
     let englishStudio = AppearanceStudio(style: style) { _ in }
     try check(englishStudio.window?.title == "Lefty" && englishStudio.window?.backgroundColor == style.paper,
-              "English Ivory editor renders without applying or saving preferences")
+              "English Gray editor renders without applying or saving preferences")
     let fields = englishStudio.window?.contentView?.subviews.compactMap { $0 as? NSTextField } ?? []
-    try check(fields.allSatisfy { !$0.isEditable }, "Ivory studio has no editable text fields")
+    try check(fields.allSatisfy { !$0.isEditable }, "Gray studio has no editable text fields")
     englishStudio.close()
+
+    var keys = Shortcuts()
+    keys[.annotate] = [KeyChord("F17")]
+    let active = Set(keys.global.map(\.id))
+    let guide = Tutorial(style: style, shortcuts: keys, active: active) {}
+    defer { guide.close() }
+    let actions = guide.contentView?.subviews.compactMap { $0 as? StudioButton } ?? []
+    try check(guide.titleVisibility == .hidden && !actions.isEmpty &&
+              actions.allSatisfy { $0.symbolName != nil && $0.toolTip == $0.title },
+              "tutorial actions keep localized names while drawing symbols")
+    for _ in 0..<6 { guide.advance() }
+    try check(guide.detail.contains("F17") && guide.detail.contains("color"),
+              "the annotation lesson includes the active binding and color choice")
+    keys[.annotate] = []
+    guide.configure(shortcuts: keys, active: active)
+    try check(guide.stepIndex == 6 && !guide.detail.contains("F17") &&
+              guide.detail.contains("Use E"), "clearing an annotation key keeps the focused result shortcut")
+    keys.typingConfirmation = KeyChord("F18")
+    guide.configure(shortcuts: keys, active: active)
+    guide.advance()
+    try check(guide.detail.contains("F18"), "typing lesson follows the confirmation key")
+    keys.typingConfirmation = nil
+    guide.configure(shortcuts: keys, active: active)
+    try check(!guide.detail.contains("F18") && guide.detail.contains("Confirm typing"),
+              "clearing confirmation retains the explicit button")
 }

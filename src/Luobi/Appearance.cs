@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -34,6 +37,7 @@ internal sealed record Appearance(bool Dark, string Accent, Point[] Outline, dou
 
 internal static class Palette
 {
+    internal static readonly Color TipRed = Color.FromRgb(242,56,79);
     internal static void Apply(Window window, Appearance style)
     {
         Ui.Apply(window, style.English);
@@ -47,30 +51,35 @@ internal static class Palette
             brush.Freeze();
             window.Resources[key] = brush;
         }
-        void Tone(string key, byte light, byte dark, byte r, byte g, byte b)
+        void Tone(string key, byte light, byte dark, byte gray)
         {
-            byte value = style.Dark ? dark : light;
-            SetBrush(key, style.Ivory
-                ? Color.FromRgb(r,g,b) : Color.FromRgb(value,value,value));
+            byte value = style.Dark ? dark : style.Ivory ? gray : light;
+            SetBrush(key, Color.FromRgb(value,value,value));
         }
-        Tone("Paper", 255, 35, 247, 243, 232);
-        Tone("Layer", 241, 54, 236, 230, 215);
-        Tone("Ink", 32, 244, 48, 45, 38);
-        Tone("Secondary", 99, 189, 102, 95, 82);
-        Tone("Edge", 183, 104, 186, 174, 148);
-        Tone("Stage", 238, 18, 231, 225, 209);
+        Tone("Paper", 255, 35, 235);
+        Tone("Layer", 241, 54, 219);
+        Tone("Ink", 32, 244, 32);
+        Tone("Secondary", 99, 189, 83);
+        Tone("Edge", 224, 70, 189);
+        Tone("Stage", 238, 18, 208);
+        SetBrush("TipRed", TipRed);
         SetBrush("Hover", style.Dark ? Color.FromArgb(26,255,255,255) : Color.FromArgb(16,0,0,0));
         Color color = Accent(style);
         SetBrush("Accent", color);
         SetBrush("OnAccent", OnAccent(color));
+        if (!SystemParameters.HighContrast)
+        {
+            NeutralControls.Apply(window);
+            window.Resources[SystemColors.HighlightBrushKey] = window.Resources["Accent"];
+            window.Resources[SystemColors.HighlightTextBrushKey] = window.Resources["OnAccent"];
+            window.Resources[SystemColors.HotTrackBrushKey] = window.Resources["Ink"];
+            window.Resources[SystemColors.InactiveSelectionHighlightBrushKey] = window.Resources["Layer"];
+            window.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey] = window.Resources["Ink"];
+        }
     }
 
-    public static Color Accent(Appearance style) =>
-        style.Dark && style.Accent == "#202020" ? Color.FromRgb(241,241,241) :
-        style.Ivory && style.Accent == "#202020" ? Color.FromRgb(48,45,38) :
-        Color.FromRgb(byte.Parse(style.Accent.AsSpan(1,2), NumberStyles.HexNumber),
-                      byte.Parse(style.Accent.AsSpan(3,2), NumberStyles.HexNumber),
-                      byte.Parse(style.Accent.AsSpan(5,2), NumberStyles.HexNumber));
+    // Keep the stored legacy tint intact, but render the same neutral ink on every surface.
+    public static Color Accent(Appearance style) => style.Dark ? Color.FromRgb(241,241,241) : Color.FromRgb(32,32,32);
 
     public static Color OnAccent(Color color)
     {
@@ -125,6 +134,29 @@ internal sealed record AppearanceProfile(Appearance Current, KeyMap? Shortcuts =
     }
 }
 
+// Portable copies in the same Windows session share these files. Keep the
+// read/merge/replace transaction short and bounded, including on the UI thread.
+internal static class SettingsWriter
+{
+    internal static bool TryWrite(string file, Func<bool> write)
+    {
+        try
+        {
+            var path = Encoding.UTF8.GetBytes(Path.GetFullPath(file).ToUpperInvariant());
+            using var mutex = new Mutex(false, @"Local\Luobi.Settings." + Convert.ToHexString(SHA256.HashData(path)));
+            try { if (!mutex.WaitOne(250)) return false; }
+            catch (AbandonedMutexException) { } // We own it now. Reread the atomically replaced file.
+            try { return write(); }
+            finally { mutex.ReleaseMutex(); }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException
+            or System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+}
+
 internal static class AppearanceStore
 {
     // Only the reader understands v1.1's parked design. Saves use AppearanceProfile.
@@ -133,11 +165,13 @@ internal static class AppearanceStore
     internal static string FilePath => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData), "Luobi", "appearance.json");
 
-    internal static AppearanceProfile Load(string file)
+    internal static AppearanceProfile Load(string file) => Read(file, editing: false);
+
+    private static AppearanceProfile Read(string file, bool editing)
     {
         try
         {
-            using var input = File.OpenRead(file);
+            using var input = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (input.Length > 256 * 1024) return AppearanceProfile.Default;
             var stored = JsonSerializer.Deserialize<StoredProfile>(input);
             if (stored?.Current == null) return AppearanceProfile.Default;
@@ -149,10 +183,27 @@ internal static class AppearanceStore
             style.Validate();
             return style;
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or InvalidDataException or JsonException ||
+            (!editing && e is IOException or UnauthorizedAccessException))
         {
             return AppearanceProfile.Default;
         }
+    }
+
+    internal static bool SaveChanges(string file, AppearanceProfile before, AppearanceProfile updated)
+    {
+        if (before == updated) return true;
+        return SettingsWriter.TryWrite(file, () =>
+        {
+            var latest = Read(file, editing: true);
+            return Save(file, latest with
+            {
+                Current = updated.Current == before.Current ? latest.Current : updated.Current,
+                Shortcuts = KeyMap.MergeChanges(before.Shortcuts, updated.Shortcuts, latest.Shortcuts),
+                AutoTranslate = updated.AutoTranslate == before.AutoTranslate ? latest.AutoTranslate : updated.AutoTranslate,
+                Avatar = updated.Avatar == before.Avatar ? latest.Avatar : updated.Avatar
+            });
+        });
     }
 
     internal static bool Save(string file, AppearanceProfile style)

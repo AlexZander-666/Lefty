@@ -19,11 +19,14 @@ internal sealed class DesktopSession : IDisposable
 #if !LEFTY_LITE
     private readonly LocalTranslation translator = new();
 #endif
-    private readonly Action<string> copy;
-    private readonly Dictionary<int, Feature> keys = new();
+    private readonly Action<string> copy, saveNote;
+    private readonly Dictionary<int, (Feature Action, Chord Hotkey)> keys = new();
     private string? packageNotice;
-    private readonly Forms.NotifyIcon tray = new();
+    private readonly TrayIcon tray;
     private AppearanceProfile profile;
+    private AppearanceProfile savedProfile;
+    private readonly DesktopPresence? presence;
+    private System.Windows.Threading.DispatcherTimer? handover;
     private Desk? desk;
     private nint hwnd => shortcuts.Handle;
     private string conflicts = "";
@@ -32,21 +35,29 @@ internal sealed class DesktopSession : IDisposable
     private ShortcutEditor? editor;
     private VoiceSettings? voiceSettings;
     private UpdateWindow? updates;
+    private LinkDownloadWindow? linkDownload;
     internal Tour? Tutorial { get; private set; }
     internal LaunchSplash? Launch { get; private set; }
     private Action? returnFromTour;
     internal KeyMap Map => profile.Shortcuts ?? KeyMap.Default;
     private string T(string zh, string en) => profile.Current.English ? en : zh;
 
-    internal DesktopSession(AppearanceProfile settings, Desk? workbench = null, Action<string>? clipboard = null)
+    internal DesktopSession(AppearanceProfile settings, Desk? workbench = null, Action<string>? clipboard = null,
+        DesktopPresence? presence = null)
     {
-        profile = settings;
+        savedProfile = profile = settings;
+        Features.ActiveLabels = Map;
+        this.presence = Program.Testing ? presence : new DesktopPresence(@"Local\Luobi.1.Desktop", @"Local\Luobi.2.Primary");
         // Test sessions never access the user's clipboard, including cold-start checks.
         copy = clipboard ?? (Program.Testing ? _ => { } : Clipboard.SetText);
         shortcuts = new ShortcutWindow(this);
+        saveNote = clipboard ?? (Program.Testing ? copy : text => NoteClipboard.SetText(hwnd, text));
+        tray = new TrayIcon(this);
         desk = workbench;
         if (workbench != null) Connect(workbench);
+#if !LEFTY_LITE
         RefreshTranslation();
+#endif
     }
 
     // Only entry, history and saving a note need the quick editor and its in-memory notes.
@@ -61,9 +72,10 @@ internal sealed class DesktopSession : IDisposable
 
     private Quick CreateQuick()
     {
-        var window = new Quick(copy, profile.Current, Map);
+        var window = new Quick(copy, profile.Current, Map, saveNote) { Workspace = () => desk };
         window.Entry.PreviewKeyDown += EditorKeyDown;
         window.CommandRequested += QuickCommand;
+        window.FeatureEditRequested += (f, command) => EditFeature(window, f, command);
 #if !LEFTY_LITE
         window.Translation.Attach(window.Entry, translator.TranslateAsync, copy);
         window.Translation.Dismissed += () => { SetTranslation(false); window.Entry.Focus(); };
@@ -78,11 +90,13 @@ internal sealed class DesktopSession : IDisposable
     // Never copy text between the two independent editors to run a command.
     private void QuickCommand(Feature feature)
     {
-        if (disposed || confirming || editor != null || voiceSettings != null || desk?.IsModal == true ||
+        if (disposed || confirming || desk?.IsModal == true ||
             quick?.Entry.IsVisible != true || !Map.Enabled(feature)) return;
         switch (feature)
         {
+#if !LEFTY_LITE
             case Feature.Translate:
+#endif
             case Feature.Favorites:
             case Feature.Shortcuts:
             case Feature.ResetAppearance:
@@ -96,18 +110,41 @@ internal sealed class DesktopSession : IDisposable
                     Map.Enabled(Feature.Scroll) ? CaptureMode.Scroll : CaptureMode.Record, quick);
                 break;
             case Feature.More:
-            case Feature.Appearance:
-            case Feature.Uninstall:
-            case Feature.FileSearch:
                 ShowDesk();
                 Workbench.RunFeature(feature);
-                if (feature != Feature.More && !disposed && Workbench.IsVisible) ShowEntry();
+                break;
+            case Feature.Appearance:
+            case Feature.FileSearch:
+                Workbench.RunFeature(feature);
                 break;
         }
     }
 
-    internal bool HasTray => tray.Visible && tray.Icon != null;
+    internal bool HasTray => tray.Registered;
+    internal void InformTray(string message) => desk?.Inform(message, true);
+
+    internal void Reopen()
+    {
+        if (disposed) return;
+        RetryShortcuts();
+        tray.Refresh();
+        ShowDesk();
+    }
+
+    private void RestoreTray()
+    {
+        if (disposed) return;
+        RetryShortcuts();
+        tray.Refresh();
+        desk?.Inform(HasTray
+            ? T("已向 Windows 注册图标。若未显示，请展开时钟旁的 ∧，将左助拖到任务栏。",
+                "Icon registered. If hidden, open ∧ by the clock and drag Lefty to the taskbar.")
+            : T("托盘尚未就绪，正在自动重试。重新运行左助可打开工作台。",
+                "Retrying the tray icon. Run Lefty again to reopen the workspace."), !HasTray);
+    }
     internal bool HasKey(int id) => keys.ContainsKey(id);
+    internal bool MatchesShortcut(int id, nint message) =>
+        keys.TryGetValue(id, out var binding) && binding.Hotkey.MatchesHotkey(message);
     internal bool QuickKeysRegistered => HasKey(Entry) && HasKey(Recent);
 
     internal void Start(bool showConflictDialog = true)
@@ -115,25 +152,14 @@ internal sealed class DesktopSession : IDisposable
         // HWND_MESSAGE keeps global hotkeys separate from typing confirmation on
         // the originating editor's HWND, without another hidden WPF visual tree.
         shortcuts.CreateHandle(new Forms.CreateParams { Parent = (nint)(-3) });
-        // Load the exact small frame instead of asking Explorer for its cached
-        // associated icon (or the dotnet host's icon on a framework launch).
-        using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/Luobi.ico")).Stream)
-            tray.Icon = new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize);
-        tray.MouseClick += (_, e) => TrayClick(e.Button);
-        tray.MouseDown += (_, e) => { if (e.Button == Forms.MouseButtons.Right) PrepareTrayMenu(); };
-        // Some shell context requests deliver only the release notification.
-        tray.MouseUp += (_, e) =>
-        {
-            if (disposed || e.Button != Forms.MouseButtons.Right || TrayMenuLoaded) return;
-            PrepareTrayMenu();
-            tray.ContextMenuStrip?.Show(Forms.Cursor.Position);
-        };
+        bool companion = presence != null && !presence.TryLead();
         conflicts = Register(Map);
         RefreshMenu();
-        tray.Visible = true;
+        using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/Luobi.ico")).Stream)
+            tray.Start(new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize));
         var window = Workbench;
         Application.Current.MainWindow = window;
-        bool warn = showConflictDialog && conflicts.Length != 0;
+        bool warn = !companion && showConflictDialog && conflicts.Length != 0;
         if (!warn && LaunchSplash.Enabled && !window.IsVisible)
         {
             Launch = new LaunchSplash(window);
@@ -141,6 +167,20 @@ internal sealed class DesktopSession : IDisposable
             Launch.Present();
         }
         else window.Reveal();
+        if (!HasTray && conflicts.Length == 0) RestoreTray();
+        if (companion)
+        {
+            // Keep both drafts alive. Don't interrupt startup with a modal
+            // conflict dialog or show two pets on top of one another.
+            handover = new() { Interval = TimeSpan.FromSeconds(3) };
+            handover.Tick += (_, _) => RetryShortcuts();
+            handover.Start();
+            window.Inform(conflicts.Length == 0
+                ? T("另一份左助正在运行。", "Another copy of Lefty is running.")
+                : T("另一份左助正在运行。占用的快捷键会在它退出后重试。",
+                    "Another copy is running. Lefty will retry busy shortcuts when it exits."), conflicts.Length != 0);
+            return;
+        }
         if (!Program.Testing) RestoreAvatar();
         if (conflicts.Length == 0) return;
         string Warning() => T($"快捷键冲突，{conflicts} 已被占用。可从托盘打开功能或更换快捷键。",
@@ -167,12 +207,34 @@ internal sealed class DesktopSession : IDisposable
         if (button == Forms.MouseButtons.Left) ShowDesk();
     }
 
+    private void RetryShortcuts()
+    {
+        if (disposed || hwnd == 0 || confirming) return;
+        bool becomingPrimary = handover != null;
+        if (becomingPrimary)
+        {
+            if (presence?.TryLead() != true) return;
+            handover!.Stop();
+            handover = null;
+            if (!Program.Testing) RestoreAvatar();
+        }
+        if (conflicts.Length == 0) return;
+        conflicts = Register(Map);
+        if (desk != null) desk.Conflicts = conflicts;
+        Tutorial?.ConfigureKeys(Map);
+        if (becomingPrimary && desk?.IsVisible == true)
+            desk.Inform(conflicts.Length == 0
+                ? T("快捷键已恢复。", "Shortcuts restored.")
+                : T($"快捷键仍被占用：{conflicts}", $"Shortcuts still in use: {conflicts}"), conflicts.Length != 0);
+    }
+
     private string Register(KeyMap map, KeyMap? tolerateExisting = null)
     {
         var failed = new List<string>();
         foreach (var (id, chord, action) in map.Registrations())
         {
-            if (chord.Register(hwnd, id)) keys.Add(id, action);
+            if (keys.ContainsKey(id)) continue;
+            if (chord.Register(hwnd, id)) keys.Add(id, (action, chord));
             else if (tolerateExisting == null || !tolerateExisting.KeysFor(action).Contains(chord))
                 failed.Add(chord.ToString());
         }
@@ -181,7 +243,7 @@ internal sealed class DesktopSession : IDisposable
 
     private void ReleaseKeys()
     {
-        foreach (int id in keys.Keys) Native.UnregisterHotKey(hwnd, id);
+        foreach (var id in keys.Keys) Native.UnregisterHotKey(hwnd, id);
         keys.Clear();
     }
 
@@ -193,7 +255,7 @@ internal sealed class DesktopSession : IDisposable
         string? Rollback(string error)
         {
             ReleaseKeys();
-            if (editor == null) conflicts = Register(before);
+            conflicts = Register(before);
             return error;
         }
         // A previously occupied key should not prevent changing the toolbar or
@@ -207,17 +269,23 @@ internal sealed class DesktopSession : IDisposable
         }
         if (failed != "") return Rollback(T("快捷键已被占用，请更换 ", "Shortcut unavailable. Change ") + failed);
         var updated = profile with { Shortcuts = proposed };
-        if (!Program.Testing && !AppearanceStore.Save(AppearanceStore.FilePath, updated))
+        if (!SaveProfile(updated))
             return Rollback(T("无法保存设置。", "Could not save settings."));
         conflicts = string.Join(", ", proposed.Global().Where(k => !HasKey(k.Id)).Select(k => k.Hotkey));
         profile = updated;
+        Features.ActiveLabels = Map;
+        Tutorial?.ConfigureKeys(Map);
         if (!Map.Enabled(Feature.Avatar)) avatar?.Close();
         else if (!before.Enabled(Feature.Avatar) && !Program.Testing) RestoreAvatar();
+        if (avatar != null) avatar.TrickHint = Map.Hint(Feature.Trick);
         quick?.ConfigureKeys(Map);
         quick?.Configure(profile.Current);
         if (desk != null) { desk.Shortcuts = Map; desk.Conflicts = conflicts; desk.UpdateShortcutHints(); }
+#if !LEFTY_LITE
         RefreshTranslation();
+#endif
         if (!Map.Enabled(Feature.Updates)) updates?.Close();
+        if (!Map.Enabled(Feature.LinkDownload)) linkDownload?.Close();
         if (!Program.Testing)
         {
             foreach (var f in Features.All.Where(FeaturePackages.Supported))
@@ -233,74 +301,97 @@ internal sealed class DesktopSession : IDisposable
 
     private void EditKeys(bool favorites = false)
     {
-        bool returnToDesk = desk?.IsVisible == true;
-        bool returnToQuick = quick?.Entry.IsVisible == true;
-        // Folding clears the only in-memory copy of the capture. Keep it behind
-        // the settings dialog while the user restores a missing image action.
-        bool recoveringImage = desk?.PicturePreview.IsVisible == true && desk.PicturePreview.Source != null &&
-            !Map.Enabled(Feature.CopyCapture) && !Map.Enabled(Feature.PinCapture);
-        if (editor != null || !Ready(fold: !recoveringImage)) return;
-        quick?.Hide();
-        ReleaseKeys();
-        try
+        if (!Ready()) return;
+        if (editor != null)
         {
-            editor = new ShortcutEditor(profile.Current, Map, TryKeys, favorites);
-            if (recoveringImage) editor.Owner = desk;
-            editor.ShowDialog();
+            editor.RevealPage(favorites);
+            return;
         }
-        finally
+        // Leave the workspace, its capture and the active registrations intact until Apply.
+        var window = editor = new ShortcutEditor(profile.Current, Map, TryKeys, favorites)
+        {
+            Topmost = desk?.Topmost == true || quick?.IsVisible == true,
+            ShowInTaskbar = true
+        };
+        window.RenameRequested += f => EditFeature(window, f, FeatureEdit.Rename);
+        window.Closed += (_, _) =>
         {
             editor = null;
-            if (keys.Count == 0 && !disposed)
-            {
-                conflicts = Register(Map);
-                RefreshMenu();
-            }
-            if (returnToDesk || packageNotice != null)
-            {
-                ShowDesk();
-                if (packageNotice != null) desk?.Inform(packageNotice, true);
-                packageNotice = null;
-            }
-            else if (returnToQuick && !disposed) ShowEntry();
-        }
+            if (disposed || packageNotice == null) return;
+            ShowDesk();
+            desk?.Inform(packageNotice, true);
+            packageNotice = null;
+        };
+        window.ShowBeside(ToolAnchor, compact: true);
     }
+
+    private void EditFeature(Window owner, Feature feature, FeatureEdit command)
+    {
+        if (disposed || confirming || desk?.IsModal == true || !Features.Available(feature)) return;
+        if (command == FeatureEdit.Shortcut)
+        {
+            EditKeys();
+            editor?.RecordShortcut(feature);
+            return;
+        }
+        var style = owner is ShortcutEditor settings ? settings.CurrentStyle : profile.Current;
+        FeatureRename.Open(owner, style, feature, Map, value =>
+        {
+            if (disposed) return;
+            var next = Map.WithLabel(feature, style.English, value);
+            if (ReferenceEquals(next, Map)) return;
+            var updated = profile with { Shortcuts = next };
+            if (!SaveProfile(updated))
+            {
+                tray.Warn(T("无法保存名称，请检查设置目录。", "Could not save the name. Check your settings folder."));
+                return;
+            }
+            // Labels never change registration or the user's pending shortcut edits.
+            profile = updated;
+            Features.ActiveLabels = Map;
+            editor?.SyncNames(next);
+            desk?.SyncNames(next);
+            quick?.SyncNames(next);
+#if !LEFTY_LITE
+            desk?.ConfigureTranslation(profile.AutoTranslate && next.Enabled(Feature.Translate), profile.Current.English);
+#endif
+            Tutorial?.ConfigureKeys(next);
+            RefreshMenu();
+        });
+    }
+
+    private Window? ToolAnchor => quick?.IsActive == true ? quick : desk;
 
     private void OpenUpdates()
     {
-        if (disposed || confirming || editor != null || voiceSettings != null || desk?.IsModal == true || Program.Testing) return;
+        if (disposed || confirming || desk?.IsModal == true || Program.Testing) return;
         if (updates != null) { updates.Activate(); return; }
         LeaveTour();
-        quick?.Hide();
-        desk?.PrepareVoiceSettings();
         updates = new UpdateWindow(profile.Current) { Topmost = desk?.Topmost == true };
         updates.Closed += (_, _) => updates = null;
-        updates.Show();
+        updates.ShowBeside(ToolAnchor);
     }
 
     private void OpenVoiceSettings()
     {
-        if (voiceSettings != null) { voiceSettings.Activate(); return; }
-        if (disposed || confirming || editor != null || desk?.IsModal == true || Program.Testing) return;
+        if (voiceSettings != null) { voiceSettings.BringForward(); return; }
+        if (disposed || confirming || desk?.IsModal == true || Program.Testing) return;
         LeaveTour();
-        quick?.PrepareForTool();
-        desk?.PrepareVoiceSettings();
-        try
-        {
-            voiceSettings = new VoiceSettings(profile.Current) { Topmost = true };
-            if (quick?.IsVisible == true) voiceSettings.Owner = quick;
-            else if (desk?.IsVisible == true) voiceSettings.Owner = desk;
-            voiceSettings.ShowDialog();
-        }
-        finally { voiceSettings = null; }
+        quick?.Voice.FinishRecording();
+        desk?.Voice.FinishRecording();
+        voiceSettings = new VoiceSettings(profile.Current) { ShowInTaskbar = true };
+        voiceSettings.Closed += (_, _) => voiceSettings = null;
+        voiceSettings.ShowBeside(ToolAnchor);
     }
 
     private sealed class ShortcutWindow(DesktopSession session) : Forms.NativeWindow
     {
         protected override void WndProc(ref Forms.Message message)
         {
-            if (message.Msg == 0x0312 && !Program.Testing && !session.disposed && !session.confirming &&
-                session.voiceSettings == null && session.editor == null && session.keys.ContainsKey((int)message.WParam))
+            if (message.Msg == 0x0312 && !Program.Testing && !session.disposed &&
+                session.MatchesShortcut((int)message.WParam, message.LParam) &&
+                (session.keys[(int)message.WParam].Action is Feature.Scan or Feature.Trick ||
+                    !session.confirming))
                 session.DispatchShortcut((int)message.WParam);
             else base.WndProc(ref message);
         }
@@ -310,17 +401,47 @@ internal sealed class DesktopSession : IDisposable
     {
         // Tests can explicitly dispatch the primary ids even while another
         // running instance owns the OS registration.
-        if (!keys.TryGetValue(id, out var feature))
+        Feature feature;
+        if (keys.TryGetValue(id, out var binding)) feature = binding.Action;
+        else
         {
             var entry = Map.Registrations().FirstOrDefault(k => k.Id == id);
             if (entry.Id == 0) return;
             feature = entry.Action;
         }
-        if (quick?.CancelTyping() == true && feature == Feature.Desk) return;
+        if (disposed) return;
+        // Registered chords reach WM_HOTKEY instead of the editor's PreviewKeyDown.
+        // Only an explicit recording takes precedence over launching a tool.
+        if (editor != null && Map.KeysFor(feature) is [var key] && editor.Record(key.Key, key.Modifiers)) return;
+        if (feature == Feature.LinkDownload)
+        {
+            OpenLinkDownload(quickMode: true);
+            return;
+        }
+        if (feature == Feature.Trick)
+        {
+            Command(feature);
+            return;
+        }
+        if (feature == Feature.Scan && (editor != null || voiceSettings != null || updates != null || confirming || Tutorial != null ||
+            desk?.TypingActive == true || quick?.TypingActive == true ||
+            quick?.Voice.Active == true || desk?.Voice.Active == true || desk?.IsModal == true ||
+            desk?.IndependentScanActive == true))
+        {
+            _ = Workbench.BeginIndependentScan(quick);
+            return;
+        }
+        if (feature == Feature.Desk && (quick?.CancelTyping() == true || desk?.CancelTyping() == true)) return;
+        if (feature == Feature.Desk && desk?.SelectingScreen == true)
+        {
+            if (desk.IsVisible && desk.IsActive) desk.Hide();
+            else desk.Reveal();
+            return;
+        }
         if (feature is Feature.Entry or Feature.Recent) Command(feature);
         else
         {
-            LeaveTour();
+            if (feature is not (Feature.Scan or Feature.Scroll or Feature.Record)) LeaveTour();
             var window = Workbench;
             if (feature is Feature.Scan or Feature.Scroll or Feature.Record && quick?.IsVisible == true)
             {
@@ -347,9 +468,32 @@ internal sealed class DesktopSession : IDisposable
         }
     }
 
+    private void OpenLinkDownload(bool quickMode)
+    {
+        if (disposed || confirming || desk?.IsModal == true ||
+            !Map.Enabled(Feature.LinkDownload)) return;
+        if (linkDownload == null)
+        {
+            linkDownload = new LinkDownloadWindow(profile.Current, quickMode) { Topmost = quickMode || desk?.Topmost == true };
+            linkDownload.BackgroundFinished += tray.DownloadResult;
+            linkDownload.Closed += (_, _) => linkDownload = null;
+        }
+        bool position = !quickMode && !linkDownload.IsVisible;
+        linkDownload.Reveal(quickMode);
+        if (position && linkDownload is { IsVisible: true }) linkDownload.ShowBeside(ToolAnchor);
+    }
+
     private void Command(Feature f)
     {
-        if (disposed || confirming || editor != null) return;
+        if (disposed) return;
+        if (f == Feature.Trick)
+        {
+            if (!Map.Enabled(f) || !Map.Enabled(Feature.Avatar)) return;
+            if (avatar == null) ShowAvatar();
+            avatar?.ShuffleOverTools();
+            return;
+        }
+        if (confirming) return;
         switch (f)
         {
             case Feature.Entry: ShowEntry(); break;
@@ -363,9 +507,12 @@ internal sealed class DesktopSession : IDisposable
                 break;
             case Feature.Shortcuts: EditKeys(); break;
             case Feature.Favorites: EditKeys(true); break;
+            case Feature.LinkDownload: OpenLinkDownload(quickMode: false); break;
+#if !LEFTY_LITE
             case Feature.Translate:
                 if (Map.Enabled(f)) SetTranslation(!profile.AutoTranslate);
                 break;
+#endif
             case Feature.ResetAppearance:
                 if (!Map.Enabled(f)) return;
                 ShowDesk();
@@ -389,7 +536,7 @@ internal sealed class DesktopSession : IDisposable
         {
             profile = profile with { Avatar = options };
             Persist();
-        }, testPortrait) { Stats = keyStats };
+        }, testPortrait) { Stats = keyStats, TrickHint = Map.Hint(Feature.Trick) };
         avatar.Closed += (_, _) =>
         {
             avatar = null;
@@ -402,13 +549,21 @@ internal sealed class DesktopSession : IDisposable
 
     private void Connect(Desk window)
     {
+        window.Voice.CopyText = copy;
         window.AvatarRequested += ShowAvatar;
+        window.OpenTrayRequested += () => window.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!disposed && !confirming && !window.IsModal) tray.ShowMenu();
+        }), System.Windows.Threading.DispatcherPriority.Background);
+        window.RestoreTrayRequested += RestoreTray;
+        window.QuitRequested += Quit;
         window.Editor.PreviewKeyDown += EditorKeyDown;
 #if !LEFTY_LITE
         window.Translation.Attach(window.Editor, translator.TranslateAsync, copy);
         window.Translation.Dismissed += () => { SetTranslation(false); window.Editor.Focus(); };
 #endif
         window.CommandRequested += Command;
+        window.FeatureEditRequested += (f, command) => EditFeature(window, f, command);
         window.Voice.SettingsRequested += OpenVoiceSettings;
         window.Voice.CurrentAppearance = () => profile.Current;
         window.TourRequested += OpenTutorial;
@@ -417,28 +572,32 @@ internal sealed class DesktopSession : IDisposable
         window.HomeOrderChanged += value =>
         {
             profile = profile with { Shortcuts = value };
+            Features.ActiveLabels = Map;
+            editor?.SyncLayout(value);
+            Tutorial?.ConfigureKeys(value);
             Persist();
         };
+#if !LEFTY_LITE
         window.Loaded += (_, _) => RefreshTranslation();
+#endif
     }
 
+#if !LEFTY_LITE
     private void RefreshTranslation()
     {
-#if !LEFTY_LITE
         bool enabled = profile.AutoTranslate && Map.Enabled(Feature.Translate);
         quick?.Translation.Configure(enabled, profile.Current.English);
         desk?.ConfigureTranslation(enabled, profile.Current.English);
         if (!enabled) translator.Release();
-#endif
     }
 
     private void SetTranslation(bool enabled)
     {
-        if (!Features.TranslationAvailable) return;
         profile = profile with { AutoTranslate = enabled };
         RefreshTranslation();
         Persist();
     }
+#endif
 
     private Desk Workbench
     {
@@ -466,7 +625,7 @@ internal sealed class DesktopSession : IDisposable
         Launch?.Close();
         if (Tutorial != null) { Tutorial.Activate(); return; }
         if (!Ready()) return;
-        returnFromTour = quick?.IsVisible != true ? ShowDesk : quick.Recent.IsVisible ? ShowRecent : ShowEntry;
+        returnFromTour = quick?.IsVisible != true ? null : quick.Recent.IsVisible ? ShowRecent : ShowEntry;
         quick?.Hide();
         Tutorial = new Tour(profile.Current, Map, HasKey);
         Tutorial.Closed += (_, _) =>
@@ -476,7 +635,7 @@ internal sealed class DesktopSession : IDisposable
             returnFromTour = null;
             if (!disposed) resume?.Invoke();
         };
-        Tutorial.Show();
+        Tutorial.ShowBeside(desk);
     }
 
     // A requested hotkey or tray action takes precedence over restoring the previous view.
@@ -487,74 +646,108 @@ internal sealed class DesktopSession : IDisposable
         Tutorial?.Close();
     }
 
-    private bool Ready(bool fold = true)
+    private bool Ready()
     {
-        if (disposed || confirming || editor != null || voiceSettings != null || desk?.IsModal == true) return false;
+        if (disposed || confirming || desk?.IsModal == true) return false;
         LeaveTour();
-        if (fold) desk?.Fold();
         return true;
     }
 
-    // Activate the destination before hiding the current editor. Hiding the
-    // foreground window first can hand keyboard focus to another application.
+    // Quick entry never changes the workspace's visibility or draft.
     internal void ShowEntry() => ShowQuick(false);
     internal void ShowRecent() => ShowQuick(true);
     private void ShowQuick(bool recent)
     {
-        if (!Map.Enabled(recent ? Feature.Recent : Feature.Entry) || !Ready(fold: false)) return;
+        if (!Map.Enabled(recent ? Feature.Recent : Feature.Entry) || disposed || confirming ||
+            (desk?.IsModal == true && !desk.SelectingScreen)) return;
+        if (recent && quick?.TypingActive == true) return;
+        bool preserveDesk = desk?.SelectingScreen == true || desk?.TypingActive == true ||
+            desk?.IndependentScanActive == true || desk?.Voice.Active == true;
+        if (!preserveDesk) LeaveTour();
         if (recent) QuickEditor.ShowRecent();
         else QuickEditor.ShowEntry();
-        desk?.Fold();
     }
     internal void ShowDesk()
     {
         if (disposed || confirming) return;
-        if (voiceSettings != null) { voiceSettings.Activate(); return; }
-        if (editor != null) { editor.Activate(); return; }
         LeaveTour();
         Workbench.Reveal();
-        quick?.Hide();
+        if (quick?.TypingActive != true && quick?.Voice.Active != true) quick?.Hide();
     }
 
     private void Configure(AppearanceProfile value)
     {
         profile = value;
+        Features.ActiveLabels = Map;
         avatar?.Configure(profile.Current.English);
         quick?.Configure(profile.Current);
+#if !LEFTY_LITE
         RefreshTranslation();
+#endif
         RefreshMenu();
         Persist();
     }
 
-    private void Persist()
+    private bool SaveProfile(AppearanceProfile next)
     {
-        if (!Program.Testing && !AppearanceStore.Save(AppearanceStore.FilePath, profile))
-            tray.ShowBalloonTip(4000, tray.Text, T("设置已应用，但无法保存。请检查本地应用数据目录。",
-                "Settings applied but could not be saved. Check your local app data folder."), Forms.ToolTipIcon.Warning);
+        if (!Program.Testing && !AppearanceStore.SaveChanges(AppearanceStore.FilePath, savedProfile, next)) return false;
+        savedProfile = next;
+        return true;
     }
 
-    internal bool TrayMenuLoaded => tray.ContextMenuStrip != null;
+    private void Persist()
+    {
+        if (!SaveProfile(profile))
+            tray.Warn(T("设置已应用，但无法保存。请检查本地应用数据目录。",
+                "Settings applied but could not be saved. Check your local app data folder."));
+    }
+
+    internal bool TrayMenuLoaded => tray.Menu != null;
+
+    private sealed class TrayColors(bool dark, bool gray) : Forms.ProfessionalColorTable
+    {
+        private static System.Drawing.Color Tone(int v) => System.Drawing.Color.FromArgb(v, v, v);
+        public override System.Drawing.Color ToolStripDropDownBackground => Tone(dark ? 35 : gray ? 235 : 255);
+        public override System.Drawing.Color ImageMarginGradientBegin => ToolStripDropDownBackground;
+        public override System.Drawing.Color ImageMarginGradientMiddle => ToolStripDropDownBackground;
+        public override System.Drawing.Color ImageMarginGradientEnd => ToolStripDropDownBackground;
+        public override System.Drawing.Color MenuBorder => Tone(dark ? 70 : 194);
+        public override System.Drawing.Color MenuItemSelected => Tone(dark ? 66 : gray ? 205 : 226);
+        public override System.Drawing.Color MenuItemBorder => MenuItemSelected;
+        public override System.Drawing.Color SeparatorDark => MenuBorder;
+        public override System.Drawing.Color SeparatorLight => ToolStripDropDownBackground;
+    }
 
     internal Forms.ContextMenuStrip? PrepareTrayMenu()
     {
-        if (!disposed && !TrayMenuLoaded) RefreshMenu(create: true);
-        return tray.ContextMenuStrip;
+        if (!disposed && (!TrayMenuLoaded || tray.Menu!.Items.ContainsKey("RestorePins") !=
+            (desk?.HasPassThroughPins == true))) RefreshMenu(create: true);
+        return tray.Menu;
     }
 
     private void RefreshMenu(bool create = false)
     {
-        var old = tray.ContextMenuStrip;
-        tray.Text = T("左助", "Lefty");
+        var old = tray.Menu;
+        tray.SetText(T("左助", "Lefty") + " " + ReleaseClient.CurrentVersion + " · " +
+            (Features.TranslationAvailable ? T("完整版", "Full") : T("精简版", "Lite")));
         if (!create && old == null) return;
         var menu = new Forms.ContextMenuStrip();
+        if (!SystemParameters.HighContrast)
+        {
+            var colors = new TrayColors(profile.Current.Dark, profile.Current.Ivory);
+            menu.Renderer = new Forms.ToolStripProfessionalRenderer(colors) { RoundedEdges = false };
+            menu.BackColor = colors.ToolStripDropDownBackground;
+            menu.ForeColor = profile.Current.Dark ? System.Drawing.Color.WhiteSmoke : System.Drawing.Color.FromArgb(32,32,32);
+        }
+        menu.Items.Add(new Forms.ToolStripLabel(tray.Text) { Name = "InstalledEdition" });
+        menu.Items.Add(new Forms.ToolStripSeparator());
         void Add(Feature? feature, string label, Action action)
         {
             // Display only. Global registration and editor bindings own dispatch.
-            menu.Items.Add(new Forms.ToolStripMenuItem(label, null, (_, _) =>
+            bool editing = false;
+            var item = new Forms.ToolStripMenuItem(label, null, (_, _) =>
             {
-                if (confirming || disposed) return;
-                if (voiceSettings != null) { voiceSettings.Activate(); return; }
-                if (editor != null) { editor.Activate(); return; }
+                if (editing || confirming || disposed) return;
                 if (desk?.IsModal == true) { desk.Reveal(); return; }
                 action();
             })
@@ -562,51 +755,77 @@ internal sealed class DesktopSession : IDisposable
                 Tag = feature,
                 AccessibleDescription = feature is { } tool ? Features.Description(tool, profile.Current.English) : label,
                 ShortcutKeyDisplayString = feature is { } f ? Map.Hint(f) : ""
-            });
+            };
+            if (feature is Feature command)
+                item.MouseDown += (_, e) =>
+                {
+                    if (e.Button != Forms.MouseButtons.Right || confirming || disposed) return;
+                    editing = true;
+                    menu.Close();
+                    Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        editing = false;
+                        if (disposed || confirming) return;
+                        var options = FeatureMenu.Create(profile.Current, command,
+                            (f, edit) => EditFeature(Workbench, f, edit));
+                        options.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                        options.IsOpen = true;
+                    }));
+                };
+            menu.Items.Add(item);
         }
-        void Tool(Feature f, Action action) => Add(f, Features.Name(f, profile.Current.English), action);
+        void Tool(Feature f, Action action) => Add(f, Map.Label(f, profile.Current.English), action);
         if (Map.Enabled(Feature.Entry)) Tool(Feature.Entry, ShowEntry);
         if (Map.Enabled(Feature.Recent)) Tool(Feature.Recent, ShowRecent);
         Tool(Feature.Desk, ShowDesk);
+        if (desk?.HasPassThroughPins == true)
+            menu.Items.Add(new Forms.ToolStripMenuItem(T("恢复贴图点击", "Restore pin interaction"), null,
+                (_, _) => desk?.RestorePinInteraction()) { Name = "RestorePins" });
         if (Map.Enabled(Feature.Avatar)) Tool(Feature.Avatar, ShowAvatar);
         if (Map.Enabled(Feature.Scan)) Tool(Feature.Scan,
             () => { LeaveTour(); Workbench.BeginScan(CaptureMode.Region, quick?.IsVisible == true ? quick : null); });
-        if (Map.Enabled(Feature.Uninstall)) Tool(Feature.Uninstall, () => { ShowDesk(); Workbench.RunFeature(Feature.Uninstall); });
         menu.Items.Add(new Forms.ToolStripSeparator());
         Tool(Feature.Favorites, () => EditKeys(true));
         Tool(Feature.Shortcuts, () => EditKeys());
-        if (Map.Enabled(Feature.Appearance)) Tool(Feature.Appearance, () => { ShowDesk(); Workbench.OpenStudio(); });
+        if (Map.Enabled(Feature.Appearance)) Tool(Feature.Appearance, () => Workbench.OpenStudio());
         if (Map.Enabled(Feature.VoiceSettings)) Tool(Feature.VoiceSettings, OpenVoiceSettings);
         if (Map.Enabled(Feature.ResetAppearance)) Tool(Feature.ResetAppearance, () => Command(Feature.ResetAppearance));
         if (Map.Enabled(Feature.Tutorial)) Tool(Feature.Tutorial, OpenTutorial);
         if (Map.Enabled(Feature.Updates)) Tool(Feature.Updates, OpenUpdates);
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add(null, T("退出并清除记录", "Quit and clear drafts"), Quit);
-        tray.ContextMenuStrip = menu;
+        tray.Menu = menu;
         if (old != null) Application.Current.Dispatcher.BeginInvoke(new Action(old.Dispose));
     }
 
     private void Quit()
     {
         if (disposed || desk?.IsModal == true || confirming) return;
-        quick?.PrepareForTool();
-        if (quick?.HasDraft == true || desk?.Editor.Text.Length > 0)
+        bool dictating = quick?.Voice.Active == true || desk?.Voice.Active == true;
+        if (quick?.HasDraft == true || desk?.Editor.Text.Length > 0 || dictating)
         {
             confirming = true;
             try
             {
                 if (!Confirmation.Ask(Tutorial != null ? Tutorial : quick?.IsVisible == true ? quick : desk?.IsVisible == true ? desk : null,
-                    profile.Current, T("退出将清除草稿和全部快写记录，确定退出吗？", "Quit and clear all drafts and recent entries?"),
+                    profile.Current, dictating
+                        ? T("退出将取消听写并清除草稿和全部快写记录，确定退出吗？", "Quit, cancel dictation and clear all drafts and recent entries?")
+                        : T("退出将清除草稿和全部快写记录，确定退出吗？", "Quit and clear all drafts and recent entries?"),
                     T("退出并清除", "Quit and clear"))) return;
             }
             finally { confirming = false; }
         }
-        if (updates != null)
+        CloseTransfers();
+    }
+
+    private void CloseTransfers()
+    {
+        if (((Window?)linkDownload ?? (Window?)updates ?? voiceSettings) is Window transfer)
         {
             // Let the transfer finish removing its temporary file before shutting down WPF.
             confirming = true;
-            updates.Closed += (_, _) => Application.Current.Dispatcher.BeginInvoke(new Action(FinishQuit));
-            updates.Close();
+            transfer.Closed += (_, _) => Application.Current.Dispatcher.BeginInvoke(new Action(CloseTransfers));
+            transfer.Close();
             return;
         }
         FinishQuit();
@@ -622,6 +841,7 @@ internal sealed class DesktopSession : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        if (ReferenceEquals(Features.ActiveLabels, Map)) Features.ActiveLabels = null;
         if (desk != null) desk.Editor.PreviewKeyDown -= EditorKeyDown;
         if (quick != null) quick.Entry.PreviewKeyDown -= EditorKeyDown;
         keyStats.Dispose();
@@ -634,12 +854,14 @@ internal sealed class DesktopSession : IDisposable
         translator.Dispose();
 #endif
         updates?.Close();
+        editor?.Close();
+        voiceSettings?.Close();
+        linkDownload?.Close();
         LeaveTour();
         ReleaseKeys();
+        handover?.Stop();
+        presence?.Dispose();
         if (hwnd != 0) shortcuts.DestroyHandle();
-        tray.Visible = false;
-        tray.ContextMenuStrip?.Dispose();
-        tray.Icon?.Dispose();
         tray.Dispose();
         desk?.CleanUp();
         quick?.Shutdown();

@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "../ui/icons.h"
+#include "panel.h"
 #include <uxtheme.h>
 #pragma comment(lib,"uxtheme")
 #include <new>
@@ -77,16 +78,11 @@ void text(HDC dc,RECT bounds,const wchar_t* value,COLORREF color,HFONT face,UINT
     SelectObject(dc,old);
 }
 
-void outline(HDC dc,RECT bounds,COLORREF color) {
-    SetDCBrushColor(dc,color);
-    FrameRect(dc,&bounds,GetStockBrush(DC_BRUSH));
-}
-
 enum class Hit { Body, Star, Up, Down, Bind, ClearKey };
 
 struct Preferences {
     Settings draft;
-    bool pins{},initiallyRemoved{};
+    bool pins{},initiallyRemoved{},contrast{};
     DWORD original{},selection{};
     HWND win{},list{};
     int dpi=96,recording=-1,pressed=-1,marker=-1,hover=-1,downX{},downY{};
@@ -142,18 +138,20 @@ struct Preferences {
     }
     void style() {
         bool dark=draft.theme==1;
-        paper=dark?RGB(35,35,35):draft.theme==2?RGB(247,243,232):RGB(255,255,255);
-        layer=dark?RGB(56,56,56):draft.theme==2?RGB(235,229,210):RGB(241,241,241);
+        paper=panelPaper(draft.theme);
+        layer=panelLayer(draft.theme);
         ink=dark?RGB(246,246,246):RGB(32,32,32);
         muted=dark?RGB(195,195,195):RGB(97,97,97);
-        line=dark?RGB(95,95,95):RGB(193,193,193);
+        line=panelEdge(draft.theme);
         danger=dark?RGB(255,150,132):RGB(178,39,25);
         HIGHCONTRASTW high{sizeof(high)};
-        if (SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0) && (high.dwFlags&HCF_HIGHCONTRASTON)) {
+        contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0) && (high.dwFlags&HCF_HIGHCONTRASTON);
+        if (contrast) {
             paper=GetSysColor(COLOR_WINDOW);layer=GetSysColor(COLOR_BTNFACE);ink=GetSysColor(COLOR_WINDOWTEXT);
             line=muted=danger=ink;
         }
-        SetWindowTheme(list,(high.dwFlags&HCF_HIGHCONTRASTON)?nullptr:dark?L"DarkMode_Explorer":L"Explorer",nullptr);
+        surface::panel(win,dark,contrast);
+        SetWindowTheme(list,contrast?nullptr:dark?L"DarkMode_Explorer":L"Explorer",nullptr);
         DeleteObject(paperBrush);DeleteObject(fieldBrush);
         paperBrush=CreateSolidBrush(paper);fieldBrush=CreateSolidBrush(layer);
         auto font=[&](int size,int weight){return CreateFontW(-px(size),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,
@@ -185,19 +183,14 @@ struct Preferences {
         place(keyTab,u,px(15),tab,px(34));place(pinTab,u+tab+px(4),px(15),tab,px(34));
         place(reset,w-u-px(138),px(15),px(138),px(34));
         place(searchBox,u+px(8),px(65),w-2*u-px(45),px(24));
-        place(eraseSearch,w-u-px(32),px(59),px(31),px(32));
+        place(eraseSearch,w-u-px(33),px(62),px(27),px(26));
         int narrow=pins && w<px(draft.english?465:395)?px(41):0;
         place(actions,px(14),px(100),w-px(28),y-px(129)-narrow);
         place(status,u,y-px(24)-narrow,w-2*u,px(21));
         place(clearAll,u,y-narrow,px(draft.english?118:86),px(34));
         place(reduce,u+px(draft.english?123:91),y-narrow,px(draft.english?158:111),px(34));
         place(IDCANCEL,w-u-px(154),y,px(72),px(34));place(IDOK,w-u-px(77),y,px(77),px(34));
-        int s=px(4);
-        POINT outline[]={{s*2,0},{w-s*2,0},{w-s*2,s},{w-s,s},{w-s,s*2},{w,s*2},
-            {w,h-s*2},{w-s,h-s*2},{w-s,h-s},{w-s*2,h-s},{w-s*2,h},
-            {s*2,h},{s*2,h-s},{s,h-s},{s,h-s*2},{0,h-s*2},{0,s*2},{s,s*2},{s,s},{s*2,s}};
-        auto shape=CreatePolygonRgn(outline,static_cast<int>(std::size(outline)),WINDING);
-        if (shape && !SetWindowRgn(win,shape,FALSE)) DeleteObject(shape);
+        surface::corners(win,w,h,px(14));
         RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     }
     bool matches(int i) const {
@@ -298,14 +291,11 @@ struct Preferences {
     void paint(HDC dc) const {
         RECT r{};
         GetClientRect(win,&r);
-        const int w=r.right,h=r.bottom;
-        fill(dc,r,ink);
-        fill(dc,{px(10),px(2),w-px(10),h-px(2)},paper);
-        fill(dc,{px(6),px(6),w-px(6),h-px(6)},paper);
-        fill(dc,{px(2),px(10),w-px(2),h-px(10)},paper);
-        RECT box{px(20),px(58),w-px(20),px(92)};
-        fill(dc,box,layer);
-        outline(dc,box,GetFocus()==GetDlgItem(win,searchBox)?muted:line);
+        fill(dc,r,paper);
+        surface::outline(dc,r,px(14),contrast?ink:surface::mix(line,paper,22));
+        RECT box{px(20),px(58),r.right-px(20),px(92)};
+        surface::roundBox(dc,box,px(10),layer);
+        surface::outline(dc,box,px(10),GetFocus()==GetDlgItem(win,searchBox)?muted:line);
     }
     void drawButton(const DRAWITEMSTRUCT& d) const {
         const int id=static_cast<int>(d.CtlID);
@@ -316,14 +306,17 @@ struct Preferences {
         COLORREF fg=active?paper:(tabs || id==reset || id==eraseSearch?muted:ink);
         if (d.itemState&ODS_DISABLED) {bg=paper;fg=line;}
         else if (down) bg=active?muted:layer;
-        fill(d.hDC,d.rcItem,bg);
+        fill(d.hDC,d.rcItem,id==eraseSearch?layer:paper);
+        surface::roundBox(d.hDC,d.rcItem,px(9),bg);
+        if (contrast && !active) surface::outline(d.hDC,d.rcItem,px(9),ink);
+        else if (!contrast && id==reduce) surface::outline(d.hDC,d.rcItem,px(9),surface::mix(layer,line,50));
         wchar_t value[90]{};
         GetWindowTextW(d.hwndItem,value,90);
         text(d.hDC,d.rcItem,value,fg,tabs?heavy:body,DT_CENTER);
         if (d.itemState&ODS_FOCUS) {
             RECT focus=d.rcItem;
             InflateRect(&focus,-2,-2);
-            outline(d.hDC,focus,active?paper:muted);
+            surface::outline(d.hDC,focus,px(7),active?paper:muted);
         }
     }
     int rowFor(int index) const {
@@ -378,7 +371,13 @@ struct Preferences {
         auto dc=d.hDC;
         const bool chosen=real(i) && (selection&(1ul<<i));
         const bool over=real(i) && i==hover && !dragging;
-        fill(dc,r,chosen||over?layer:paper);
+        fill(dc,r,paper);
+        if (chosen || over) {
+            RECT rowBox=r;
+            InflateRect(&rowBox,0,-px(1));
+            surface::roundBox(dc,rowBox,px(9),layer);
+            if (contrast) surface::outline(dc,rowBox,px(9),ink);
+        }
         if (i==starredDivider || i==othersDivider) {
             if (i==othersDivider) fill(dc,{r.left+px(6),r.top,r.right-px(6),r.top+1},line);
             int n=0;
@@ -395,9 +394,9 @@ struct Preferences {
             if (selection) {
                 RECT check{x,center-px(7),x+px(14),center+px(7)};
                 if (chosen) {
-                    fill(dc,check,ink);
+                    surface::roundBox(dc,check,px(4),ink);
                     text(dc,check,L"✓",paper,minor,DT_CENTER);
-                } else outline(dc,check,muted);
+                } else surface::outline(dc,check,px(4),muted);
                 x+=px(26);
             }
             if (pins) {
@@ -425,13 +424,15 @@ struct Preferences {
                 auto duplicate=conflict(i)>=0;
                 auto binding=recording==i?std::wstring(tr(L"请按组合键",L"Press keys…")):
                     key.empty()?std::wstring(tr(L"设置快捷键",L"Assign")):duplicate?L"!  "+key:key;
-                fill(dc,parts.bind,recording==i?ink:layer);
+                surface::roundBox(dc,parts.bind,px(8),recording==i?ink:over||chosen?paper:layer);
+                if (contrast || duplicate) surface::outline(dc,parts.bind,px(8),duplicate?danger:ink);
+                else if (recording!=i) surface::outline(dc,parts.bind,px(8),surface::mix(layer,line,56));
                 text(dc,parts.bind,binding.c_str(),recording==i?paper:duplicate?danger:ink,
                     duplicate?heavy:body,DT_CENTER);
                 if (!key.empty()) text(dc,parts.clear,L"×",muted,heavy,DT_CENTER);
             }
             if ((d.itemState&ODS_FOCUS) && !dragging) {
-                InflateRect(&r,-1,-1);outline(dc,r,muted);
+                InflateRect(&r,-1,-1);surface::outline(dc,r,px(9),muted);
             }
         }
         if (dragging && marker==row) {
@@ -869,6 +870,8 @@ struct Preferences {
         case WM_DPICHANGED:
             self->dpi=static_cast<int>(HIWORD(w));
             self->style();self->position(reinterpret_cast<RECT*>(l));self->refresh();return TRUE;
+        case WM_SETTINGCHANGE:case WM_SYSCOLORCHANGE:
+            self->style();RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);return TRUE;
         case WM_LBUTTONDOWN:
             if (GET_Y_LPARAM(l)<self->px(56)) SendMessageW(h,WM_NCLBUTTONDOWN,HTCAPTION,GetMessagePos());
             return TRUE;
@@ -883,6 +886,21 @@ struct Preferences {
         return FALSE;
     } catch (...) {EndDialog(h,IDCANCEL);return TRUE;}
 };
+
+// A registered shortcut reaches the router as WM_HOTKEY instead of the
+// focused list's WM_KEYDOWN. Reuse the same validation and conflict feedback.
+bool recordShortcut(HWND focus,WORD key) {
+    DWORD_PTR data{};
+    if (!focus || !key || !GetWindowSubclass(focus,Preferences::listProc,1,&data)) return false;
+    auto& pref=*reinterpret_cast<Preferences*>(data);
+    if (!real(pref.recording)) return false;
+    pref.assign(pref.recording,key);
+    return true;
+}
+}
+
+bool captureShortcutForSettings(WORD key) {
+    return recordShortcut(GetFocus(),key);
 }
 
 bool Settings::edit(HWND owner,bool pins) {
@@ -923,6 +941,15 @@ bool checkSettings(HWND owner) {
         PREF_CHECK(p.rows.empty() && p.active()==-1);
         SendDlgItemMessageW(h,searchBox,WM_KEYDOWN,VK_ESCAPE,0);
         PREF_CHECK(p.query.empty() && p.rows.size()==commands.size());
+        const WORD snap=initial.key(Snap);
+        PREF_CHECK(!recordShortcut(p.list,snap));
+        p.invoke(static_cast<int>(slot(Quick)),Hit::Bind);
+        PREF_CHECK(!recordShortcut(GetDlgItem(h,searchBox),snap));
+        PREF_CHECK(recordShortcut(p.list,snap) && p.draft.key(Quick)==snap);
+        PREF_CHECK(p.recording<0 && !p.draft.validState() && !IsWindowEnabled(GetDlgItem(h,IDOK)));
+        PREF_CHECK(!recordShortcut(p.list,snap));
+        p.command(reset,0);
+        PREF_CHECK(p.draft.keys==defaults);
         p.invoke(static_cast<int>(slot(Trick)),Hit::Bind);
         PREF_CHECK(p.recording==static_cast<int>(slot(Trick)) && !IsWindowEnabled(GetDlgItem(h,IDOK)));
         p.assign(p.recording,ctrl|'C');

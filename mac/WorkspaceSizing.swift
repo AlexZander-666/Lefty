@@ -18,6 +18,10 @@ struct WorkspaceSizing {
     var minimumHeight: CGFloat { (expanded ? 426 : 167) + (hasToolbar ? 43 : 0) }
     var editorInset: CGFloat { hasToolbar ? 0 : 12 }
 
+    static func headerCapacity(start: CGFloat, end: CGFloat) -> Int {
+        max(1, Int(max(0, end - start) / 34))
+    }
+
     private func columns(width: CGFloat) -> Int {
         max(1, Int((width - 34 - reservedWidth) / 37))
     }

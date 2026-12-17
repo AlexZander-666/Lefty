@@ -1,0 +1,91 @@
+name: Sync Lefty downloads
+
+on:
+  release:
+    types: [published, edited, released, unpublished, deleted]
+  push:
+    branches: [main]
+    paths: ['site/**', 'scripts/lefty-pages/**', '.github/workflows/downloads.yml']
+  page_build:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Website source
+        type: choice
+        options: [gh-pages, main]
+        default: gh-pages
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    if: github.repository == 'AlexZander-666/Lefty' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+      pages: write
+    concurrency: lefty-download-catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/download-catalog.py
+          sparse-checkout-cone-mode: false
+      - name: Update the public package index and request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/download-catalog.py --publish
+
+  mirror:
+    if: github.repository == 'AlexZander-666/Lefty' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: lefty-cnb-mirror
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/lefty-pages
+      - name: Start CNB mirror and verify its result
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_LEFTY_TRIGGER }}
+        run: python3 -I scripts/lefty-pages/trigger.py
+
+  website:
+    if: github.repository == 'AlexZander-666/Lefty' && github.event_name != 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency: lefty-cloudflare-website
+    env:
+      SOURCE: ${{ github.event_name == 'push' && 'main' || inputs.source || 'gh-pages' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/lefty-pages
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          path: content
+          persist-credentials: false
+          sparse-checkout: ${{ env.SOURCE == 'main' && 'site' || '' }}
+      - name: Prepare site and seekable tutorial
+        run: |
+          root=content
+          if [ "$SOURCE" = main ]; then root=content/site; fi
+          sha=$(git -C content rev-parse HEAD)
+          GITHUB_SHA="$sha" python3 -I scripts/lefty-pages/build.py "$root" dist
+          node --check dist/app.js
+          node --check dist/_worker.js
+          npm install --prefix "$RUNNER_TEMP/cli" --no-fund --no-audit wrangler@4.175.0
+      - name: Publish only lefty-zuo
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.LEFTY_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.LEFTY_PAGES_ACCOUNT }}
+        run: |
+          "$RUNNER_TEMP/cli/node_modules/.bin/wrangler" pages deploy dist --project-name lefty-zuo --branch main --commit-dirty=true --commit-hash "$(git -C content rev-parse HEAD)" --commit-message "Sync Lefty website from $SOURCE"

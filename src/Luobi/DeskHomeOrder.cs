@@ -10,15 +10,20 @@ namespace Luobi;
 
 public partial class Desk
 {
-    private sealed record HomePress(Panel Bar, FrameworkElement Source, Point Origin, Feature? MenuSource = null);
+    private sealed record HomePress(Panel Bar, FrameworkElement Source, Point Origin, Feature[]? MenuSource = null,
+        ModifierKeys Modifiers = ModifierKeys.None);
     private readonly Dictionary<Feature, FrameworkElement> homeIcons = new();
     private HomePress? homePress;
     private System.Windows.Shapes.Rectangle? ghost;
     internal event Action<KeyMap>? HomeOrderChanged;
     internal event Action? AvatarRequested;
+    internal event Action? OpenTrayRequested;
+    internal event Action? RestoreTrayRequested;
+    internal event Action? QuitRequested;
 
     private void EnableHomeReorder()
     {
+        EnableHomeSelection();
         HomeLogo.MouseLeftButtonDown += (_, e) =>
         {
             if (e.LeftButton != MouseButtonState.Pressed || IsModal || quitting) return;
@@ -31,13 +36,18 @@ public partial class Desk
         {
             bar.PreviewMouseLeftButtonDown += (_, e) =>
             {
-                PressHomeIcon(bar, e.GetPosition(this));
-                if (homePress is { Source.IsEnabled: false })
-                    e.Handled = bar.CaptureMouse();
+                PressHomeIcon(bar, e.GetPosition(this), Keyboard.Modifiers);
+                if (homePress is not { } press) return;
+                if (press.Source == bar || selectedIcons.Count > 0 || !press.Source.IsEnabled ||
+                    press.Modifiers != ModifierKeys.None)
+                {
+                    e.Handled = true;
+                    if (!bar.IsMouseCaptured && !bar.CaptureMouse()) CancelHomeReorder();
+                }
             };
             bar.PreviewMouseMove += (_, e) =>
             {
-                if (homePress == null) return;
+                if (homePress == null || transferringCapture) return;
                 if (e.LeftButton != MouseButtonState.Pressed) CancelHomeReorder();
                 else e.Handled = MoveHomeIcon(e.GetPosition(this));
             };
@@ -49,17 +59,31 @@ public partial class Desk
         }
         HomeLogo.MouseRightButtonUp += (_, e) =>
         {
-            var reset = new MenuItem { Header = appearance.English ? "Reset icon layout" : "恢复图标布局" };
-            reset.Click += (_, _) => ResetHomeIcons();
-            var menu = new ContextMenu { PlacementTarget = HomeLogo };
-            var character = new MenuItem { Header = Label(Feature.Avatar) };
-            character.Click += (_, _) => AvatarRequested?.Invoke();
-            if (Shortcuts.Enabled(Feature.Avatar)) menu.Items.Add(character);
-            menu.Items.Add(reset);
-            menu.IsOpen = true;
+            if (IsModal || quitting || waiting) return;
+            CancelHomeReorder();
+            HomeMenu().IsOpen = true;
             e.Handled = true;
         };
         HomeCanvas.LayoutUpdated += (_, _) => ArrangeFreeIcons();
+    }
+
+    internal ContextMenu HomeMenu()
+    {
+        var menu = new ContextMenu { PlacementTarget = HomeLogo };
+        CaptureEditor.StyleMenu(menu, appearance);
+        void Add(string header, Action action)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        if (Shortcuts.Enabled(Feature.Avatar)) Add(Label(Feature.Avatar), () => AvatarRequested?.Invoke());
+        Add(appearance.English ? "Reset icon layout" : "恢复图标布局", ResetHomeIcons);
+        Add(appearance.English ? "Open tray menu" : "打开托盘菜单", () => OpenTrayRequested?.Invoke());
+        Add(appearance.English ? "Restore tray icon" : "恢复托盘图标", () => RestoreTrayRequested?.Invoke());
+        menu.Items.Add(new Separator());
+        Add(appearance.English ? "Quit and clear drafts" : "退出并清除记录", () => QuitRequested?.Invoke());
+        return menu;
     }
 
     internal void ResetHomeIcons()
@@ -84,15 +108,30 @@ public partial class Desk
             item.Parent == bar && item != exclude && item.IsVisible && BoundsIn(item, this).Contains(point));
     }
 
-    internal void PressHomeIcon(Panel bar, Point point)
+    internal void PressHomeIcon(Panel bar, Point point, ModifierKeys modifiers = ModifierKeys.None)
     {
-        if (IsModal || quitting || waiting || IconAt(bar, point) is not { } icon) return;
-        homePress = new(bar, icon, point);
+        if (IsModal || quitting || waiting || homePress != null ||
+            (bar != Header && bar != Favorites && bar != HomeCanvas)) return;
+        if (IconAt(bar, point) is not { } icon)
+        {
+            if (bar != HomeCanvas && BoundsIn(bar, this).Contains(point) &&
+                !BoundsIn(HomeLogo, this).Contains(point) && !BoundsIn(CornerButtons, this).Contains(point))
+                StartSelectionBox(bar, point);
+            return;
+        }
+        homePress = new(bar, icon, point, Modifiers: modifiers & SelectionKeys);
+        if (selectedIcons.Count == 0 && homePress.Modifiers == ModifierKeys.None) iconHold.Start();
     }
 
     internal void BeginHomeReorder()
     {
-        if (homePress is not { } press || ghost != null) return;
+        if (homePress is not { } press || ghost != null || sweepingIcons || press.Source == press.Bar) return;
+        iconHold.Stop();
+        if (press.Modifiers != ModifierKeys.None || selectedIcons.Count != 0 && !selectedIcons.Contains(press.Source))
+        {
+            BeginHomeSelection();
+            return;
+        }
         var source = press.Source;
         ghost = new System.Windows.Shapes.Rectangle
         {
@@ -101,24 +140,33 @@ public partial class Desk
         };
         ghost.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Accent");
         HomeCanvas.Children.Add(ghost);
+        ShowGroupBadge(selectedIcons.Count);
         press.Bar.Cursor = Cursors.SizeAll;
         press.Bar.ForceCursor = true;
         MoveHomeIcon(press.Origin);
     }
 
-    internal void BeginMenuDrag(Feature feature, Point windowPoint)
+    internal void BeginMenuDrag(Feature feature, Point windowPoint) => BeginMenuDrag([feature], windowPoint);
+
+    internal void BeginMenuDrag(Feature[] features, Point windowPoint)
     {
-        if (IsModal || quitting || waiting || !MenuFeatures().Contains(feature)) return;
+        if (IsModal || quitting || waiting) return;
+        // Snapshot the menu order before the popup releases its selection. A stale row must
+        // not restore a removed feature, duplicate a home icon or expose a confirmation.
+        var moving = features.Intersect(MenuFeatures())
+            .Where(f => f != Feature.StartTyping || TypingRow.Visibility != Visibility.Visible).ToArray();
+        if (moving.Length == 0) return;
         CancelHomeReorder();
         if (!HomeCanvas.CaptureMouse() || !HomeCanvas.IsMouseCaptured) return;
-        homePress = new(HomeCanvas, More, windowPoint, feature);
+        homePress = new(HomeCanvas, More, windowPoint, moving);
         ghost = new System.Windows.Shapes.Rectangle
         {
             Width = 22, Height = 22, IsHitTestVisible = false, Opacity = .9,
             Fill = new DrawingBrush(new GeometryDrawing(null, new Pen((Brush)Resources["Ink"], 2),
-                FeatureIcons.For(feature))) { Stretch = Stretch.Uniform }
+                FeatureIcons.For(moving[0]))) { Stretch = Stretch.Uniform }
         };
         HomeCanvas.Children.Add(ghost);
+        ShowGroupBadge(moving.Length);
         HomeCanvas.Cursor = Cursors.SizeAll;
         HomeCanvas.ForceCursor = true;
         MoveHomeIcon(windowPoint);
@@ -127,10 +175,11 @@ public partial class Desk
     internal bool MoveHomeIcon(Point point)
     {
         if (homePress is not { } press) return false;
+        if (UpdateHomeSelection(press, point)) return true;
         Vector distance = point - press.Origin;
         if (ghost == null && (Math.Abs(distance.X) >= SystemParameters.MinimumHorizontalDragDistance ||
             Math.Abs(distance.Y) >= SystemParameters.MinimumVerticalDragDistance)) BeginHomeReorder();
-        if (ghost == null) return false;
+        if (ghost == null) return sweepingIcons && UpdateHomeSelection(press, point);
         var location = press.MenuSource == null ? press.Source.TranslatePoint(new Point(), HomeCanvas) + distance
             : TranslatePoint(point, HomeCanvas) - new Vector(11, 11);
         if (press.MenuSource == null && BoundsIn(More, this).Contains(point))
@@ -138,18 +187,36 @@ public partial class Desk
         else More.ClearValue(BorderBrushProperty);
         Canvas.SetLeft(ghost, location.X);
         Canvas.SetTop(ghost, location.Y);
+        if (groupBadge != null)
+        {
+            // Fixed controls sit above the drag canvas. Keep the count just below them.
+            var cursor = TranslatePoint(point, HomeCanvas);
+            var size = groupBadge.DesiredSize;
+            double x = Math.Clamp(cursor.X - size.Width / 2, 0, Math.Max(0, HomeCanvas.ActualWidth - size.Width));
+            double y = cursor.Y - ghost.Height / 2 - size.Height + 6;
+            if (y < Math.Max(BoundsIn(CornerButtons, HomeCanvas).Bottom, BoundsIn(HomeLogo, HomeCanvas).Bottom))
+                y = Math.Max(BoundsIn(CornerButtons, HomeCanvas).Bottom + 2, cursor.Y + 12);
+            Canvas.SetLeft(groupBadge, x);
+            Canvas.SetTop(groupBadge, Math.Min(y, HomeCanvas.ActualHeight - size.Height));
+        }
         return true;
     }
 
-    private bool CancelHomeReorder(bool keepButtonCapture = false)
+    private bool CancelHomeReorder(bool keepButtonCapture = false, bool keepSelection = false)
     {
-        if (homePress is not { } press) return false;
+        bool hadSelection = selectedIcons.Count != 0;
+        bool resetCursor = sweepingIcons || ghost != null;
+        EndHomeSelectionGesture(keepSelection);
+        if (homePress is not { } press) return hadSelection;
         homePress = null;
         if (ghost != null)
         {
             More.ClearValue(BorderBrushProperty);
             HomeCanvas.Children.Remove(ghost);
             ghost = null;
+        }
+        if (resetCursor)
+        {
             press.Bar.ClearValue(CursorProperty);
             press.Bar.ClearValue(ForceCursorProperty);
         }
@@ -162,28 +229,51 @@ public partial class Desk
     internal bool ReleaseHomeIcon(Point point)
     {
         if (homePress is not { } press) return false;
+        if (UpdateHomeSelection(press, point))
+        {
+            if (press.Source == press.Bar)
+                homeAnchor = VisualIcons().Select(p => p.Value).FirstOrDefault(selectedIcons.Contains);
+            CancelHomeReorder(keepSelection: true);
+            return true;
+        }
         if (ghost == null)
         {
+            if (press.Modifiers != ModifierKeys.None)
+            {
+                if (BoundsIn(press.Source, this).Contains(point))
+                    SelectWithModifiers(VisualIcons().Select(p => p.Value).ToArray(), press.Source,
+                        press.Modifiers, ref homeAnchor, selectedIcons.Contains, SetSelected);
+                CancelHomeReorder(keepSelection: true);
+                return true;
+            }
+            if (selectedIcons.Count > 0)
+            {
+                CancelHomeReorder();
+                return true;
+            }
             CancelHomeReorder(keepButtonCapture: true);
             return false;
         }
+        var moving = MovingIcons(press);
         CancelHomeReorder();
+        if (moving.Length == 0) return true;
         if (!BoundsIn(HomeCanvas, this).Contains(point)) return true;
-        var feature = press.MenuSource ?? homeIcons.First(pair => pair.Value == press.Source).Key;
         if (BoundsIn(More, this).Contains(point))
         {
-            if (press.MenuSource == null) StoreInMore(feature);
+            if (press.MenuSource == null) StoreInMore(moving);
             return true;
         }
-        if (BoundsIn(CornerButtons, this).Contains(point)) return true;
+        if (BoundsIn(CornerButtons, this).Contains(point) || BoundsIn(HomeLogo, this).Contains(point)) return true;
         if (BoundsIn(DraftBox, this).Contains(point))
         {
-            MoveToBar(feature, NearestHeader(TranslatePoint(point, HomeCanvas).Y), null, press.MenuSource != null);
+            MoveToBar(moving, NearestHeader(TranslatePoint(point, HomeCanvas).Y), null, press.MenuSource != null);
             return true;
         }
         var target = IconAt(HomeCanvas, point, press.Source) ?? IconAt(Header, point, press.Source)
             ?? IconAt(Favorites, point, press.Source);
-        if (target?.Parent == HomeCanvas && press.MenuSource == null)
+        if (press.MenuSource == null && moving.Length > 1 &&
+            moving.Any(f => BoundsIn(homeIcons[f], this).Contains(point))) return true;
+        if (target?.Parent == HomeCanvas && press.MenuSource == null && moving.Length == 1)
         {
             PlaceIcon(press, point, target);
             return true;
@@ -196,38 +286,21 @@ public partial class Desk
         if (top || bottom)
         {
             Feature? before = target == null ? null : homeIcons.First(pair => pair.Value == target).Key;
-            MoveToBar(feature, top, before, press.MenuSource != null);
+            MoveToBar(moving, top, before, press.MenuSource != null);
         }
-        else if (press.MenuSource != null)
+        else if (press.MenuSource is [var feature])
         {
             var positions = new Dictionary<string, IconPosition>(Shortcuts.IconPositions ?? []);
             positions[feature.ToString()] = new(local.X / HomeCanvas.ActualWidth, local.Y / HomeCanvas.ActualHeight);
-            ApplyPlacement(BringOut(feature) with { IconPositions = positions });
+            ApplyPlacement(Shortcuts.PlaceOnHome(feature, true) with { IconPositions = positions });
         }
+        else if (moving.Length > 1) MoveToBar(moving, NearestHeader(local.Y), null, press.MenuSource != null);
         else PlaceIcon(press, point, null);
         return true;
     }
 
-    private Feature CaptureIcon => Shortcuts.Enabled(Feature.Scan) ? Feature.Scan :
-        Shortcuts.Enabled(Feature.Scroll) ? Feature.Scroll : Feature.Record;
-
-    private bool HomeEnabled(Feature f) => f switch
-    {
-        Feature.More or Feature.ImageTools or Feature.Desk or Feature.Save or Feature.CopyNote => false,
-        Feature.StartTyping or Feature.Simulate => Shortcuts.Enabled(Feature.StartTyping) && Shortcuts.Enabled(Feature.Simulate),
-        Feature.Scan or Feature.Scroll or Feature.Record => Shortcuts.Enabled(f) && f == CaptureIcon,
-        _ => !Features.IsCapture(f) && Shortcuts.Enabled(f)
-    };
-
-    private bool InMenu(Feature f) => Shortcuts.InMore?.Contains(f) == true;
-    private bool TakenOut(Feature f) => Shortcuts.FromMore?.Contains(f) == true;
-    private static bool DefaultHeader(Feature f) => f is Feature.FileSearch or Feature.Appearance
-        or Feature.Pin or Feature.Translate or Feature.StartTyping;
-    private bool InHeader(Feature f) => Shortcuts.InHeader?.GetValueOrDefault(f, DefaultHeader(f)) ?? DefaultHeader(f);
-
-    private IEnumerable<Feature> MenuFeatures() =>
-        MoreTools.Where(f => !TakenOut(f)).Union(Shortcuts.InMore ?? [])
-            .Where(f => !homeIcons.ContainsKey(f) && Enum.IsDefined(f) && HomeEnabled(f));
+    private bool InHeader(Feature f) => Shortcuts.OnHeader(f);
+    private IEnumerable<Feature> MenuFeatures() => Shortcuts.MenuFeatures();
 
     private void PopulateBar(Panel bar, bool top)
     {
@@ -251,40 +324,44 @@ public partial class Desk
         if (focus) Editor.Focus();
     }
 
-    private KeyMap BringOut(Feature f) => Shortcuts with
+    private void StoreInMore(Feature[] moving)
     {
-        InMore = Shortcuts.InMore?.Where(x => x != f).ToArray(),
-        FromMore = MoreTools.Contains(f) ? (Shortcuts.FromMore ?? []).Union([f]).ToArray() : Shortcuts.FromMore
-    };
-
-    private void StoreInMore(Feature f)
-    {
+        var map = Shortcuts;
         var positions = new Dictionary<string, IconPosition>(Shortcuts.IconPositions ?? []);
-        positions.Remove(f.ToString());
-        ApplyPlacement(Shortcuts with
+        foreach (var f in moving)
         {
-            InMore = (Shortcuts.InMore ?? []).Union([f]).ToArray(),
-            FromMore = Shortcuts.FromMore?.Where(x => x != f).ToArray(),
+            positions.Remove(f.ToString());
+            map = map.PlaceOnHome(f, false);
+        }
+        ApplyPlacement(map with
+        {
             IconPositions = positions.Count == 0 ? null : positions
         });
     }
 
-    private void MoveToBar(Feature f, bool top, Feature? target, bool draggingMenuItem = false)
+    private void MoveToBar(Feature[] moving, bool top, Feature? target, bool draggingMenuItem = false)
     {
-        var map = draggingMenuItem || InMenu(f) ? BringOut(f) : Shortcuts;
+        var map = Shortcuts;
         var positions = new Dictionary<string, IconPosition>(map.IconPositions ?? []);
-        positions.Remove(f.ToString());
-        var placement = new Dictionary<Feature, bool>(map.InHeader ?? []) { [f] = top };
+        var placement = new Dictionary<Feature, bool>(map.InHeader ?? []);
+        foreach (var f in moving)
+        {
+            if (draggingMenuItem) map = map.PlaceOnHome(f, true);
+            positions.Remove(f.ToString());
+            placement[f] = top;
+        }
         var saved = top ? map.HeaderOrder : map.HomeOrder;
         var order = (saved ?? []).Union(homeIcons.Keys.Where(k => InHeader(k) == top)).ToList();
         var visible = order.Where(k => homeIcons.ContainsKey(k) && InHeader(k) == top).ToList();
         int index = target is { } at ? visible.IndexOf(at) : visible.Count;
-        visible.Remove(f);
-        visible.Insert(index < 0 ? visible.Count : Math.Min(index, visible.Count), f);
-        if (!order.Contains(f)) order.Add(f);
+        // Dropping farther along a row places the group after the target, as for one icon.
+        index -= Math.Max(0, visible.Take(index).Count(moving.Contains) - 1);
+        visible.RemoveAll(moving.Contains);
+        visible.InsertRange(index < 0 ? visible.Count : Math.Min(index, visible.Count), moving);
+        order.AddRange(moving.Except(order));
         int next = 0;
         for (int i = 0; i < order.Count; i++)
-            if (order[i] == f || (homeIcons.ContainsKey(order[i]) && InHeader(order[i]) == top))
+            if (moving.Contains(order[i]) || (homeIcons.ContainsKey(order[i]) && InHeader(order[i]) == top))
                 order[i] = visible[next++];
         var updated = map with { InHeader = placement, IconPositions = positions.Count == 0 ? null : positions };
         ApplyPlacement(top ? updated with { HeaderOrder = order.ToArray() } : updated with { HomeOrder = order.ToArray() });
@@ -343,8 +420,10 @@ public partial class Desk
 
     private void FloatHomeIcons()
     {
-        System.Windows.Automation.AutomationProperties.SetHelpText(HomeLogo, appearance.English
-            ? "Drag to move · Right-click for Lefty or layout" : "按住移动工作台，右键打开 Lefty 或恢复布局");
+        string hint = appearance.English ? "Drag to move · Right-click for layout, tray menu, tray icon or quit"
+            : "拖动可移动工作台，右击可打开托盘菜单、恢复布局或托盘图标、退出";
+        HomeLogo.ToolTip = hint;
+        System.Windows.Automation.AutomationProperties.SetHelpText(HomeLogo, hint);
         if (Shortcuts.IconPositions is not { Count: > 0 } positions) return;
         foreach (var (id, item) in HomeItems())
         {
@@ -379,7 +458,10 @@ public partial class Desk
         occupied.Add(draft);
         occupied.Add(BoundsIn(HomeLogo, HomeCanvas));
         occupied.Add(BoundsIn(CornerButtons, HomeCanvas));
-        foreach (var part in new FrameworkElement[] { Translation, Voice, Drawer, BindingRow, TypingRow, Feedback })
+#if !LEFTY_LITE
+        if (Translation.IsVisible) occupied.Add(BoundsIn(Translation, HomeCanvas));
+#endif
+        foreach (var part in new FrameworkElement[] { Voice, Drawer, BindingRow, TypingRow, Feedback })
             if (part.IsVisible) occupied.Add(BoundsIn(part, HomeCanvas));
         if (arrangedSize == HomeCanvas.RenderSize && arrangedObstacles != null && occupied.SequenceEqual(arrangedObstacles)) return;
         arrangedSize = HomeCanvas.RenderSize;

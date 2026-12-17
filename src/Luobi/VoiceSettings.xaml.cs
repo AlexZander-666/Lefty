@@ -16,7 +16,7 @@ namespace Luobi;
 
 internal partial class VoiceSettings : Window
 {
-    private sealed record Row(VoiceFile File, RadioButton? Choice, TextBlock Status, Button Import, Button Remove);
+    private sealed record Row(VoiceFile File, RadioButton? Choice, TextBlock Status, Button Download, Button Remove);
     private sealed record InputChoice(string? Id, string Name)
     {
         public override string ToString() => Name;
@@ -35,10 +35,11 @@ internal partial class VoiceSettings : Window
         this.initial = initial;
         InitializeComponent();
         Palette.Apply(this, style);
-        Heading.Text = Title = Features.Name(Feature.VoiceSettings, style.English) + L(" · 离线语音输入", " · Offline dictation");
-        Heading.ToolTip = L("录音只在本机内存中处理。", "Audio stays in memory on this device.");
-        AutomationProperties.SetHelpText(this, (string)Heading.ToolTip);
-        Download.ToolTip = L("从 GitHub 和 Hugging Face 下载。", "Download from GitHub and Hugging Face.");
+        Title = Features.Name(Feature.VoiceSettings, style.English) + L(" · 离线语音输入", " · Offline dictation");
+        FeatureIcons.SetHeading(Heading, Feature.VoiceSettings, Title);
+        var privacy = L("录音只在本机内存中处理。", "Audio stays in memory on this device.");
+        Heading.ToolTip = Title + Environment.NewLine + privacy;
+        AutomationProperties.SetHelpText(this, privacy);
         InputLabel.Text = L("麦克风", "Microphone");
         AutomationProperties.SetName(InputDevice, InputLabel.Text);
         if (inputs != null || Program.Testing)
@@ -48,14 +49,25 @@ internal partial class VoiceSettings : Window
             RefreshInputs(initial.InputId);
             InputDevice.DropDownOpened += (_, _) => RefreshInputs(SelectedInput);
         }
-        LanguageLabel.Text = L("听写语言", "Language");
-        Auto.Content = L("自动", "Auto");
-        Chinese.Content = L("中文", "Chinese");
-        English.Content = L("英文", "English");
-        (initial.Language switch { "zh" => Chinese, "en" => English, _ => Auto }).IsChecked = true;
+        DurationLabel.Text = L("最长录音", "Time limit");
+        foreach (int seconds in VoiceOptions.Limits)
+        {
+            var button = new RadioButton
+            {
+                Content = L($"{seconds} 秒", $"{seconds} s"), Tag = seconds,
+                GroupName = "TimeLimit", IsChecked = initial.Seconds == seconds
+            };
+            AutomationProperties.SetName(button, DurationLabel.Text + " " + button.Content);
+            Limits.Children.Add(button);
+        }
         DualLabel.Text = L("双模型", "Dual models");
+        SymbolButtons.Show(Apply, "✓", L("应用", "Apply"));
+        AutomationProperties.SetName(Meter, L("语音组件传输进度", "Voice component transfer progress"));
         Pause.Content = L("暂停", "Pause");
+        SymbolButtons.Show(Pause, "Ⅱ");
+        Pause.ToolTip = Pause.Content + " · " + L("保留进度，稍后继续。", "Keep the partial download to resume later.");
         Discard.Content = L("取消下载", "Cancel download");
+        SymbolButtons.Show(Discard, "🗑");
         AddRow(VoiceStore.Engine, true);
         foreach (var model in VoiceStore.Models) AddRow(model, false);
         if (initial.Dual) Dual.IsChecked = true;
@@ -124,22 +136,36 @@ internal partial class VoiceSettings : Window
     private void AddRow(VoiceFile file, bool engine)
     {
         var panel = new DockPanel { Margin = new Thickness(0, 4, 0, 4), ToolTip = file.Name };
-        Button Action(string name)
+        Button Action(string name, string glyph)
         {
             var button = new Button
             {
                 Content = name, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(6, 5, 6, 5)
             };
-            AutomationProperties.SetName(button, name + " " + Label(file));
+            SymbolButtons.Show(button, glyph, name + " " + Label(file));
             DockPanel.SetDock(button, Dock.Right);
             panel.Children.Add(button);
             return button;
         }
-        var remove = Action(L("删除", "Remove"));
-        var import = Action(L("导入", "Import"));
+        var remove = Action(L("删除", "Remove"), "🗑");
+        var download = Action(L("下载", "Download"), "↓");
         remove.Click += (_, _) => RemoveFile(file);
-        import.Click += (_, _) => ImportFile(file, engine);
+        download.Click += (_, _) =>
+        {
+            if (transfer != null || closeAfterTransfer) return;
+            var dialog = SourceDialog(file);
+            Options.IsEnabled = Apply.IsEnabled = false;
+            dialog.Closed += async (_, _) =>
+            {
+                Options.IsEnabled = Apply.IsEnabled = true;
+                if (!IsVisible || closeAfterTransfer) return;
+                if (dialog.Tag is VoiceDownloadRoute route)
+                    await Install(DownloadFiles(file), null, route:route);
+                else if (dialog.Tag is VoiceFile) ImportFile(file,engine);
+            };
+            dialog.Show();
+        };
         var status = new TextBlock { Style = (Style)Resources["Caption"], TextWrapping = TextWrapping.NoWrap };
         var info = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(new TextBlock
@@ -159,25 +185,92 @@ internal partial class VoiceSettings : Window
             panel.Children.Add(choice);
         }
         Rows.Children.Add(panel);
-        rows.Add(new Row(file, choice, status, import, remove));
+        rows.Add(new Row(file, choice, status, download, remove));
     }
 
     internal VoiceOptions Value => new(initial.Directory,
         rows.FirstOrDefault(r => r.Choice?.IsChecked == true)?.File.Id ?? initial.Model,
-        Chinese.IsChecked == true ? "zh" : English.IsChecked == true ? "en" : "auto", Dual.IsChecked == true,
-        SelectedInput);
+        "auto", Dual.IsChecked == true,
+        SelectedInput)
+    {
+        Seconds = (int?)Limits.Children.OfType<RadioButton>().FirstOrDefault(b => b.IsChecked == true)?.Tag ?? 60
+    };
 
     internal VoiceFile[] Missing() => VoiceStore.Missing(Value);
+
+    internal VoiceFile[] DownloadFiles(VoiceFile file) =>
+        file != VoiceStore.Engine && !VoiceStore.Installed(initial.Directory,VoiceStore.Engine)
+            ? [VoiceStore.Engine,file] : [file];
+
+    internal Window SourceDialog(VoiceFile file)
+    {
+        var dialog = new Window
+        {
+            Width = 332, SizeToContent = SizeToContent.Height, WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent,
+            ShowInTaskbar = false, Topmost = Topmost, FontFamily = FontFamily, FontSize = FontSize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Title = L("选择下载来源","Download source")
+        };
+        if (IsVisible) dialog.Owner = this;
+        Palette.Apply(dialog,style);
+        var body = new StackPanel();
+        dialog.Content = new Border
+        {
+            CornerRadius = new CornerRadius(16), Padding = new Thickness(16), Margin = new Thickness(5),
+            BorderThickness = new Thickness(1), BorderBrush = (System.Windows.Media.Brush)Resources["Edge"],
+            Background = (System.Windows.Media.Brush)Resources["Paper"], Child = body
+        };
+        var close = new Button { Content = "×", IsCancel = true, FontSize = 16,
+            Style = (Style)Resources[typeof(Button)], Padding = new Thickness(8,1,8,2) };
+        SymbolButtons.Show(close, "×", L("取消","Cancel"));
+        close.Click += (_, _) => dialog.Close();
+        DockPanel.SetDock(close,Dock.Right);
+        body.Children.Add(new DockPanel { Children = { close, FeatureIcons.Heading(Feature.SaveImage, dialog.Title) } });
+        var files = DownloadFiles(file);
+        body.Children.Add(new TextBlock { Text = Label(file) +
+            (files.Length > 1 ? L(" + 共享引擎"," + shared engine") : ""),
+            TextWrapping = TextWrapping.Wrap, Style = (Style)Resources["Caption"], Margin = new Thickness(0,6,0,6) });
+        void Add(string caption, object selection, string hint)
+        {
+            var button = new Button { Content = caption, Style = (Style)Resources[typeof(Button)],
+                Margin = new Thickness(0,6,0,0), ToolTip = hint };
+            if (selection is VoiceFile)
+            {
+                button.Background = System.Windows.Media.Brushes.Transparent;
+                SymbolButtons.Show(button, "▱");
+                button.ToolTip = caption + "  " + hint;
+            }
+            else AutomationProperties.SetName(button, caption);
+            AutomationProperties.SetHelpText(button,hint);
+            button.Click += (_,_) => { dialog.Tag = selection; dialog.Close(); };
+            body.Children.Add(button);
+        }
+        Add(L("国内链接","China mirror"),VoiceDownloadRoute.Domestic,
+            file == VoiceStore.Engine ? "GH-Proxy" : files.Length > 1 ? "HF Mirror + GH-Proxy" : "HF Mirror");
+        Add(L("国外链接","Original source"),VoiceDownloadRoute.International,
+            file == VoiceStore.Engine ? "GitHub" : files.Length > 1 ? "Hugging Face + GitHub" : "Hugging Face");
+        Add(L("导入本地文件…","Import local file…"),file,file.Name);
+        return dialog;
+    }
 
     private void Refresh(string? message = null)
     {
         bool idle = transfer == null;
         Options.IsEnabled = Apply.IsEnabled = idle;
         Cancel.Content = idle ? Resources["Text.Cancel"] : L("关闭", "Close");
+        SymbolButtons.Show(Cancel, "×");
+        AutomationProperties.SetAcceleratorKey(Cancel, "Esc");
         Pause.Visibility = Discard.Visibility = Meter.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
         Message.Visibility = idle && string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
-        Download.Visibility = Visibility.Collapsed;
         if (!idle) return;
+        RefreshRows();
+        Apply.SetResourceReference(BackgroundProperty, "Accent");
+        Apply.SetResourceReference(ForegroundProperty, "OnAccent");
+        Message.Text = message ?? "";
+    }
+
+    private void RefreshRows()
+    {
         foreach (var r in rows)
         {
             bool installed = VoiceStore.Installed(initial.Directory, r.File);
@@ -189,20 +282,13 @@ internal partial class VoiceSettings : Window
                 damaged ? L("校验失败", "Verification failed") :
                 L("未安装", "Not installed"));
             r.Remove.IsEnabled = installed || damaged || partial > 0;
-            r.Import.IsEnabled = !installed;
+            r.Download.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
+            r.Download.IsEnabled = !installed;
+            r.Download.Content = partial > 0 ? L("继续下载","Resume") :
+                damaged ? L("重新下载","Redownload") : L("下载","Download");
+            SymbolButtons.Show(r.Download, partial > 0 ? "▶" : damaged ? "↻" : "↓",
+                r.Download.Content + " " + Label(r.File));
         }
-        var missing = Missing();
-        bool resume = missing.Any(f => VoiceStore.Partial(initial.Directory, f) > 0);
-        bool needed = missing.Length > 0;
-        Download.Visibility = needed ? Visibility.Visible : Visibility.Collapsed;
-        Download.IsEnabled = needed;
-        Download.SetResourceReference(BackgroundProperty, needed ? "Accent" : "Layer");
-        Download.SetResourceReference(ForegroundProperty, needed ? "OnAccent" : "Ink");
-        Apply.SetResourceReference(BackgroundProperty, needed ? "Layer" : "Accent");
-        Apply.SetResourceReference(ForegroundProperty, needed ? "Ink" : "OnAccent");
-        Download.Content = resume ? L("继续下载", "Resume") :
-            missing.Any(f => VoiceStore.Damaged(initial.Directory, f)) ? L("重新下载", "Redownload") : L("下载", "Download");
-        Message.Text = message ?? "";
     }
 
     private void RemoveFile(VoiceFile file)
@@ -228,19 +314,20 @@ internal partial class VoiceSettings : Window
         if (dialog.ShowDialog(this) == true) await Install(new[] { file }, dialog.FileName);
     }
 
-    private async void DownloadClick(object sender, RoutedEventArgs e) => await Install(Missing(), null);
-
     internal async Task Install(VoiceFile[] files, string? import,
-        Func<VoiceFile, IProgress<double>, CancellationToken, Task>? install = null)
+        Func<VoiceFile, IProgress<double>, CancellationToken, Task>? install = null,
+        VoiceDownloadRoute route = VoiceDownloadRoute.Automatic)
     {
         if (transfer != null || closeAfterTransfer) return;
-        install ??= (file, progress, token) => VoiceStore.InstallAsync(initial.Directory, file, import, progress, token);
         using var cancel = new CancellationTokenSource();
         transfer = cancel;
         discardPartial = false;
         Refresh();
         if (import != null) Pause.Visibility = Visibility.Collapsed;
         Discard.Content = import == null ? L("取消下载", "Cancel download") : L("取消导入", "Cancel import");
+        SymbolButtons.Show(Discard, import == null ? "🗑" : "■");
+        if (import == null)
+            Discard.ToolTip = Discard.Content + " · " + L("删除当前文件的下载进度。", "Discard the current partial download.");
         Pause.IsEnabled = Discard.IsEnabled = true;
         string? result = null;
         VoiceFile? active = null;
@@ -250,20 +337,32 @@ internal partial class VoiceSettings : Window
             {
                 cancel.Token.ThrowIfCancellationRequested();
                 active = file;
-                Meter.Value = 0;
-                Message.Text = Label(file) + "…";
-                var progress = new Progress<double>(value =>
+                string host = "";
+                void Report(double value)
                 {
                     if (transfer != cancel || active != file || cancel.IsCancellationRequested) return;
                     Meter.Value = value;
-                    Message.Text = Label(file) + $"  ·  {value:P0}";
-                });
-                await install(file, progress, cancel.Token);
+                    string state = value >= 1 ? L("校验中…", "Verifying…") :
+                        value > 0 ? $"{Math.Floor(value * 100)}%" :
+                        import == null ? L("正在连接…", "Connecting…") : L("正在导入…", "Importing…");
+                    Message.Text = Label(file) + host + "  ·  " + state;
+                }
+                Report(0);
+                var progress = new Progress<double>(Report);
+                if (install != null) await install(file, progress, cancel.Token);
+                else
+                {
+                    var source = new Progress<string>(name => { host = "  ·  " + name; Report(0); });
+                    await VoiceStore.InstallAsync(initial.Directory, file, import, progress, cancel.Token, source: source, route:route);
+                }
                 active = null;
+                // The shared engine may be ready long before the model finishes.
+                if (file != files[^1]) RefreshRows();
             }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
+            result = import != null || discardPartial ? L("已取消。", "Cancelled.") : L("已暂停。", "Paused.");
             if (discardPartial && active != null && import == null)
             {
                 try { VoiceStore.DiscardPartial(initial.Directory, active); }
@@ -276,9 +375,13 @@ internal partial class VoiceSettings : Window
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or
                                   InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
         {
-            result = import != null ? L("导入失败，请核对文件版本和目录权限。", "Import failed. Check file version and folder permissions.") :
-                L("下载或校验失败，请检查网络和磁盘空间，或导入本地文件。",
-                  "Download or verification failed. Check connection and disk space, or import offline.");
+            result = (active == null ? "" : Label(active) + "  ·  ") + (e switch
+            {
+                InvalidDataException => L("文件大小或 SHA-256 校验失败。请重试或导入对应版本。", "Size or SHA-256 check failed. Retry or import the matching version."),
+                HttpRequestException or OperationCanceledException or HttpIOException =>
+                    L("下载中断。请检查网络后重试，或导入本地文件。", "Download interrupted. Check your connection and retry, or import a local file."),
+                _ => L("无法读写文件，请检查磁盘空间和目录权限。", "Cannot access the file. Check disk space and folder permissions.")
+            });
         }
         finally
         {
@@ -323,7 +426,7 @@ internal partial class VoiceSettings : Window
             Message.Text = L("无法保存语音设置，请检查目录权限。", "Cannot save settings. Check folder permissions.");
             return;
         }
-        DialogResult = true;
+        Close();
     }
 
     private void DragHeader(object sender, MouseButtonEventArgs e)

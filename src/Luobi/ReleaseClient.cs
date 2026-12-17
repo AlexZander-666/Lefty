@@ -14,12 +14,13 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Luobi;
 
-internal sealed record ReleaseAsset(string Version, string Name, long Size, long Id, string Digest);
+internal sealed record ReleaseAsset(string Version, string Name, long Size, long Id, string Digest, string? PublicTag = null);
 
 internal static class ReleaseClient
 {
     private const string Repository = "AlexZander-666/Lefty";
-    private const string Page = "https://github.com/" + Repository + "/releases/latest";
+    private const string Page = "https://github.com/" + Repository + "/releases";
+    private const string Mirror = "https://gh-proxy.com/";
     private static readonly HttpClient Public = new(new HttpClientHandler
     {
         AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
@@ -34,30 +35,50 @@ internal static class ReleaseClient
     internal static Task<ReleaseAsset?> CheckAsync(bool lite, CancellationToken token) => Task.Run(async () =>
     {
         using var json = new MemoryStream();
-        await RequestAsync(null, json, 4 * 1024 * 1024, null, token);
-        return Parse(json.ToArray(), Current, lite);
+        bool anonymous = await RequestAsync(null, json, 4 * 1024 * 1024, null, token);
+        return Parse(json.ToArray(), Current, lite, anonymous);
     }, token);
 
-    internal static ReleaseAsset? Parse(byte[] json, Version current, bool lite)
+    internal static ReleaseAsset? Parse(byte[] json, Version current, bool lite, bool publicListing = false)
     {
-        Release? release;
-        try { release = JsonSerializer.Deserialize<Release>(json, Options); }
+        Release?[] releases;
+        try { releases = JsonSerializer.Deserialize<Release?[]>(json, Options) ?? throw new InvalidDataException(); }
         catch (JsonException) { throw new InvalidDataException(); }
-        if (release is not { Draft: false, Prerelease: false, TagName: string tag })
-            throw new InvalidDataException();
-        string number = tag.StartsWith('v') ? tag[1..] : tag;
-        if (!Version.TryParse(number, out var version) || version.Revision >= 0 || version.ToString() != number)
-            throw new InvalidDataException();
-        static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
-        if (Normalize(version) <= Normalize(current))
-            return null;
 
-        string name = $"Lefty-v{number}-win-x64{(lite ? "-lite" : "")}.zip";
-        var matches = release.Assets?.Where(a => a?.Name == name).ToArray();
-        if (matches is not [{ Id: > 0, Size: > 0 and <= 1_073_741_824, Digest: { Length: 71 } digest } item] ||
+        // Native, macOS, Full and Lite are published independently. Choose by
+        // numeric version and exact file name, never by publication order.
+        static Version Normalize(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
+        var installed = Normalize(current);
+        Version? best = null;
+        string? number = null;
+        string? publicTag = null;
+        Item? item = null;
+        foreach (var release in releases)
+        {
+            if (release is not { Draft: bool draft, Prerelease: bool prerelease, TagName: string tag })
+                throw new InvalidDataException();
+            if (draft || prerelease) continue;
+            string value = tag.StartsWith('v') ? tag[1..] : tag;
+            if (!Version.TryParse(value, out var version) || version.Revision >= 0 || version.ToString() != value)
+                continue;
+            version = Normalize(version);
+            if (version <= installed || version < best) continue;
+            string name = $"Lefty-v{value}-win-x64{(lite ? "-lite" : "")}.zip";
+            var matches = release.Assets?.Where(a => a?.Name == name).ToArray() ?? throw new InvalidDataException();
+            if (matches.Length == 0) continue;
+            // A duplicate or corrupt newest package is an error. Do not
+            // silently offer a different version if verification fails.
+            item = version != best && matches.Length == 1 ? matches[0] : null;
+            best = version;
+            number = value;
+            publicTag = publicListing ? tag : null;
+        }
+
+        if (number == null) return null;
+        if (item is not { Name: string file, Id: > 0, Size: > 0 and <= 1_073_741_824, Digest: { Length: 71 } digest } ||
             !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(char.IsAsciiHexDigit))
             throw new InvalidDataException();
-        return new ReleaseAsset(number, name, item.Size, item.Id, digest[7..]);
+        return new ReleaseAsset(number, file, item.Size, item.Id, digest[7..], publicTag);
     }
 
     internal static Task DownloadAsync(ReleaseAsset asset, string destination, IProgress<double> progress,
@@ -67,6 +88,42 @@ internal static class ReleaseClient
             RequestAsync(asset.Id, file, asset.Size, progress, cancel), token);
         progress.Report(1);
     }, token);
+
+    internal static Task DownloadMirrorAsync(ReleaseAsset asset, string destination, IProgress<double> progress,
+        CancellationToken token) => Task.Run(async () =>
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(15));
+        try
+        {
+            await SaveAsync(asset, destination, (file, cancel) =>
+                ReadMirrorAsync(Public, asset, file, progress, cancel), timeout.Token, mirror: true);
+            progress.Report(1);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
+    }, token);
+
+    internal static async Task ReadMirrorAsync(HttpClient client, ReleaseAsset asset, Stream output,
+        IProgress<double>? progress, CancellationToken token)
+    {
+        // Only a public C# release can be named on the mirror. Do not forward signed
+        // URLs, follow redirects, use the CLI, or silently change sources on failure.
+        if (asset.PublicTag is not string tag || !Version.TryParse(asset.Version, out var number) ||
+            number.Revision >= 0 || number.ToString() != asset.Version ||
+            (tag != asset.Version && tag != "v" + asset.Version) ||
+            (asset.Name != $"Lefty-v{asset.Version}-win-x64.zip" &&
+             asset.Name != $"Lefty-v{asset.Version}-win-x64-lite.zip")) throw new InvalidDataException();
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{Mirror}{Page}/download/{tag}/{asset.Name}");
+        request.Headers.UserAgent.ParseAdd("Lefty/" + CurrentVersion);
+        request.Headers.Accept.ParseAdd("application/octet-stream");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        if (response.StatusCode != HttpStatusCode.OK ||
+            response.Content.Headers.ContentLength is long size && size != asset.Size)
+            throw new InvalidDataException();
+        await using var input = await response.Content.ReadAsStreamAsync(token);
+        await ReceiveAsync(input, output, asset.Size, progress, token);
+    }
 
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, nint token,
@@ -94,7 +151,7 @@ internal static class ReleaseClient
     }
 
     internal static async Task SaveAsync(ReleaseAsset asset, string destination,
-        Func<Stream, CancellationToken, Task> receive, CancellationToken token)
+        Func<Stream, CancellationToken, Task> receive, CancellationToken token, bool mirror = false)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(destination) || !destination.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
@@ -112,7 +169,7 @@ internal static class ReleaseClient
                 byte[] hash = await SHA256.HashDataAsync(file, token);
                 if (!Convert.ToHexString(hash).Equals(asset.Digest, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException();
-                MarkInternetDownload(file);
+                MarkInternetDownload(file, mirror);
             }
             token.ThrowIfCancellationRequested();
             File.Move(temp, destination);
@@ -124,28 +181,34 @@ internal static class ReleaseClient
     private static extern bool GetVolumeInformationByHandleW(SafeFileHandle file, nint label, uint labelSize,
         nint serial, nint maxLength, out uint flags, nint fileSystem, uint fileSystemSize);
 
-    private static void MarkInternetDownload(FileStream file)
+    private static void MarkInternetDownload(FileStream file, bool mirror)
     {
         if (!OperatingSystem.IsWindows()) return;
         const uint namedStreams = 0x00040000;
         // Check the actual volume, including mount points. FAT/exFAT cannot store a zone stream.
         if (GetVolumeInformationByHandleW(file.SafeFileHandle, 0, 0, 0, 0, out uint flags, 0, 0)
             && (flags & namedStreams) == 0) return;
-        File.WriteAllText(file.Name + ":Zone.Identifier", $"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={Page}\r\n");
+        File.WriteAllText(file.Name + ":Zone.Identifier", $"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={(mirror ? Mirror : Page)}\r\n");
     }
 
     internal static Task ReadReleaseAsync(long? id, Stream output, long limit, CancellationToken token) =>
-        RequestAsync(id, output, limit, null, token);
+        RequestAsync(id, output, limit, null, token, latest: true);
 
-    private static async Task RequestAsync(long? id, Stream output, long limit, IProgress<double>? progress,
-        CancellationToken token)
+    // The optional looks pack still reads a single latest-release object.
+    private static string Resource(long? id, bool latest) =>
+        $"repos/{Repository}/releases" + (id.HasValue ? $"/assets/{id}" : latest ? "/latest" : "?per_page=50");
+
+    // False means this response required the signed-in CLI and must stay on GitHub.
+    private static async Task<bool> RequestAsync(long? id, Stream output, long limit, IProgress<double>? progress,
+        CancellationToken token, bool latest = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(id.HasValue ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(30));
         try
         {
-            if (await TryPublicAsync(Public, id, output, limit, progress, timeout.Token)) return;
-            await RequestWithCliAsync(id, output, limit, progress, timeout.Token);
+            if (await TryPublicAsync(Public, id, output, limit, progress, timeout.Token, latest)) return true;
+            await RequestWithCliAsync(id, output, limit, progress, timeout.Token, latest);
+            return false;
         }
         catch (OperationCanceledException)
         {
@@ -157,10 +220,9 @@ internal static class ReleaseClient
     // Only an access or quota response from the original API may use the
     // signed-in CLI. Never pass a redirected URL or credentials to a helper.
     internal static async Task<bool> TryPublicAsync(HttpClient client, long? id, Stream output, long limit,
-        IProgress<double>? progress, CancellationToken token)
+        IProgress<double>? progress, CancellationToken token, bool latest = false)
     {
-        string resource = id.HasValue ? $"assets/{id}" : "latest";
-        var url = new Uri($"https://api.github.com/repos/{Repository}/releases/{resource}");
+        var url = new Uri("https://api.github.com/" + Resource(id, latest));
         for (int hop = 0; hop <= 3; hop++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -209,18 +271,17 @@ internal static class ReleaseClient
     }
 
     private static async Task RequestWithCliAsync(long? id, Stream output, long limit, IProgress<double>? progress,
-        CancellationToken token)
+        CancellationToken token, bool latest)
     {
         // Never search the current directory or pass credentials through the application.
         string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GitHub CLI");
         string exe = Path.Combine(directory, "gh.exe");
         if (!Path.IsPathFullyQualified(exe) || !File.Exists(exe)) throw new FileNotFoundException();
-        string resource = id.HasValue ? $"assets/{id}" : "latest";
         var info = new ProcessStartInfo(exe)
         {
             WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-            ArgumentList = { "api", "--hostname", "github.com", $"repos/{Repository}/releases/{resource}" }
+            ArgumentList = { "api", "--hostname", "github.com", Resource(id, latest) }
         };
         if (id.HasValue)
         {

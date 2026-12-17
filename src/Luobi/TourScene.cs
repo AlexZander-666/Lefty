@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -16,17 +17,19 @@ internal sealed partial class TourScene : FrameworkElement
     private static readonly Geometry Pointer = Geometry.Parse("M0,0 L2,21 L7,16 L12,25 L16,23 L11,14 L19,13 Z");
     private static readonly Geometry MicStand = Geometry.Parse(
         "M365,45 C365,56 379,56 379,45 M372,53 V57 M368,57 H376");
-    private static readonly Brush Jade = new SolidColorBrush(Color.FromRgb(26, 115, 101));
-    private static readonly Brush Mint = new SolidColorBrush(Color.FromRgb(207, 242, 227));
+    private static readonly Geometry Heart = Geometry.Parse("M8 14C6 12 1 9 1 5.5C1 2 5 0 8 4C11 0 15 2 15 5.5C15 9 10 12 8 14Z");
     private static readonly Brush DarkPaper = new SolidColorBrush(Color.FromRgb(35, 35, 35));
-    private static readonly Brush Rust = new SolidColorBrush(Color.FromRgb(174, 82, 47));
+    private static readonly Brush PreviewHint = new SolidColorBrush(Color.FromRgb(205, 205, 205));
+    private static readonly System.Collections.Generic.Dictionary<string,Geometry> Symbols =
+        new[] { "✓", "×", "…", "↓", "⛁", "⧉", "Ⅱ", "■", "☀", "☾", "◐" }
+            .ToDictionary(key => key, key => SymbolButtons.GeometryFor(key)!);
     private TourPage page;
     private bool english, removed;
     private KeyMap map = KeyMap.Default;
+    private Feature[] header = [], footer = [], menu = [];
 
     public TourScene() { }
-    internal bool ShowsHeaderIcon(Feature feature) =>
-        (feature != Feature.Translate || Features.TranslationAvailable) && map.Enabled(feature);
+    internal bool ShowsHeaderIcon(Feature feature) => header.Contains(feature);
 
     internal double Progress
     {
@@ -34,12 +37,35 @@ internal sealed partial class TourScene : FrameworkElement
         set { Stop(); SetValue(ProgressProperty, value); }
     }
 
-    internal void ShowStep(TourPage current, bool inEnglish, KeyMap keys, bool motion, bool missingTool)
+    internal string ActionKey { get; private set; } = "";
+
+    internal void ShowStep(TourPage current, bool inEnglish, KeyMap keys, bool motion, bool missingTool,
+        Func<Feature, string>? shortcut = null)
     {
         page = current;
         english = inEnglish;
         removed = missingTool;
         map = keys;
+        if (current is TourPage.Workspace or TourPage.Arrange)
+        {
+            // Illustrate the visible portion of each bar in its saved order.
+            // Resolve placement once, outside the drawing loop.
+            var home = keys.Pins.Union(Features.All).Where(keys.OnHome).ToArray();
+            header = (keys.HeaderOrder ?? []).Intersect(home).Union(home).Where(keys.OnHeader).Take(8).ToArray();
+            footer = (keys.HomeOrder ?? []).Intersect(home).Union(home).Where(f => !keys.OnHeader(f)).Take(11).ToArray();
+            menu = keys.MenuFeatures().Take(2).ToArray();
+        }
+        // Resolve once per lesson, not on every animation frame. A cleared
+        // or unavailable binding deliberately suppresses the keyboard hint.
+        string KeyFor(Feature command) => shortcut?.Invoke(command) ?? keys.Hint(command);
+        ActionKey = missingTool ? "" : current switch
+        {
+            TourPage.QuickNote => KeyFor(Feature.Save),
+            TourPage.Recent => KeyFor(Feature.CopyNote),
+            TourPage.Typing => KeyFor(Feature.Simulate),
+            TourPage.Capture or TourPage.Scroll => shortcut?.Invoke(Feature.SaveImage) ?? "Ctrl+S",
+            _ => ""
+        };
         Progress = 1;
         InvalidateVisual();
         if (motion && !removed) Play();
@@ -51,9 +77,10 @@ internal sealed partial class TourScene : FrameworkElement
         SetValue(ProgressProperty, 1d);
         double duration = page switch
         {
-            TourPage.Capture => 8,
-            TourPage.Arrange or TourPage.Scroll => 6,
-            TourPage.VoiceModels or TourPage.Recording or TourPage.Uninstall => 5,
+            TourPage.Capture or TourPage.VoiceModels or TourPage.Scroll => 8,
+            TourPage.Arrange => 9,
+            TourPage.Recording => 6,
+            TourPage.Workspace => 5,
             _ => 3.6
         };
         var run = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(duration)) { FillBehavior = FillBehavior.Stop };
@@ -67,6 +94,15 @@ internal sealed partial class TourScene : FrameworkElement
         var ink = (Brush)FindResource("Ink");
         var muted = (Brush)FindResource("Secondary");
         var line = (Brush)FindResource("Edge");
+        if (page is TourPage.Capture or TourPage.Recording)
+        {
+            // The fixture is a white document even when the surrounding tour
+            // is dark or gray. Ink belongs to the document, not the controls.
+            paper = Brushes.White;
+            ink = Brushes.Black;
+            muted = Brushes.DimGray;
+            line = Brushes.LightGray;
+        }
         var type = new Typeface(english ? "Segoe UI" : "Microsoft YaHei UI");
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double time = Progress;
@@ -79,7 +115,7 @@ internal sealed partial class TourScene : FrameworkElement
             return v * v * (3 - 2 * v);
         }
         void Box(double x, double y, double w, double h, Brush fill, double r = 9, Pen? outline = null) =>
-            dc.DrawRectangle(fill, outline, new Rect(x,y,w,h));
+            dc.DrawRoundedRectangle(fill, outline, new Rect(x,y,w,h), r, r);
         void Card(double x, double y, double w, double h)
         {
             dc.PushOpacity(.08);
@@ -87,10 +123,12 @@ internal sealed partial class TourScene : FrameworkElement
             dc.Pop();
             Box(x,y,w,h,paper,15,new Pen(line,1));
         }
-        double Text(string value, double x, double y, Brush color, double size = 15, bool centered = false)
+        double Text(string value, double x, double y, Brush color, double size = 15, bool centered = false,
+            double maxWidth = double.PositiveInfinity)
         {
             var label = new FormattedText(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 type, size, color, dpi);
+            if (label.Width > maxWidth) label.SetFontSize(size * maxWidth / label.Width);
             dc.DrawText(label, new Point(centered ? x - label.Width / 2 : x, y - label.Height / 2));
             return label.WidthIncludingTrailingWhitespace;
         }
@@ -98,21 +136,30 @@ internal sealed partial class TourScene : FrameworkElement
         {
             int n = (int)(value.Length * amount);
             double w = Text(value[..n], x, y, ink, 18);
-            Box(x + w + 2, y-11, 2, 22, Jade, 1);
+            Box(x + w + 2, y-11, 2, 22, ink, 1);
         }
         void Label(string caption, double x, double y, double width, bool active)
         {
-            Box(x - width/2, y-15, width, 30, active ? Jade : paper, 8, active ? null : new Pen(line,1));
-            Text(caption, x, y, active ? Brushes.White : ink, 14, true);
+            Box(x - width/2, y-15, width, 30, active ? ink : paper, 8, active ? null : new Pen(line,1));
+            Text(caption, x, y, active ? paper : ink, 14, true, width - 12);
         }
-        void Icon(Feature command, double x, double y, Brush color)
+        void DrawIcon(Geometry glyph, double x, double y, Brush color, bool fill = false, double thickness = 1.8)
         {
             dc.PushTransform(new TranslateTransform(x-10,y-10));
             dc.PushTransform(new ScaleTransform(20d/24,20d/24));
-            dc.DrawGeometry(null, new Pen(color,1.8) { LineJoin = PenLineJoin.Round,
-                StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, FeatureIcons.For(command));
+            dc.DrawGeometry(fill ? color : null, new Pen(color,thickness) { LineJoin = PenLineJoin.Round,
+                StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, glyph);
             dc.Pop();
             dc.Pop();
+        }
+        void Icon(Feature command, double x, double y, Brush color) =>
+            DrawIcon(FeatureIcons.For(command),x,y,color);
+        void Symbol(string glyph, double x, double y, Brush color) =>
+            DrawIcon(Symbols[glyph],x,y,color,glyph is "Ⅱ" or "■",glyph == "…" ? 3.8 : 2);
+        void ActionBadge(string glyph, double x, double y, bool active)
+        {
+            Box(x-21,y-15,42,30,active ? ink : paper,8,active ? null : new Pen(line,1));
+            Symbol(glyph,x,y,active ? paper : ink);
         }
         void HomeHeader()
         {
@@ -121,33 +168,20 @@ internal sealed partial class TourScene : FrameworkElement
             dc.PushOpacityMask(Wordmark.Mask);
             Box(74,24,51,22,ink,0);
             dc.Pop();
-            double left = 148;
-            foreach (var f in new[] { Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate })
-            {
-                if (!ShowsHeaderIcon(f)) continue;
-                Icon(f,left,36,ink);
-                left += 34;
-            }
-            if (map.Enabled(Feature.StartTyping) && map.Enabled(Feature.Simulate)) Icon(Feature.StartTyping,336,36,ink);
+            double spacing = Math.Min(36,158d / Math.Max(1,header.Length-1));
+            for (int i = 0; i < header.Length; i++) Icon(header[i],148+i*spacing,36,ink);
+            dc.PushTransform(new TranslateTransform(330,28));
+            var red = (Brush)FindResource("TipRed");
+            dc.DrawGeometry(red,new Pen(red,1.4),Heart);
+            dc.Pop();
             Icon(Feature.More,370,36,ink);
             Box(398,35,15,2,ink);
             Box(49,113,366,1,line);
         }
-        void Check(double x, double y, string name, bool selected)
-        {
-            Box(x,y-8,16,16,selected ? Jade : paper,4,new Pen(selected ? Jade : muted,1));
-            if (selected)
-            {
-                var stroke = new Pen(Brushes.White,2);
-                dc.DrawLine(stroke,new Point(x+3,y),new Point(x+7,y+4));
-                dc.DrawLine(stroke,new Point(x+7,y+4),new Point(x+13,y-4));
-            }
-            Text(name,x+25,y,ink,14);
-        }
         void PointerAt(double x, double y, bool pressed = false)
         {
             dc.PushTransform(new TranslateTransform(x,y));
-            if (pressed) dc.DrawEllipse(null,new Pen(Sky,1.5),default,8,8);
+            if (pressed) dc.DrawEllipse(null,new Pen(Brushes.Gray,1.5),default,8,8);
             dc.PushTransform(new ScaleTransform(.75,.75));
             dc.DrawGeometry(Brushes.Black,new Pen(Brushes.White,1.8) { LineJoin = PenLineJoin.Round },Pointer);
             dc.Pop();
@@ -160,7 +194,7 @@ internal sealed partial class TourScene : FrameworkElement
             dc.PushTransform(new TranslateTransform(x + 45*(1-travel), y + 24*(1-travel)));
             dc.PushOpacity(travel * (1 - Ease(Math.Min(.9,click+.17),Math.Min(1,click+.32))));
             dc.PushOpacity(1-ripple);
-            dc.DrawEllipse(null, new Pen(Jade, 2), default, ripple*21, ripple*21);
+            dc.DrawEllipse(null, new Pen(ink, 2), default, ripple*21, ripple*21);
             dc.Pop();
             dc.DrawGeometry(Brushes.Black, new Pen(Brushes.White, 1.6) { LineJoin = PenLineJoin.Round }, Pointer);
             dc.Pop();
@@ -180,77 +214,99 @@ internal sealed partial class TourScene : FrameworkElement
         else switch (page)
         {
             case TourPage.Workspace:
+            {
                 HomeHeader();
-                Type(note,54,84,Phase(.02,.38));
-                double pos = 61;
-                double slide = Ease(.56,.81);
-                bool moving = map.Enabled(Feature.Favorites);
-                foreach (var f in new[] { Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Search, Feature.Shortcuts })
+                Type(note,54,84,Phase(.02,.22));
+                int group = footer.Length >= 3 ? 2 : 1;
+                int first = footer.Length-group;
+                double slide = first > 0 ? Ease(.58,.84) : 0;
+                for (int i = 0; i < first; i++)
+                    Icon(footer[i],61 + (i+group*slide)*34,137,ink);
+                if (footer.Length == 0) break;
+                double x = 61 + first*34*(1-slide), y = 137-19*Math.Sin(Math.PI*slide);
+                for (int i = 0; i < group; ++i)
                 {
-                    if (!map.Enabled(f) && !(f == Feature.Scan && (map.Enabled(Feature.Record) || map.Enabled(Feature.Scroll)))) continue;
-                    Icon(f,pos + (moving ? slide*34 : 0),137,ink);
-                    pos += 34;
+                    bool selected = time >= .42+i*.08 && first > 0;
+                    if (selected) Box(x+i*34-15,y-15,30,30,Brushes.Gainsboro,7,new Pen(DarkPaper,1));
+                    Icon(footer[first+i],x+i*34,y,selected ? DarkPaper : ink);
                 }
-                if (moving)
+                if (first > 0 && time is >= .24 and < .9)
                 {
-                    double x = pos + (61-pos)*slide, y = 137 - 19*Math.Sin(Math.PI*slide);
-                    if (time >= .48) Box(x-15,y-15,30,30,Mint);
-                    Icon(Feature.Favorites,x,y,time >= .48 ? Jade : ink);
-                    PointAt(x+3,y+3,.48);
+                    // At five seconds per loop, the initial press lasts 500 ms.
+                    double across = Ease(.42,.50)*(group-1)*34;
+                    PointerAt(x+across+4,y+4+18*(1-Ease(.24,.32)),time is >= .32 and < .51 or >= .58 and < .84);
                 }
                 break;
+            }
             case TourPage.Arrange:
             {
                 HomeHeader();
-                Text(note,54,83,ink,16);
-                if (map.Enabled(Feature.Voice)) Icon(Feature.Voice,61,137,ink);
-                if (map.Enabled(Feature.Scan)) Icon(Feature.Scan,95,137,ink);
-                bool open = time is >= .10 and < .24 or >= .88;
-                bool home = time is >= .44 and < .61;
-                bool draggingOut = time is >= .24 and < .44;
-                bool draggingBack = time is >= .61 and < .82;
-                bool target = open || time is >= .74 and < .87;
-                if (target)
+                int shown = Math.Min(2,footer.Length);
+                for (int i = 0; i < shown; i++) Icon(footer[i],61+i*34,137,ink);
+                if (menu.Length == 0)
                 {
-                    Box(355,21,30,30,Mint,8,new Pen(Jade,1));
-                    Icon(Feature.More,370,36,Jade);
+                    Icon(Feature.Favorites,233,83,ink);
+                    PointAt(238,83,.48);
+                    break;
                 }
-                if (open)
+                bool open = time is >= .09 and < .34 or >= .88;
+                bool home = time is >= .52 and < .72;
+                bool draggingOut = time is >= .34 and < .52;
+                bool draggingBack = time is >= .72 and < .88;
+                bool starred = time is >= .52 and < .88;
+                if (open || time is >= .80 and < .88)
                 {
-                    Card(255,54,164,81);
-                    Box(262,61,150,33,Mint,7);
-                    Icon(Feature.Simulate,280,77,Jade);
-                    Text(NameOf(Feature.Simulate),300,77,Jade,14);
-                    if (map.Enabled(Feature.Tutorial))
+                    Box(355,21,30,30,Brushes.Gainsboro,8,new Pen(DarkPaper,1));
+                    Icon(Feature.More,370,36,DarkPaper);
+                }
+                if (open) Card(255,54,164,menu.Length == 2 ? 81 : 47);
+                for (int i = 0; i < menu.Length; ++i)
+                {
+                    double row = 77+i*34;
+                    double status = menu.Length == 2 ? 69+i*28 : 83;
+                    if (starred) Box(49,status-13,178,26,Brushes.Gainsboro,7);
+                    Text(starred ? "★" : "☆",67,status,starred ? DarkPaper : muted,18,true);
+                    Text(NameOf(menu[i]),86,status,starred ? DarkPaper : ink,14,false,135);
+                    if (open)
                     {
-                        Icon(Feature.Tutorial,280,111,ink);
-                        Text(NameOf(Feature.Tutorial),300,111,ink,14);
+                        bool selected = time >= .15+i*.08 && time < .34;
+                        if (selected) Box(262,row-16,150,32,Brushes.Gainsboro,7);
+                        Icon(menu[i],280,row,selected ? DarkPaper : ink);
+                        Text(NameOf(menu[i]),300,row,selected ? DarkPaper : ink,14,false,108);
+                    }
+                    if (home || draggingOut || draggingBack)
+                    {
+                        double destination = 61+(shown+i)*34;
+                        double outward = Ease(.34,.52), back = Ease(.72,.88);
+                        double x = 280 + (destination-280)*outward + (370-(menu.Length-1-i)*34-destination)*back;
+                        double y = row + (137-row)*outward - 101*back + Math.Sin(Math.PI*outward)*9;
+                        if (draggingOut) Box(destination-15,122,30,30,Brushes.Gainsboro,8,new Pen(DarkPaper,1));
+                        Box(x-15,y-15,30,30,Brushes.Gainsboro,8,new Pen(DarkPaper,1));
+                        Icon(menu[i],x,y,DarkPaper);
+                        if (i == menu.Length-1) PointerAt(x+4,y+3,!home);
                     }
                 }
-                if (home || draggingOut || draggingBack)
+                if (time < .34)
                 {
-                    double outward = Ease(.24,.44), back = Ease(.61,.82);
-                    double x = 280 - 151*outward + 241*back;
-                    double y = 77 + 60*outward - 101*back - (Math.Sin(Math.PI*outward) + Math.Sin(Math.PI*back))*9;
-                    if (draggingOut) Box(114,122,30,30,Mint,8,new Pen(Jade,1));
-                    Box(x-15,y-15,30,30,Mint,8,new Pen(Jade,1));
-                    Icon(Feature.Simulate,x,y,Jade);
-                    PointerAt(x+4,y+3,!home);
+                    double approach = Ease(.09,.15);
+                    double across = Ease(.15,.23)*(menu.Length-1)*34;
+                    double grip = Ease(.26,.34);
+                    PointerAt(370-58*approach-28*grip,36+44*approach+across,
+                        time is >= .06 and < .09 or >= .15 and < .25 or >= .32);
                 }
-                else if (open)
-                {
-                    double toItem = time < .24 ? Ease(.1,.2) : Ease(.88,.98);
-                    PointerAt(370 - 86*toItem,36 + 44*toItem);
-                }
-                else PointerAt(370,36,time is > .07 and < .10 or > .85 and < .88);
+                else if (open) PointerAt(370,36);
                 break;
             }
             case TourPage.QuickNote:
                 double rise = Ease(.65,.82);
                 Card(49,43-rise*8,368,60);
                 Type(note, 75,73-rise*8, Phase(.06,.55));
-                Label(map.Save.Valid ? map.Save.ToString() : NameOf(Feature.Save), 233,134,210,time >= .62);
-                if (!map.Save.Valid) PointAt(263,134,.62);
+                if (ActionKey.Length > 0) Label(ActionKey,233,134,210,time >= .62);
+                else
+                {
+                    ActionBadge("⛁",233,134,time >= .62);
+                    PointAt(235,134,.62);
+                }
                 dc.PushOpacity(rise);
                 Text(L("已复制", "Copied"), 377,65,muted,14,true);
                 dc.Pop();
@@ -258,35 +314,69 @@ internal sealed partial class TourScene : FrameworkElement
             case TourPage.Recent:
                 Card(60,17,346,140);
                 Text(NameOf(Feature.Recent),82,42,muted,14);
-                Box(71,59 + 40*Ease(.12,.38),324,39,Mint);
-                Text(location,86,78,time < .27 ? Jade : ink);
-                Text(note,86,119,time >= .27 ? Jade : ink);
-                Label(time < .64 ? "Enter" : L("已复制", "Copied"),347,119,78,time >= .64);
+                Box(71,59 + 40*Ease(.12,.38),324,39,Brushes.Gainsboro);
+                Text(location,86,78,time < .27 ? DarkPaper : ink);
+                Text(note,86,119,time >= .27 ? DarkPaper : ink);
+                string copy = ActionKey.Length > 0 ? ActionKey : "Enter";
+                double copyWidth = Math.Clamp(24 + copy.Length * 8, 78, 178);
+                Label(time < .64 ? copy : L("已复制", "Copied"),386-copyWidth/2,40,copyWidth,time >= .64);
                 PointAt(244,122,.64);
                 break;
             case TourPage.VoiceModels:
-                Card(41,11,384,151);
-                Icon(Feature.VoiceSettings,69,36,ink);
-                Text(Features.Name(Feature.VoiceSettings,english),90,36,ink);
-                Text(english ? "English" : "中文",368,36,muted,14,true);
-                Box(59,56,348,35,Mint);
-                dc.DrawEllipse(null,new Pen(Jade,1.5),new Point(76,73),7,7);
-                dc.DrawEllipse(Jade,null,new Point(76,73),4,4);
-                Text(english ? "Transcribe 2 Nano Q8" : "Qwen3-ASR 0.6B Q4",94,73,Jade,15);
-                Text(L("导入", "Import"),374,73,Jade,13,true);
-                double progress = Phase(.28,.76);
-                Box(61,101,344,5,line,2);
-                Box(61,101,344*progress,5,Jade,2);
-                Text(progress == 1 ? L("已安装", "Installed") : L("共享引擎 + 模型", "Engine + model"),62,132,muted,14);
-                Label(progress is > 0 and < 1 ? L("暂停", "Pause") : L("下载", "Download"),260,132,106,progress == 0);
-                Label(L("应用", "Apply"),365,132,82,progress == 1);
-                PointAt(267,130,.28);
-                PointAt(372,130,.88);
+            {
+                Card(32,6,402,164);
+                Icon(Feature.VoiceSettings,61,27,ink);
+                Text(NameOf(Feature.VoiceSettings),81,27,ink);
+                Box(52,43,361,1,line,0);
+                Box(52,118,361,1,line,0);
+                Text(L("CrispASR · 共享引擎","CrispASR · Shared engine"),58,61,ink,14);
+                dc.DrawEllipse(null,new Pen(ink,1.5),new Point(64,99),7,7);
+                dc.DrawEllipse(ink,null,new Point(64,99),4,4);
+                Text(english ? "Transcribe 2 Nano Q8" : "Qwen3-ASR 0.6B Q4",80,99,ink,14);
+
+                // Downloading a model also installs a missing shared engine
+                // from the same source. The tour never contacts a provider.
+                void Transfer(double y, double start, double finish)
+                {
+                    if (time < start)
+                    {
+                        ActionBadge("↓",369,y,true);
+                        return;
+                    }
+                    double part = Phase(start,finish);
+                    if (part == 1) { Text(L("已安装","Installed"),369,y,muted,14,true); return; }
+                    Box(264,y+9,144,4,line,2);
+                    Box(264,y+9,144*Math.Min(1,part/.45),4,ink,2);
+                    Text(part < .45 ? L("下载中…","Downloading…") : part < .73
+                        ? L("校验中…","Verifying…") : L("自动导入中…","Importing…"),336,y-5,muted,13,true);
+                }
+                Transfer(61,.46,.66);
+                Transfer(99,.66,.90);
+                ActionBadge("✓",369,141,time >= .90);
+                const double open = .11, chosen = .46;
+                if (time < open)
+                    PointerAt(371 + 32*(1-Ease(open-.1,open)),99,time >= open-.025);
+                else if (time < chosen)
+                {
+                    Box(32,6,402,164,new SolidColorBrush(Color.FromArgb(85,0,0,0)),15);
+                    Card(72,22,322,132);
+                    Text(L("选择下载来源","Download source"),233,44,ink,15,true);
+                    Text(L("Qwen3-ASR + 共享引擎","Nano Q8 + shared engine"),233,68,muted,14,true);
+                    bool selected = time >= .28;
+                    Label(L("国内链接","China mirror"),159,106,136,selected && !english);
+                    Label(L("国外链接","Original source"),307,106,136,selected && english);
+                    Text(L("导入本地文件…","Import local file…"),233,137,muted,13,true);
+                    double t = Ease(open,.28);
+                    PointerAt(369 + ((english ? 307 : 159)-369)*t,99 + 7*t,time >= chosen-.03);
+                }
+                else if (time >= .90 && time < .99)
+                    PointerAt(390 - 20*Ease(.90,.96),141,time >= .96);
                 break;
+            }
             case TourPage.Dictation:
                 Card(51,16,364,144);
                 bool recording = time >= .1 && time < .43;
-                dc.DrawEllipse(recording ? Rust : Jade, null, new Point(372,47), 17,17);
+                dc.DrawEllipse(recording ? Brushes.DimGray : Brushes.Black, null, new Point(372,47), 17,17);
                 Box(368,37,8,13,Brushes.White,4);
                 dc.DrawGeometry(null,new Pen(Brushes.White,1.7),MicStand);
                 if (recording)
@@ -294,7 +384,7 @@ internal sealed partial class TourScene : FrameworkElement
                     for (int i = 0; i < 24; i++)
                     {
                         double height = 4 + 21 * Math.Abs(Math.Sin(time * 32 + i * .6) * Math.Sin(i * .4));
-                        Box(76 + i * 7,47 - height / 2,4,height,Rust,2);
+                        Box(76 + i * 7,47 - height / 2,4,height,muted,2);
                     }
                 }
                 else if (time < .1) Text(NameOf(Feature.Voice),73,47,muted);
@@ -313,30 +403,27 @@ internal sealed partial class TourScene : FrameworkElement
                 Text("1234 5678",315,76,muted,16);
                 double select = Ease(.02,.17);
                 var corner = new Point(35 + 396*select,20 + 78*select);
-                Box(35,20,396*select,78*select,Brushes.Transparent,0,new Pen(Sky,2));
+                Selection(dc,new Rect(new Point(35,20),corner),time >= .17);
                 if (time < .17)
                 {
                     PointerAt(corner.X,corner.Y,true);
                     break;
                 }
-                for (int i = 0; i < 3; i++)
-                for (int j = 0; j < 3; j++)
-                    if (i != 1 || j != 1)
-                        dc.DrawEllipse(Sky,new Pen(Brushes.White,1.3),new Point(35+198*i,20+39*j),3,3);
                 var bar = CaptureTools(dc,time);
                 Point from = new(220,68), to = new(english ? 179 : 135,42), label = new(232,42);
                 Point patchStart = new(309,64), patchEnd = new(405,88);
                 Point Travel(Point a, Point b, double start, double end) => a + (b-a)*Ease(start,end);
                 if (time >= .32)
-                    new CaptureMark(MarkKind.Arrow,Color.FromRgb(238,66,64),2.6,
+                    new CaptureMark(MarkKind.Arrow,SnipMarkup.DefaultInk,2.6,
                         new[] { from,Travel(from,to,.32,.40) },"").Draw(dc);
                 if (time >= .53)
                 {
                     string annotation = L("这里见", "Meet here");
-                    Text(annotation[..(int)(annotation.Length*Phase(.53,.61))],label.X,label.Y,Scarlet,17);
+                    if (time < .66) TextFrame(dc,new Rect(label.X-5,label.Y-12,106,24));
+                    Text(annotation[..(int)(annotation.Length*Phase(.53,.61))],label.X,label.Y,Brushes.DodgerBlue,17);
                 }
                 if (time is >= .75 and < .84)
-                    dc.DrawRectangle(null,new Pen(Scarlet,2),new Rect(patchStart,Travel(patchStart,patchEnd,.75,.84)));
+                    Selection(dc,new Rect(patchStart,Travel(patchStart,patchEnd,.75,.84)));
                 else if (time >= .84)
                 {
                     Box(patchStart.X,patchStart.Y,96,24,paper,0);
@@ -351,7 +438,8 @@ internal sealed partial class TourScene : FrameworkElement
                 if (time >= .91)
                 {
                     Box(bar.Save.X-70,103,110,23,DarkPaper,6,new Pen(Brushes.DimGray,1));
-                    Text("Ctrl+S   ·   PNG",bar.Save.X-15,114.5,Brushes.White,13,true);
+                    Text(ActionKey.Length == 0 ? "PNG" : ActionKey + "   ·   PNG",
+                        bar.Save.X-15,114.5,Brushes.White,13,true,100);
                 }
                 var mouse = time switch
                 {
@@ -359,8 +447,8 @@ internal sealed partial class TourScene : FrameworkElement
                     < .32 => Travel(bar.Arrow,from,.26,.32),
                     < .40 => Travel(from,to,.32,.40),
                     < .47 => Travel(to,bar.Text,.40,.47),
-                    < .61 => Travel(bar.Text,label,.48,.53),
-                    < .69 => Travel(label,bar.Mosaic,.61,.69),
+                    < .61 => Travel(bar.Text,new Point(330,50),.48,.54),
+                    < .69 => Travel(new Point(330,50),bar.Mosaic,.61,.69),
                     < .75 => Travel(bar.Mosaic,patchStart,.70,.75),
                     < .84 => Travel(patchStart,patchEnd,.75,.84),
                     _ => Travel(patchEnd,bar.Save,.84,.93)
@@ -372,48 +460,59 @@ internal sealed partial class TourScene : FrameworkElement
             case TourPage.Scroll:
             {
                 var document = ScrollRows();
+                bool editing = time >= .85;
                 double distance = 48 * (Ease(.16,.32) + Ease(.40,.56) + Ease(.64,.80));
-                Text(L("在选区内向下滚动","Scroll down inside the frame"),139,19,ink,14,true);
                 dc.PushClip(new RectangleGeometry(new Rect(19,38,240,96)));
                 dc.PushTransform(new TranslateTransform(19,38-distance));
-                dc.DrawDrawing(document);
+                ScrollDocument(dc,document,time);
                 dc.Pop();
                 dc.Pop();
-                dc.DrawRectangle(null,new Pen(Sky,2),new Rect(19,38,240,96));
-                Text(L("Enter 完成     Esc 取消","Enter to finish     Esc to cancel"),139,155,muted,13,true);
+                Selection(dc,new Rect(19,38,240,96));
                 double wheel = Phase(.16,.32) + Phase(.40,.56) + Phase(.64,.80);
-                PointerAt(194,75);
+                if (!editing) PointerAt(194,75);
+                if (time is >= .78 and < .85) Label("Enter",139,155,88,time >= .82);
+                if (editing)
+                {
+                    Text(L("长图标注","Annotate the capture"),139,19,ink,15,true);
+                    Label(ActionKey.Length == 0 ? "PNG" : ActionKey + "   ·   PNG",139,155,142,true);
+                }
                 if (time is >= .16 and < .8)
                 {
                     double y = 88 + 12*(wheel%1);
-                    var arrow = new Pen(Sky,2);
+                    var arrow = new Pen(Brushes.White,2);
                     dc.DrawLine(arrow,new Point(225,y-16),new Point(225,y));
                     dc.DrawLine(arrow,new Point(220,y-5),new Point(225,y));
                     dc.DrawLine(arrow,new Point(230,y-5),new Point(225,y));
                 }
                 if (time < .08) break;
-                const double ratio = .65;
+                const double ratio = .55;
                 double captured = (96 + distance)*ratio;
-                var thumbnail = new Rect(289,11,240*ratio,captured);
+                var thumbnail = new Rect(295,11,240*ratio,captured);
+                Box(267,5,188,captured+32,DarkPaper,10);
                 dc.PushClip(new RectangleGeometry(thumbnail));
-                dc.PushTransform(new TranslateTransform(289,11));
+                dc.PushTransform(new TranslateTransform(thumbnail.Left,thumbnail.Top));
                 dc.PushTransform(new ScaleTransform(ratio,ratio));
-                dc.DrawDrawing(document);
+                ScrollDocument(dc,document,time);
                 dc.Pop();
                 dc.Pop();
                 dc.Pop();
-                dc.DrawRectangle(null,new Pen(Sky,2),thumbnail);
+                dc.DrawRectangle(null,new Pen(Brushes.White,2),thumbnail);
                 if (distance > 0)
-                    dc.DrawRectangle(null,new Pen(Latest,2),new Rect(290,12+distance*ratio,240*ratio-2,96*ratio-2));
+                {
+                    var viewport = new Rect(thumbnail.Left+2,thumbnail.Top+2+distance*ratio,240*ratio-4,96*ratio-4);
+                    Selection(dc,viewport);
+                    dc.DrawRectangle(null,new Pen(Brushes.Gray,1) { DashStyle = DashStyles.Dash },viewport);
+                }
+                Text(editing ? L("长图预览","Full preview") : L("ESC 取消     ENTER 确认","ESC Cancel     ENTER Confirm"),
+                    361,thumbnail.Bottom+13,PreviewHint,12,true,176);
                 break;
             }
             case TourPage.Recording:
+            {
                 Card(23,12,420,151);
-                double region = Ease(.27,.53);
-                Box(46,28,196*region,75*region,Mint,0,new Pen(Sky,2));
-                Text(location,58,54,region > .85 ? Jade : ink,17);
-                Box(59,78,143,5,region > .85 ? Jade : line,2);
-                if (time < .54)
+                Text(location,58,54,ink,17);
+                Box(59,78,143,5,line,2);
+                if (time < .14)
                 {
                     double start = 392;
                     if (map.Enabled(Feature.Scan)) start -= 32;
@@ -421,86 +520,91 @@ internal sealed partial class TourScene : FrameworkElement
                     Box(start-17,121,435-start+17,32,DarkPaper,8);
                     if (map.Enabled(Feature.Scan)) { Icon(Feature.Scan,start,137,Brushes.White); start += 32; }
                     if (map.Enabled(Feature.Scroll)) Icon(Feature.Scroll,start,137,Brushes.White);
-                    Icon(Feature.Record,392,137,time >= .24 ? Sky : Brushes.White);
-                    Text("×",420,137,Brushes.White,22,true);
-                    PointAt(392,136,.24);
+                    if (time >= .09) Box(379,124,26,26,Brushes.White,6);
+                    Icon(Feature.Record,392,137,time >= .09 ? Brushes.Black : Brushes.White);
+                    Symbol("×",420,137,Brushes.White);
+                    PointerAt(393,137,time >= .09);
+                    break;
                 }
-                dc.PushOpacity(Ease(.54,.62));
-                Card(255,24,174,85);
-                Icon(Feature.Record,279,47,ink);
-                Text("MP4",298,47,ink,14);
-                if (time < .86)
+                double region = Ease(.14,.35);
+                var area = new Rect(46,28,196*region,75*region);
+                Selection(dc,area,time is >= .35 and < .64);
+                if (time < .35)
                 {
-                    int seconds = Math.Clamp((int)Math.Ceiling((.86-time)*12),1,3);
-                    Text(L($"{seconds} 秒后录制", $"Starting in {seconds}"),342,80,muted,15,true);
+                    PointerAt(area.Right,area.Bottom,true);
+                    break;
                 }
-                else
+                if (time < .64)
                 {
-                    dc.DrawEllipse(Rust,null,new Point(394,47),5,5);
-                    Label(L("停止并保存","Stop and save"),342,81,144,true);
+                    // Options are a separate pointer action. The keycap floats
+                    // outside the toolbar because Enter starts capture directly.
+                    Box(166,115,76,34,DarkPaper,7);
+                    Symbol("…",186,132,Brushes.White);
+                    Symbol("×",222,132,Brushes.White);
+                    Text(L("按一次","Press once"),338,42,muted,14,true);
+                    bool pressed = time >= .57;
+                    Box(291,61,94,35,pressed ? Brushes.Black : paper,7,new Pen(ink,1));
+                    Text("Enter",338,78,pressed ? Brushes.White : ink,17,true);
+                    break;
                 }
-                dc.Pop();
+                Box(47,115,194,35,DarkPaper,8);
+                dc.DrawEllipse(Brushes.White,null,new Point(64,132),4,4);
+                Text($"00:{(int)((time-.64)*6):00}",78,132,Brushes.White,15);
+                Symbol("Ⅱ",151,132,Brushes.White);
+                bool stop = time >= .9;
+                if (stop) Box(169,119,26,26,Brushes.White,6);
+                Symbol("■",182,132,stop ? Brushes.Black : Brushes.White);
+                Text("MP4",220,132,Brushes.White,13,true);
+                Text(L("录制中","Recording"),338,52,ink,17,true);
+                Text(L("无声 MP4","Silent MP4"),338,79,muted,14,true);
+                if (stop)
+                {
+                    Box(250,118,166,29,DarkPaper,6);
+                    Text(L("停止并保存","Stop and save"),333,132,Brushes.White,14,true);
+                }
+                PointerAt(232-47*Ease(.79,.92),150-15*Ease(.79,.92));
                 break;
+            }
+#if !LEFTY_LITE
             case TourPage.Translation:
                 Card(43,14,380,150);
                 Type(note,65,44,Phase(.05,.36));
                 dc.PushOpacity(Ease(.44,.55));
-                Box(58,73,350,77,Mint);
-                Text(L("中文 → 英文", "English → Chinese"),72,93,Jade,13);
-                Text(L("Meet tomorrow at 3", "明天下午三点见"),72,125,Jade,17);
-                Label(L("复制译文", "Copy"),354,96,86,time >= .8);
-                PointAt(373,96,.8);
+                Box(58,73,350,77,Brushes.Gainsboro);
+                Text(L("中文 → 英文", "English → Chinese"),72,93,DarkPaper,13);
+                Text(L("Meet tomorrow at 3", "明天下午三点见"),72,125,DarkPaper,17);
+                ActionBadge("⧉",354,96,time >= .8);
+                PointAt(359,96,.8);
                 dc.Pop();
                 break;
+#endif
             case TourPage.Typing:
-                Icon(Feature.Simulate,131,30,ink);
-                Text(NameOf(Feature.Simulate),151,30,ink,15);
-                if (map.Simulate.Valid) Text(L("30 秒内确认","Confirm within 30s"),321,30,muted,14,true);
+                Icon(Feature.StartTyping,179,30,ink);
+                Text(NameOf(Feature.StartTyping),199,30,ink,15);
                 Card(51,53,364,55);
-                if (map.Simulate.Valid)
+                if (ActionKey.Length > 0)
                 {
                     if (time < .25) Text(L("点选目标文本框", "Focus the target field"),76,80,muted,15);
                     else Type(revised,76,80,Phase(.42,.87));
                     PointAt(98,80,.24);
-                    Label(map.Simulate.ToString(),233,141,210,time >= .40);
+                    Label(Tour.TypingPrompt(ActionKey,english),233,141,326,time >= .40);
                 }
                 else
                 {
                     Text(L("请先设置确认键", "Set a confirmation key first"),233,80,ink,16,true);
-                    Label(NameOf(Feature.Shortcuts),233,141,175,time >= .28);
-                }
-                break;
-            case TourPage.Uninstall:
-                Card(40,11,386,151);
-                Icon(Feature.Uninstall,69,36,ink);
-                Text(Features.Name(Feature.Uninstall,english),91,36,ink);
-                Text(L("示例应用", "Sample app"),355,36,muted,14,true);
-                if (time < .33)
-                {
-                    Box(59,56,348,40,Mint);
-                    dc.DrawEllipse(Jade,null,new Point(77,76),5,5);
-                    Text("Sample Notes",94,76,Jade);
-                    Label(L("卸载…","Uninstall…"),332,130,145,true);
-                    PointAt(331,130,.26);
-                }
-                else
-                {
-                    Check(63,67,L("示例文件夹","Sample folder"),true);
-                    Check(63,96,L("示例注册表项","Sample registry key"),time < .69);
-                    Text(time < .69 ? L("将永久删除 2 项","2 for permanent deletion")
-                        : L("将永久删除 1 项","1 for permanent deletion"),63,133,ink,13);
-                    Label(L("确认卸载","Confirm uninstall"),333,133,148,false);
-                    PointAt(71,94,.69);
+                    Icon(Feature.Shortcuts,233,141,ink);
                 }
                 break;
             case TourPage.Appearance:
-                bool dark = time >= .55;
-                Box(92,26,282,82,dark ? DarkPaper : Brushes.White,15,new Pen(line,1));
+                bool dark = time is >= .35 and < .72;
+                bool gray = time >= .72;
+                Box(92,26,282,82,dark ? DarkPaper : gray ? Brushes.Gainsboro : Brushes.White,15,new Pen(line,1));
                 Text(revised,233,67,dark ? Brushes.White : DarkPaper,17,true);
-                Label(L("明亮", "Light"),137,145,88,!dark);
-                Label(L("暗黑", "Dark"),233,145,88,dark);
-                Label(L("米白", "Ivory"),329,145,88,false);
-                PointAt(233,145,.55);
+                ActionBadge("☀",168,145,!dark && !gray);
+                ActionBadge("☾",233,145,dark);
+                ActionBadge("◐",298,145,gray);
+                if (time < .42) PointAt(233,145,.35);
+                else PointAt(298,145,.72);
                 break;
         }
         dc.Pop();

@@ -13,7 +13,8 @@ internal enum Feature
     OpenImage, ClipboardImage, PinImage, PinText, HidePins, ShowPins, ClosePins,
     PinCapture, CopyCapture, CopyFull, Markup, Qr, Table, Paddle, Ocr, SaveImage,
     Comma, Wrap, Trim, Detach, More, Tutorial, Help, Updates, ResetAppearance,
-    CopyNote, ClearRecent, Favorites, Shortcuts, Mold, Translate, MinerU, Uninstall, FileSearch, Logo, Avatar
+    CopyNote, ClearRecent, Favorites, Shortcuts, Mold, Translate, MinerU, Uninstall, FileSearch, Logo, Avatar, Trick,
+    LinkDownload
 }
 
 [Flags]
@@ -32,6 +33,7 @@ internal static class Features
     internal static bool Available(Feature f) => f switch
     {
         Feature.Translate => TranslationAvailable,
+        Feature.Uninstall => false, // Legacy profile value only. Keep subsequent numeric IDs stable.
         Feature.Mold => MoldAvailable,
         Feature.Copy or Feature.Follow or Feature.Drag or Feature.Logo => false,
         Feature.MinerU => MinerUAvailable,
@@ -46,18 +48,33 @@ internal static class Features
     // without registering, displaying or dispatching the dormant command.
     internal static readonly Feature[] ProfileCommands = TranslationAvailable ? All :
         Enum.GetValues<Feature>().Where(f => f == Feature.Translate || Available(f)).ToArray();
-    internal static readonly Feature[] Defaults = [Feature.Voice, Feature.Scan, Feature.Translate];
+    // Simulate is the temporary confirmation binding for StartTyping, never a second entry point.
+    internal static readonly Feature[] Defaults =
+    [
+        Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.Translate, Feature.StartTyping, Feature.Simulate,
+        Feature.Voice, Feature.Scan, Feature.Entry, Feature.Recent, Feature.Search, Feature.Favorites,
+        Feature.Shortcuts
+    ];
+    internal static readonly Feature[] MenuOrder =
+    [
+        Feature.VoiceSettings, Feature.Scroll, Feature.Record, Feature.ImageTools, Feature.Save, Feature.LinkDownload, Feature.Avatar,
+        Feature.Trick, Feature.Tutorial, Feature.Updates, Feature.ResetAppearance, Feature.ClearRecent
+    ];
+    internal static bool DefaultHeader(Feature f) => f is Feature.FileSearch or Feature.Appearance
+        or Feature.Pin or Feature.Translate or Feature.StartTyping;
+    internal static bool Placeable(Feature f) => CanPin(f) && !IsCapture(f)
+        && f is not (Feature.More or Feature.Desk or Feature.CopyNote or Feature.Simulate);
 
     internal static KeyScope Context(Feature f) => f switch
     {
         Feature.Entry or Feature.Recent or Feature.Desk or Feature.Scan or Feature.Pick or
         Feature.Window or Feature.Monitor or Feature.Delay or Feature.Scroll or Feature.Record or
-        Feature.Board or Feature.PinImage or Feature.PinText => KeyScope.Global,
+        Feature.Board or Feature.PinImage or Feature.PinText or Feature.Trick or Feature.LinkDownload => KeyScope.Global,
         Feature.Simulate => KeyScope.Confirm,
         Feature.Voice or Feature.Save or Feature.Appearance or Feature.Pin or
         Feature.Search or Feature.StartTyping or Feature.VoiceSettings or
         Feature.ImageTools or Feature.More or Feature.Tutorial or Feature.Updates or Feature.ResetAppearance or
-        Feature.Favorites or Feature.Shortcuts or Feature.Translate or Feature.Uninstall or Feature.FileSearch => KeyScope.Both,
+        Feature.Favorites or Feature.Shortcuts or Feature.Translate or Feature.FileSearch => KeyScope.Both,
         Feature.OpenDesk => KeyScope.Quick,
         Feature.CopyNote or Feature.ClearRecent => KeyScope.History,
         _ => KeyScope.Workspace
@@ -89,7 +106,12 @@ internal static class Features
         };
     }
 
-    internal static string Name(Feature f, bool english)
+    [ThreadStatic] internal static KeyMap? ActiveLabels;
+
+    internal static string Name(Feature f, bool english) =>
+        ActiveLabels?.Label(f, english) ?? DefaultName(f, english);
+
+    internal static string DefaultName(Feature f, bool english)
     {
         var (zh, en) = f switch
         {
@@ -120,9 +142,10 @@ internal static class Features
             Feature.Favorites => ("好喜欢", "My Faves"),
             Feature.Shortcuts => ("一键搞定", "Hotkeys"),
             Feature.Translate => ("啥意思", "What’s That Mean?"),
-            Feature.Uninstall => ("滚", "Good Riddance"),
             Feature.FileSearch => ("找个东西", "Where’s My File?"),
             Feature.Avatar => ("Lefty", "Lefty"),
+            Feature.Trick => ("来个活", "Shuffle Lefty"),
+            Feature.LinkDownload => ("链接下载", "Download from Link"),
             _ => (Description(f, false), Description(f, true))
         };
         return english ? en : zh;
@@ -136,6 +159,8 @@ internal static class Features
             Feature.Entry => ("快写", "Quick note"),
             Feature.Logo => ("Léfty", "Léfty"),
             Feature.Avatar => ("左撇子像素小人", "Left-handed pixel pal"),
+            Feature.Trick => ("随机换装并播放动作", "Shuffle outfit and action"),
+            Feature.LinkDownload => ("通过链接下载视频、音频或字幕", "Download video, audio or subtitles from a link"),
             Feature.Recent => ("最近记录", "Recent notes"),
             Feature.Desk => ("显示或收起工作台", "Toggle workspace"),
             Feature.Scan => ("截图", "Capture"),
@@ -194,7 +219,6 @@ internal static class Features
             Feature.Shortcuts => ("快捷键", "Shortcuts"),
             Feature.Mold => ("捏一捏", "Mold"),
             Feature.Translate => ("中英互译", "Translate"),
-            Feature.Uninstall => ("卸载软件", "Uninstall software"),
             Feature.FileSearch => ("查找文件", "Find files"),
             Feature.MinerU => ("MinerU 云端文档解析", "MinerU cloud document parsing"),
             _ => throw new ArgumentOutOfRangeException(nameof(f))

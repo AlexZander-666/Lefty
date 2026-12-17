@@ -34,24 +34,32 @@ internal static partial class Checks
         {
             var style = Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" };
             var calls = new List<string>();
-            var slow = new TaskCompletionSource<string[]>();
-            var ranking = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var slow = new TaskCompletionSource<FileSearchResult>();
+            var ranking = new TaskCompletionSource<FileSearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             IProgress<string[]>? batches = null;
             CancellationToken slowToken = default;
-            Task<string[]> Find(string query, CancellationToken token, IProgress<string[]> progress)
+            Task<FileSearchResult> Find(string query, CancellationToken token, IProgress<string[]> progress)
             {
                 calls.Add(query);
                 if (query == "old") { slowToken = token; return slow.Task; }
                 if (query == "rank") { batches = progress; return ranking.Task; }
                 if (query == "error") throw new IOException("private error");
-                return Task.FromResult(query == "report" ? samples : Array.Empty<string>());
+                if (query == "partial") return Task.FromResult(new FileSearchResult(samples, Partial: true));
+                return Task.FromResult(new FileSearchResult(query == "report" ? samples : []));
             }
             string? located = null;
             bool unavailable = false;
-            var window = new FileSearchWindow(style, Find, path =>
+            var delayedReveal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool delayReveal = false;
+            CancellationToken revealToken = default;
+            int revealCount = 0;
+            var window = new FileSearchWindow(style, Find, (path, token) =>
             {
+                revealCount++;
+                if (delayReveal) { revealToken = token; return delayedReveal.Task; }
                 if (unavailable) throw new IOException("private error");
                 located = path;
+                return Task.CompletedTask;
             }) { Opacity = 0, ShowActivated = false };
             if (style.Dark) { window.Width = 390; window.Height = 390; }
             try
@@ -59,7 +67,9 @@ internal static partial class Checks
                 window.Show();
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Expect(window.Filter.Text.Length == 0 && window.Prompt.IsVisible && !window.Locate.IsEnabled &&
+                    HasActionIcon(window.Locate, "▱") && HasActionIcon(window.Dismiss, "×") &&
                     window.Title == (english ? "Where’s My File?" : "找个东西") &&
+                    HasHeadingIcon(window.Heading, Feature.FileSearch, window.Title) &&
                     AutomationProperties.GetName(window.Filter) == window.Prompt.Text,
                     "file search starts empty with a localized accessible prompt");
                 if (style.Dark)
@@ -77,9 +87,10 @@ internal static partial class Checks
                     "file navigation guidance is available without a persistent footer");
                 if (style.Dark)
                 {
-                    slow.SetResult([@"C:\Example\stale.pdf"]);
+                    slow.SetResult(new([@"C:\Example\stale.pdf"], Partial: true));
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                    Expect(slowToken.IsCancellationRequested && window.Matches.Items.Count == samples.Length,
+                    Expect(slowToken.IsCancellationRequested && window.Matches.Items.Count == samples.Length &&
+                        window.Message.Visibility == Visibility.Collapsed,
                         "late search results cannot overwrite a newer query");
                 }
                 KeyPress(window, Key.Down);
@@ -117,17 +128,32 @@ internal static partial class Checks
                     await WaitFor(() => window.Matches.SelectedIndex == 2);
                     Expect(ReferenceEquals(window.Matches.SelectedItem, selected),
                         "reordering preserves the chosen file without replacing its row");
-                    ranking.SetResult([samples[2], samples[0]]);
+                    ranking.SetResult(new([samples[2], samples[0]]));
                     await WaitFor(() => window.Matches.Items.Count == 2);
                     KeyPress(window, Key.Enter);
-                    Expect(!window.Locate.IsEnabled && window.IsVisible && located == null,
-                        "a displaced choice cannot accidentally reveal a replacement file");
+                    Expect(!window.Locate.IsEnabled && window.IsVisible && located == null &&
+                        window.Message.Text.Contains(english ? "Select a file" : "重新选择"),
+                        "a displaced choice asks for a new selection without revealing a replacement");
+                    KeyPress(window, Key.Down);
+                    Expect(window.Locate.IsEnabled && !window.Message.IsVisible, "a deliberate selection clears the warning");
+                    delayReveal = true;
+                    KeyPress(window, Key.Enter);
+                    KeyPress(window, Key.Enter);
+                    Expect(!window.Locate.IsEnabled && revealCount == 1, "pending validation ignores repeated Enter");
+                    window.Filter.Text = "*.txt";
+                    delayedReveal.SetResult();
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Expect(revealToken.IsCancellationRequested && window.IsVisible && window.Matches.Items.Count == 0 &&
+                        window.Message.Text.Contains(english ? "wildcards" : "通配符") && !calls.Contains("*.txt"),
+                        "invalid input cancels validation and explains the filename restriction immediately");
+                    window.Filter.Text = "report";
+                    await WaitFor(() => window.Matches.Items.Count == samples.Length);
                     void Compose(RoutedEvent phase, TextCompositionAutoComplete mode = TextCompositionAutoComplete.Off) =>
                         window.Filter.RaiseEvent(new TextCompositionEventArgs(
                         Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, window.Filter, "", mode))
                         { RoutedEvent = phase });
                     Compose(TextCompositionManager.PreviewTextInputStartEvent, TextCompositionAutoComplete.On);
-                    Expect(window.Matches.Items.Count == 2, "an ordinary key does not clear rows before the query changes");
+                    Expect(window.Matches.Items.Count == samples.Length, "an ordinary key does not clear rows before the query changes");
                     Compose(TextCompositionManager.PreviewTextInputStartEvent);
                     window.Filter.Text = "ni";
                     await Task.Delay(220);
@@ -145,10 +171,14 @@ internal static partial class Checks
                     window.Filter.Text = "missing";
                     await WaitFor(() => window.Message.Text.Contains(english ? "No matching" : "没有找到"));
                     Expect(window.Message.IsVisible, "empty search results remain visible");
+                    window.Filter.Text = "partial";
+                    await WaitFor(() => window.Matches.Items.Count == samples.Length && !window.Message.IsVisible);
+                    Expect(window.Locate.IsEnabled && window.Message.Text.Length == 0,
+                        "a partial search keeps usable matches without a redundant footer");
                     window.Filter.Text = "old";
                     await WaitFor(() => slowToken.CanBeCanceled);
                     KeyPress(window, Key.Escape);
-                    slow.SetResult(samples);
+                    slow.SetResult(new(samples));
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                     Expect(slowToken.IsCancellationRequested && !window.IsVisible && window.Matches.Items.Count == 0 &&
                         located == null, "Escape cancels the lookup and discards even a late result");

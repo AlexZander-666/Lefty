@@ -1,0 +1,109 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <!-- Keep the native slider track and keyboard commands without the system's colored thumb. -->
+ <Style x:Key="InkSize" TargetType="Slider">
+  <Setter Property="Height" Value="28"/>
+  <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="Slider">
+     <Border x:Name="FocusRing" BorderThickness="1" CornerRadius="6" Padding="4,0">
+      <Grid Background="Transparent">
+       <Border Height="3" Margin="6,0" CornerRadius="1.5" Background="{DynamicResource Secondary}"/>
+       <Track x:Name="PART_Track" Orientation="Horizontal">
+        <Track.DecreaseRepeatButton>
+         <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Opacity="0" Focusable="False"/>
+        </Track.DecreaseRepeatButton>
+        <Track.Thumb>
+         <Thumb Width="16" Height="16" Cursor="Hand">
+          <Thumb.Template>
+           <ControlTemplate TargetType="Thumb">
+            <Ellipse Fill="{DynamicResource Ink}" Stroke="{DynamicResource Paper}" StrokeThickness="1.5"/>
+           </ControlTemplate>
+          </Thumb.Template>
+         </Thumb>
+        </Track.Thumb>
+        <Track.IncreaseRepeatButton>
+         <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Opacity="0" Focusable="False"/>
+        </Track.IncreaseRepeatButton>
+       </Track>
+      </Grid>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+       <Setter TargetName="FocusRing" Property="Background" Value="{DynamicResource Hover}"/>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True">
+       <Setter TargetName="FocusRing" Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="CaptureMenu" TargetType="ContextMenu">
+  <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="ContextMenu">
+     <Border Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+             Padding="4" CornerRadius="7">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+       <ItemsPresenter/>
+      </ScrollViewer>
+     </Border>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+ <Style x:Key="CaptureAction" TargetType="MenuItem">
+  <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="MenuItem">
+     <Grid>
+      <Border x:Name="Item" Background="Transparent" Padding="7,5" CornerRadius="5">
+       <DockPanel>
+        <Path x:Name="Check" Data="M1 6L5 10L14 1" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7"
+              Width="16" Height="12" Margin="0,0,5,0" Visibility="Hidden"/>
+        <ContentPresenter x:Name="Symbol" ContentSource="Icon" VerticalAlignment="Center" Margin="0,0,7,0"/>
+        <Path x:Name="Submenu" DockPanel.Dock="Right" Data="M1 1L5 5L1 9" Width="7" Height="10"
+              Margin="12,0,2,0" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.5" Visibility="Collapsed"/>
+        <TextBlock x:Name="Gesture" DockPanel.Dock="Right" Margin="16,0,0,0" Text="{TemplateBinding InputGestureText}"
+                   Foreground="{DynamicResource Secondary}"/>
+        <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+       </DockPanel>
+      </Border>
+      <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+             Placement="Right" AllowsTransparency="True" Focusable="False">
+       <Border Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}"
+               BorderThickness="1" Padding="4" CornerRadius="7">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False" MaxHeight="{Binding Height, Source={x:Static SystemParameters.WorkArea}}">
+         <ItemsPresenter/>
+        </ScrollViewer>
+       </Border>
+      </Popup>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="Icon" Value="{x:Null}">
+       <Setter TargetName="Symbol" Property="Visibility" Value="Collapsed"/>
+      </Trigger>
+      <Trigger Property="IsHighlighted" Value="True">
+       <Setter TargetName="Item" Property="Background" Value="{DynamicResource Hover}"/>
+      </Trigger>
+      <Trigger Property="HasItems" Value="True">
+       <Setter TargetName="Submenu" Property="Visibility" Value="Visible"/>
+      </Trigger>
+      <Trigger Property="IsChecked" Value="True">
+       <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+       <Setter TargetName="Item" Property="Opacity" Value=".45"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
+</ResourceDictionary>

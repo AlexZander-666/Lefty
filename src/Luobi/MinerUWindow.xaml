@@ -1,6 +1,5 @@
 <Window x:Class="Luobi.MinerUWindow" x:ClassModifier="internal"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:local="clr-namespace:Luobi"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
  Width="570" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
@@ -15,8 +14,8 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="face" Background="{TemplateBinding Background}">
-       <Border x:Name="edge" BorderThickness="1" Padding="12,7">
+      <Border CornerRadius="8" x:Name="face" Background="{TemplateBinding Background}">
+       <Border CornerRadius="8" x:Name="edge" BorderThickness="1" Padding="12,7">
         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
        </Border>
       </Border>
@@ -41,7 +40,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Control">
-      <Border x:Name="edge" Background="{TemplateBinding Background}" BorderThickness="1">
+      <Border CornerRadius="8" x:Name="edge" Background="{TemplateBinding Background}" BorderThickness="1">
        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
       </Border>
       <ControlTemplate.Triggers>
@@ -54,7 +53,7 @@
    </Setter>
   </Style>
  </Window.Resources>
- <local:PixelFrame Margin="12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Ink}"
+ <Border CornerRadius="18" Margin="12" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}"
          BorderThickness="1" Padding="22,20">
   <DockPanel>
    <TextBlock x:Name="Heading" DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader"
@@ -92,5 +91,5 @@
     </StackPanel>
    </ScrollViewer>
   </DockPanel>
- </local:PixelFrame>
+ </Border>
 </Window>

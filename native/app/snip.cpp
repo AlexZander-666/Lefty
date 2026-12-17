@@ -1,5 +1,6 @@
 #include "capture.h"
 #include "capture_bar.h"
+#include "panel.h"
 #include "devices.h"
 #include "words.h"
 #include "../media/imageload.h"
@@ -145,6 +146,10 @@ struct Capture::Impl {
     bool injected{};
     bool en{},drag{},busy{},copyText{};
     HWND win{},edit{};
+    HFONT labelFont{};
+    RECT labelBox{};
+    bool composing{},contrast{};
+    int hoveredRecordButton{-1};
     HWND testDocument{};
     HMONITOR monitor{};
     RECT bounds{},region{},preview{},lockedRegion{};
@@ -154,6 +159,7 @@ struct Capture::Impl {
     const Frame& image() const noexcept {return canvas.image(base);}
     bar::Bar tools;
     bool palette{},showOriginal{},liveSelection{};
+    bool snapshotOnly{},excludeFromRecording{};
     HWND originalWindow{};
     std::vector<RECT> windows;
     int pending{},grip{},thickness=4;
@@ -181,6 +187,7 @@ struct Capture::Impl {
         if (worker.joinable()) { worker.request_stop(); worker.join(); }
         if (win) DestroyWindow(win);
         win=edit=nullptr;
+        if (labelFont) {DeleteObject(labelFont);labelFont=nullptr;}
         desktop={};
         shade={};
         base={};
@@ -238,7 +245,8 @@ struct Capture::Impl {
         launch();
         return true;
     }
-    bool start() {
+    bool createSelector() {
+        refreshContrast();
         WNDCLASSW cls{};
         cls.hInstance=GetModuleHandleW(nullptr);
         cls.lpszClassName=L"Lefty.Native.Snip";
@@ -246,6 +254,14 @@ struct Capture::Impl {
         cls.style=CS_DBLCLKS;
         cls.hCursor=LoadCursorW(nullptr,IDC_CROSS);
         RegisterClassW(&cls);
+        win=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW,cls.lpszClassName,tr(L"左助 · 截图",L"Lefty · Capture"),WS_POPUP|WS_CLIPCHILDREN,
+            bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,cls.hInstance,this);
+        if (!win) return false;
+        // Exclude the entire selector (including its editor) before showing
+        // any pixels over an independent recording. Never cancel the recorder.
+        return !excludeFromRecording || SetWindowDisplayAffinity(win,WDA_EXCLUDEFROMCAPTURE);
+    }
+    bool start() {
         POINT pt{};
         GetCursorPos(&pt);
         monitor=MonitorFromPoint(pt,MONITOR_DEFAULTTOPRIMARY);
@@ -253,9 +269,7 @@ struct Capture::Impl {
         if (!GetMonitorInfoW(monitor,&mi)) return false;
         bounds=mi.rcMonitor;
         if (testDocument && !GetWindowRect(testDocument,&bounds)) return false;
-        win=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW,cls.lpszClassName,tr(L"左助 · 截图",L"Lefty · Capture"),WS_POPUP,
-            bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,cls.hInstance,this);
-        if (!win) return false;
+        if (!createSelector()) return false;
         if (valid(base)) {
             injected=true;mode=Mode::Snap;
             tools.dpi=static_cast<int>(GetDpiForWindow(win));tools.en=en;
@@ -386,6 +400,10 @@ struct Capture::Impl {
             reselectScroll(tr(L"请缩小范围，在选区旁留出预览空间",L"Leave space beside the region for the preview"));
             return;
         }
+        if (auto pane=dock.window()) {
+            RECT client{};GetClientRect(pane,&client);
+            surface::corners(pane,client.right,client.bottom,10);
+        }
         DwmFlush();
         scrolling->start(win,{testDocument?nullptr:monitor,testDocument,region},false);
         lastFocus=dock.focused();
@@ -470,7 +488,7 @@ struct Capture::Impl {
         int bottom=passive?42:82;
         int w=r.right-18,h=r.bottom-bottom-83;
         bar::fill(dc,r,RGB(24,27,33));
-        bar::stroke(dc,r,RGB(82,84,88));
+        surface::outline(dc,r,10,RGB(92,101,116));
         if (w<=0 || h<=0) return;
         bar::Font font(dc,r.right<206?12:14);
         auto title=ready?std::to_wstring(base.width)+L" × "+std::to_wstring(base.height)+
@@ -516,7 +534,7 @@ struct Capture::Impl {
                 primary?(warned?tr(L"保留",L"Keep"):tr(L"完成",L"Finish")):
                 stream.automatic()?tr(L"停止自动滚动",L"Stop auto-scroll"):
                 tr(L"自动滚动 · 仅当前窗口",L"Auto · This window only");
-            bar::fill(dc,b,primary?bar::accent:autoButton&&stream.automatic()?RGB(31,90,92):RGB(48,56,70));
+            surface::roundBox(dc,b,7,primary?bar::accent:autoButton&&stream.automatic()?RGB(31,90,92):RGB(48,56,70));
             bar::text(dc,b,caption,primary?bar::surface:autoButton&&!canAuto()&&!stream.automatic()?RGB(165,178,190):bar::ink);
         }
     }
@@ -542,20 +560,28 @@ struct Capture::Impl {
         if (recording.ext==L"mp4") {w+=(w&1);h+=(h&1);}
         return int64_t(w)*h<=9000000;
     }
-    COLORREF paper() const {return settings.theme==1?RGB(35,35,35):settings.theme==2?RGB(247,243,232):RGB(255,255,255);}
-    COLORREF foreground() const {return settings.theme==1?RGB(244,244,244):settings.theme==2?RGB(48,45,38):RGB(32,32,32);}
-    COLORREF layer() const {return settings.theme==1?RGB(54,54,54):settings.theme==2?RGB(236,230,215):RGB(241,241,241);}
+    void refreshContrast() {
+        HIGHCONTRASTW high{sizeof(high)};
+        contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0) && (high.dwFlags&HCF_HIGHCONTRASTON);
+        tools.contrast=contrast;
+    }
+    COLORREF paper() const {return contrast?GetSysColor(COLOR_WINDOW):panelPaper(settings.theme);}
+    COLORREF foreground() const {return contrast?GetSysColor(COLOR_WINDOWTEXT):settings.theme==1?RGB(244,244,244):settings.theme==2?RGB(48,45,38):RGB(32,32,32);}
+    COLORREF layer() const {return contrast?paper():panelLayer(settings.theme);}
+    COLORREF actionFill() const {return contrast?GetSysColor(COLOR_HIGHLIGHT):foreground();}
+    COLORREF onPrimary() const {return contrast?GetSysColor(COLOR_HIGHLIGHTTEXT):paper();}
+    COLORREF edge() const {return contrast?foreground():panelEdge(settings.theme);}
     void paintRecorder(HDC dc) const {
         if (!tools.visible) return;
         auto r=tools.plate;
         auto px=[&](int dip){return tools.px(dip);};
-        bar::fill(dc,r,paper());
-        bar::stroke(dc,r,foreground());
-        RECT caption{r.left+1,r.top+1,r.right-1,r.top+px(30)};
-        bar::fill(dc,caption,layer());
+        surface::roundBox(dc,r,px(14),paper());
+        surface::outline(dc,r,px(14),edge());
+        RECT caption{r.left+px(4),r.top+px(4),r.right-px(4),r.top+px(31)};
+        surface::roundBox(dc,caption,px(10),layer());
         {
             bar::Font font(dc,px(14),FW_SEMIBOLD);
-            caption.left+=px(13);
+            caption.left+=px(9);
             SetTextColor(dc,foreground());
             DrawTextW(dc,tr(L"左助 · 开录",L"Lefty · Roll Camera"),-1,&caption,DT_SINGLELINE|DT_LEFT|DT_VCENTER);
             auto dimensions=std::to_wstring(region.right-region.left)+L" × "+std::to_wstring(region.bottom-region.top)+
@@ -578,13 +604,19 @@ struct Capture::Impl {
             DrawTextW(dc,description.c_str(),-1,&tip,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
         for (auto& b:tools.buttons) {
-            bool primary=b.id==bar::Done && allowed;
+            bool mainAction=b.id==bar::Done && allowed;
             auto button=b.bounds;
-            if (b.id==bar::Cancel) InflateRect(&button,-1,-1);
-            bar::fill(dc,button,primary?foreground():layer());
-            if (tools.hover==b.id) bar::stroke(dc,button,bar::accent);
-            bar::Font font(dc,px(b.id==bar::Cancel?20:14),primary?FW_SEMIBOLD:FW_NORMAL);
-            bar::text(dc,button,b.caption,primary?paper():foreground());
+            if (b.id==bar::Cancel) {button.top+=px(4);button.right-=px(4);}
+            surface::roundBox(dc,button,px(8),mainAction?actionFill():layer());
+            if (tools.hover==b.id || contrast) surface::outline(dc,button,px(8),foreground());
+            else if (!mainAction && b.id!=bar::Cancel) surface::outline(dc,button,px(8),surface::mix(layer(),edge(),60));
+            if (mainAction && tools.hover==b.id) {
+                RECT focus=button;
+                InflateRect(&focus,-px(2),-px(2));
+                surface::outline(dc,focus,px(6),onPrimary());
+            }
+            bar::Font font(dc,px(b.id==bar::Cancel?20:14),mainAction?FW_SEMIBOLD:FW_NORMAL);
+            bar::text(dc,button,b.caption,mainAction?onPrimary():foreground());
         }
     }
     std::wstring recordingLabel() const {
@@ -612,6 +644,10 @@ struct Capture::Impl {
         ShowWindow(win,SW_HIDE);
         SetWindowLongPtrW(win,GWL_EXSTYLE,GetWindowLongPtrW(win,GWL_EXSTYLE)|WS_EX_NOACTIVATE);
         SetWindowPos(win,HWND_TOPMOST,x,y,w,h,SWP_FRAMECHANGED|SWP_NOACTIVATE);
+        // Only the compact controls may clip corners. The full-screen picker
+        // and the exact pixel rectangle passed to the encoder stay rectangular.
+        surface::panel(win,settings.theme==1,contrast);
+        surface::corners(win,w,h,tools.px(13));
         desktop={};shade={};base={};canvas={};windows.clear();
         count=3;
         stage=Phase::Countdown;
@@ -667,8 +703,8 @@ struct Capture::Impl {
     void layout() {
         RECT r{0,0,bounds.right-bounds.left,bounds.bottom-bounds.top};
         tools.snap=settings.enabled(Snap);
-        tools.scroll=settings.enabled(Scroll);
-        tools.record=settings.enabled(Record);
+        tools.scroll=!snapshotOnly && settings.enabled(Scroll);
+        tools.record=!snapshotOnly && settings.enabled(Record);
         tools.pin=settings.enabled(PinCapture);
         tools.copy=settings.enabled(CopyCapture);
         tools.full=settings.enabled(CopyFull);
@@ -700,13 +736,13 @@ struct Capture::Impl {
         for (int i=0;i<6;++i) {
             int x=r.left+tools.px(12)+tools.px(40)*i,y=r.top+tools.px(9);
             RECT swatch{x+2,y,x+cell-3,y+cell-5};
-            bar::box(dc,swatch,rgb(colors[i]),cell);
-            if (ink==colors[i]) {InflateRect(&swatch,2,2);bar::stroke(dc,swatch,bar::accent);}
+            bar::box(dc,swatch,rgb(colors[i]),cell/2);
+            if (ink==colors[i]) {InflateRect(&swatch,2,2);surface::outline(dc,swatch,cell/2,bar::accent);}
         }
         int i=0;
         for (int width:{2,4,8,12}) {
             int x=r.left+tools.px(16)+i*2*cell,y=r.bottom-tools.px(18);
-            bar::box(dc,{x,y-width/2,x+tools.px(42),y+(width+1)/2},width==thickness?bar::accent:bar::ink,width);
+            bar::box(dc,{x,y-width/2,x+tools.px(42),y+(width+1)/2},width==thickness?bar::accent:bar::ink,width/2);
             ++i;
         }
     }
@@ -771,7 +807,8 @@ struct Capture::Impl {
                 if (i==1 && j==1) continue;
                 int x=r.left+(r.right-r.left)*i/2,y=r.top+(r.bottom-r.top)*j/2;
                 RECT gripBox{x-half,y-half,x+half+1,y+half+1};
-                bar::fill(dc,gripBox,bar::ink);bar::stroke(dc,gripBox,RGB(3,149,184));
+                surface::roundBox(dc,gripBox,half,bar::ink);
+                surface::outline(dc,gripBox,half,RGB(3,149,184));
             }
         }
         auto size=std::to_wstring(bounds.left+r.left)+L","+std::to_wstring(bounds.top+r.top)+L"   "+
@@ -833,6 +870,11 @@ struct Capture::Impl {
         if (stage==Phase::Review && mode==Mode::Record) paintRecorder(dc);
         else tools.paintBar(dc,rgb(ink));
         if (palette) paletteView(dc);
+        if (edit) {
+            surface::roundBox(dc,labelBox,tools.px(9),paper());
+            surface::outline(dc,labelBox,tools.px(9),foreground());
+            bar::symbol(dc,'T',{labelBox.left+tools.px(17),(labelBox.top+labelBox.bottom)/2},tools.px(16),foreground());
+        }
     }
     void paint(HDC dc) {
         RECT r{}; GetClientRect(win,&r);
@@ -853,25 +895,41 @@ struct Capture::Impl {
         }
         auto summary=std::to_wstring(lockedRegion.right-lockedRegion.left)+L" × "+
             std::to_wstring(lockedRegion.bottom-lockedRegion.top)+L"   "+recordingLabel();
-        bar::stroke(dc,r,foreground());
-        bar::text(dc,{0,0,r.right,tools.px(30)},summary.c_str(),foreground());
+        surface::roundBox(dc,{tools.px(4),tools.px(3),r.right-tools.px(4),tools.px(26)},tools.px(9),layer());
+        surface::outline(dc,r,tools.px(13),edge());
+        bar::text(dc,{0,0,r.right,tools.px(26)},summary.c_str(),foreground());
         int split=r.right*32/100;
-        bar::fill(dc,{tools.px(7),tools.px(44),tools.px(16),tools.px(53)},paused?bar::dim:RGB(255,98,95));
+        surface::roundBox(dc,{tools.px(7),tools.px(44),tools.px(16),tools.px(53)},tools.px(5),
+            contrast?foreground():paused || finish?edge():RGB(220,67,64));
         bar::text(dc,{tools.px(17),tools.px(30),split,r.bottom-tools.px(4)},statusText.c_str(),foreground());
         if (finish) return;
         for (int i=0;i<3;++i) {
             if (i<2 && stage==Phase::Countdown) continue;
             auto button=recordButton(i,r);
-            bar::fill(dc,button,i==1?foreground():layer());
+            surface::roundBox(dc,button,tools.px(9),i==1?actionFill():layer());
+            if (!contrast && i!=1) surface::outline(dc,button,tools.px(9),surface::mix(layer(),edge(),60));
+            if (contrast || hoveredRecordButton==i) {
+                RECT outline=button;
+                if (i==1) InflateRect(&outline,-tools.px(2),-tools.px(2));
+                surface::outline(dc,outline,tools.px(i==1?7:9),i==1?onPrimary():foreground());
+            }
             const wchar_t* caption=i==0?(paused?tr(L"继续",L"Resume"):tr(L"暂停",L"Pause")):
                 i==1?tr(L"停止并保存",L"Stop and save"):tr(L"取消",L"Cancel");
-            bar::text(dc,button,caption,i==1?paper():foreground());
+            bar::text(dc,button,caption,i==1?onPrimary():foreground());
         }
     }
     RECT recordButton(int id,RECT r) const {
         int split[]{32,51,81,100};
         return {r.right*split[id]/100+tools.px(2),tools.px(31),
                 r.right*split[id+1]/100-tools.px(3),r.bottom-tools.px(5)};
+    }
+    int recordHit(POINT pt,RECT client) const {
+        if (finish) return -1;
+        for (int i=stage==Phase::Countdown?2:0;i<3;++i) {
+            auto b=recordButton(i,client);
+            if (PtInRect(&b,pt)) return i;
+        }
+        return -1;
     }
     POINT point(POINT p) const {
         return {std::clamp((p.x-preview.left)*base.width/(preview.right-preview.left),0L,base.width-1L),
@@ -885,24 +943,31 @@ struct Capture::Impl {
         layout();
         InvalidateRect(win,nullptr,FALSE);
     }
-    static LRESULT CALLBACK labelProc(HWND w,UINT msg,WPARAM k,LPARAM l,UINT_PTR,DWORD_PTR) noexcept {
-        if (msg==WM_KEYDOWN && (k==VK_ESCAPE || k==VK_RETURN)) {
+    static LRESULT CALLBACK labelProc(HWND w,UINT msg,WPARAM k,LPARAM l,UINT_PTR,DWORD_PTR owner) noexcept {
+        auto& self=*reinterpret_cast<Impl*>(owner);
+        if (msg==WM_IME_STARTCOMPOSITION) self.composing=true;
+        if (msg==WM_IME_ENDCOMPOSITION || msg==WM_KILLFOCUS) self.composing=false;
+        if (!self.composing && msg==WM_KEYDOWN && (k==VK_ESCAPE || k==VK_RETURN)) {
             PostMessageW(GetParent(w),WM_APP+2,k,0);
             return 0;
         }
         return DefSubclassProc(w,msg,k,l);
     }
+    RECT labelBounds(POINT pt) const {
+        const int width=std::min<int>(tools.px(264),tools.screen.right);
+        const int height=std::min<int>(tools.px(36),tools.screen.bottom);
+        const LONG x=std::clamp(pt.x,0L,tools.screen.right-width);
+        const LONG y=std::clamp(pt.y,0L,tools.screen.bottom-height);
+        return {x,y,x+width,y+height};
+    }
     void click(POINT pt) {
         if (stage==Phase::Scrolling) { finishScroll(); return; }
         if (stage==Phase::Recording || stage==Phase::Countdown) {
             RECT client{};GetClientRect(win,&client);
-            if (finish) return;
-            for (int i=0;i<3;++i) {
-                RECT button=recordButton(i,client);
-                if (!PtInRect(&button,pt)) continue;
-                if (i==2) {end();return;}
-                if (stage==Phase::Recording) {if (i==1) finish=true;else togglePause();}
-            }
+            const auto i=recordHit(pt,client);
+            if (i<0) return;
+            if (i==2) {end();return;}
+            if (i==1) finish=true;else togglePause();
             InvalidateRect(win,nullptr,FALSE);return;
         }
         if (edit || (stage!=Phase::Select && stage!=Phase::Review)) return;
@@ -933,10 +998,23 @@ struct Capture::Impl {
                     commit();return;
                 }
                 if (tool=='T') {
-                    edit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,
-                        std::clamp(pt.x,0L,std::max(0L,tools.screen.right-230)),std::min(pt.y,tools.screen.bottom-32),220,30,win,nullptr,GetModuleHandleW(nullptr),nullptr);
-                    SetWindowSubclass(edit,labelProc,1,0);
+                    labelBox=labelBounds(pt);
+                    if (!labelFont) labelFont=CreateFontW(-tools.px(15),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,
+                        0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
+                    edit=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,
+                        labelBox.left+tools.px(33),labelBox.top+tools.px(7),
+                        labelBox.right-labelBox.left-tools.px(41),tools.px(22),win,nullptr,GetModuleHandleW(nullptr),nullptr);
+                    if (!edit || !SetWindowSubclass(edit,labelProc,1,DWORD_PTR(this))) {
+                        if (edit) DestroyWindow(edit);
+                        edit=nullptr;
+                        notice=tr(L"无法打开标注输入框",L"Could not open text annotation");
+                        InvalidateRect(win,nullptr,FALSE);return;
+                    }
+                    composing=false;
+                    SendMessageW(edit,WM_SETFONT,WPARAM(labelFont),FALSE);
+                    SendMessageW(edit,EM_SETCUEBANNER,TRUE,LPARAM(tr(L"输入文字，回车确认",L"Type text and press Enter")));
                     SendMessageW(edit,EM_SETLIMITTEXT,128,0);
+                    InvalidateRect(win,&labelBox,FALSE);
                     SetFocus(edit);return;
                 }
                 if (marks.size()>=256) {notice=tr(L"请先撤销部分标注",L"Undo some annotations first");return;}
@@ -947,6 +1025,18 @@ struct Capture::Impl {
     }
     void move(POINT pt,bool up) {
         pointer=pt;
+        if (stage==Phase::Countdown || stage==Phase::Recording) {
+            RECT client{};GetClientRect(win,&client);
+            int hit=recordHit(pt,client);
+            if (hit!=hoveredRecordButton) {
+                TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,win,0};
+                TrackMouseEvent(&track);
+                hoveredRecordButton=hit;
+                InvalidateRect(win,nullptr,FALSE);
+            }
+            SetCursor(LoadCursorW(nullptr,hit>=0?IDC_HAND:IDC_ARROW));
+            return;
+        }
         if (!drag) {
             if (stage==Phase::Review || stage==Phase::Select) {
                 int previous=tools.hover;
@@ -1073,7 +1163,8 @@ struct Capture::Impl {
         }
         layout();InvalidateRect(win,nullptr,FALSE);
     }
-    void key(int k) {
+    void key(WORD pressed) {
+        const int k=LOBYTE(pressed);
         if (k==VK_ESCAPE) {
             if (palette) {palette=false;InvalidateRect(win,nullptr,FALSE);}
             else end();
@@ -1094,14 +1185,13 @@ struct Capture::Impl {
             else if (k=='H' || k==VK_F1) {tools.visible=!tools.visible;InvalidateRect(win,nullptr,FALSE);}
             return;
         }
-        auto assigned=stage==Phase::Review?settings.find(chord(k),Scope::Image):0;
+        auto assigned=stage==Phase::Review?settings.find(pressed,Scope::Image):0;
         if (assigned) {
             invoke(assigned==PinCapture?bar::Pin:assigned==CopyCapture?bar::Copy:bar::Text);
             return;
         }
-        bool control=GetKeyState(VK_CONTROL)<0,shift=GetKeyState(VK_SHIFT)<0;
-        if (shift || GetKeyState(VK_MENU)<0) return;
-        if (control) {
+        if (HIBYTE(pressed)&(HOTKEYF_SHIFT|HOTKEYF_ALT)) return;
+        if (HIBYTE(pressed)&HOTKEYF_CONTROL) {
             if (k=='S') invoke(bar::Save);
             else if (k=='T') invoke(bar::Pin);
             else if (k=='C') invoke(bar::Copy);
@@ -1137,6 +1227,15 @@ struct Capture::Impl {
                     break;
                 case WM_DISPLAYCHANGE:
                     p->end(p->tr(L"显示器发生变化，已取消",L"Display changed. Capture cancelled."));return 0;
+                case WM_SETTINGCHANGE:
+                    p->refreshContrast();InvalidateRect(w,nullptr,FALSE);return 0;
+                case WM_CTLCOLOREDIT: {
+                    auto dc=reinterpret_cast<HDC>(wp);
+                    SetTextColor(dc,p->foreground());
+                    SetBkColor(dc,p->paper());
+                    SetDCBrushColor(dc,p->paper());
+                    return reinterpret_cast<LRESULT>(GetStockBrush(DC_BRUSH));
+                }
                 case WM_ERASEBKGND: return 1;
                 case WM_PAINT: {
                     PAINTSTRUCT ps{};
@@ -1162,6 +1261,7 @@ struct Capture::Impl {
                     wchar_t s[129]{};
                     GetWindowTextW(p->edit,s,129);
                     DestroyWindow(p->edit);p->edit=nullptr;
+                    InvalidateRect(w,&p->labelBox,FALSE);
                     SetFocus(w);
                     if (wp==VK_RETURN && s[0]) { p->current.text=s;p->commit(); }
                     return 0;
@@ -1186,7 +1286,7 @@ struct Capture::Impl {
                 case WM_SYSKEYDOWN:
                     if (!p->settings.find(chord(wp),Scope::Image)) break;
                     [[fallthrough]];
-                case WM_KEYDOWN: if (!(lp&(1LL<<30))) p->key(static_cast<int>(wp));return 0;
+                case WM_KEYDOWN: if (!(lp&(1LL<<30))) p->key(chord(wp));return 0;
                 case WM_SETCURSOR:
                     if ((p->stage==Phase::Review || p->stage==Phase::Select) && LOWORD(lp)==HTCLIENT) {
                         POINT at{};GetCursorPos(&at);ScreenToClient(w,&at);p->cursorShape(at);return TRUE;
@@ -1197,6 +1297,12 @@ struct Capture::Impl {
                     return 0;
                 case WM_LBUTTONDOWN: p->click(pt);return 0;
                 case WM_MOUSEMOVE: p->move(pt,false);return 0;
+                case WM_MOUSELEAVE:
+                    if (p->hoveredRecordButton>=0) {
+                        p->hoveredRecordButton=-1;
+                        InvalidateRect(w,nullptr,FALSE);
+                    }
+                    return 0;
                 case WM_MOUSEWHEEL: p->wheel(GET_WHEEL_DELTA_WPARAM(wp));return 0;
                 case WM_LBUTTONUP: p->move(pt,true);return 0;
                 case WM_CAPTURECHANGED:
@@ -1223,13 +1329,22 @@ struct Capture::Impl {
 Capture::Capture()=default;
 Capture::~Capture()=default;
 bool Capture::active() const { return state && state->stage!=Impl::Phase::Idle; }
+bool Capture::recording() const {
+    return state && (state->stage==Impl::Phase::Countdown || state->stage==Impl::Phase::Recording);
+}
+bool Capture::usingMicrophone() const {
+    return recording() && (state->recording.audio==media::Audio::Microphone || state->recording.audio==media::Audio::Both);
+}
 void Capture::cancel() { if (state) state->stop(); }
 bool Capture::start(Mode mode,bool english,std::function<void(const std::wstring&,const std::wstring&)> done) {
+    if (active() || (snapshotOnly && mode!=Mode::Snap)) return false;
     try {
         state=std::make_unique<Impl>();
         state->settings=settings;
-        state->originalWindow=original;
-        state->showOriginal=originalVisible;
+        state->snapshotOnly=snapshotOnly;
+        state->excludeFromRecording=excludeFromRecording;
+        state->originalWindow=snapshotOnly?nullptr:original;
+        state->showOriginal=!snapshotOnly && originalVisible;
         state->base=std::move(imported);
         imported={};
         state->mode=mode;
@@ -1359,6 +1474,83 @@ bool captureLayout() {
 }
 bool testCapture() {
     if (!testWords()) return false;
+    // Keep these fixtures offscreen: neither session starts a capture worker.
+    using Phase=Capture::Impl::Phase;
+    Capture recorder,shot;
+    recorder.state=std::make_unique<Capture::Impl>();
+    recorder.state->bounds={0,0,462,70};
+    if (!recorder.state->createSelector()) return false;
+    const auto controls=recorder.state->win;
+    recorder.state->mode=Mode::Record;
+    recorder.state->stage=Phase::Review;
+    if (recorder.recording()) return false;
+    recorder.state->stage=Phase::Countdown;
+    if (!recorder.recording()) return false;
+    recorder.state->stage=Phase::Recording;
+    if (recorder.usingMicrophone()) return false;
+    recorder.state->recording.audio=media::Audio::Both;
+    if (!recorder.usingMicrophone()) return false;
+    if (recorder.start(Mode::Snap,false,{}) || !recorder.recording()) return false;
+    shot.snapshotOnly=true;
+    if (shot.start(Mode::Record,false,{}) || shot.start(Mode::Scroll,false,{})) return false;
+    shot.state=std::make_unique<Capture::Impl>();
+    auto& side=*shot.state;
+    side.snapshotOnly=true;
+    side.excludeFromRecording=true;
+    side.bounds={0,0,1200,800};
+    if (!side.createSelector() || IsWindowVisible(side.win) || IsWindowVisible(controls)) return false;
+    int ends=0;
+    side.done=[&](const auto&,const auto&){ ++ends; };
+    side.stage=Phase::Select;
+    side.layout();
+    if (side.tools.scroll || side.tools.record || side.tools.canToggle ||
+        !side.tools.button(bar::Copy) || !side.tools.button(bar::Read) || !side.tools.button(bar::Pin)) return false;
+    // Supply unmodified chords directly, independent of the user's keyboard.
+    side.key('R');side.key('S');
+    if (side.mode!=Mode::Snap || side.stage!=Phase::Select) return false;
+    side.stage=Phase::Review;
+    side.layout();
+    if (!side.tools.button('B') || !side.tools.button(bar::Save) || side.tools.button(bar::Movie) ||
+        side.tools.button(bar::Long)) return false;
+    side.key('R');side.key('S');side.key('M');
+    if (side.mode!=Mode::Snap || side.tool!='M' || side.stage!=Phase::Review) return false;
+    SendMessageW(side.win,WM_HOTKEY,Scrolling::cancel,0);
+    SendMessageW(controls,WM_HOTKEY,Scrolling::cancel,0);
+    if (!recorder.recording() || !shot.active() || ends) return false;
+    SendMessageW(side.win,WM_KEYDOWN,VK_ESCAPE,1);
+    if (ends!=1 || shot.active() || !recorder.recording() || !IsWindow(controls) ||
+        recorder.state->finish || recorder.state->paused) return false;
+    if (!side.createSelector()) return false;
+    side.stage=Phase::Select;
+    shot.cancel();
+    if (shot.active() || !recorder.recording()) return false;
+    if (!side.createSelector()) return false;
+    side.stage=Phase::Select;
+    recorder.cancel();
+    if (recorder.active() || IsWindow(controls) || !shot.active() || !IsWindow(side.win)) return false;
+    shot.cancel();
+    std::puts("PASS isolated recording and snapshot selectors, keys, exclusion and independent cancellation");
+    Capture::Impl controlsTest;
+    for (int dpi:{96,120,144,192}) {
+        auto& tools=controlsTest.tools;
+        tools.dpi=dpi;
+        RECT client{0,0,tools.px(462),tools.px(70)};
+        for (int i=0;i<3;++i) {
+            auto b=controlsTest.recordButton(i,client);
+            POINT center{(b.left+b.right)/2,(b.top+b.bottom)/2};
+            controlsTest.stage=Phase::Countdown;
+            if (controlsTest.recordHit(center,client)!=(i==2?2:-1)) return false;
+            controlsTest.stage=Phase::Recording;
+            if (controlsTest.recordHit(center,client)!=i || b.right>client.right || b.bottom>client.bottom) return false;
+        }
+        tools.screen={0,0,640,480};
+        auto box=controlsTest.labelBounds({639,479});
+        if (box.left<0 || box.top<0 || box.bottom!=480 || box.right!=640 ||
+            box.right-box.left!=tools.px(264)) return false;
+    }
+    controlsTest.contrast=true;
+    if (controlsTest.paper()!=GetSysColor(COLOR_WINDOW) || controlsTest.actionFill()!=GetSysColor(COLOR_HIGHLIGHT) ||
+        controlsTest.onPrimary()!=GetSysColor(COLOR_HIGHLIGHTTEXT)) return false;
     for (int dpi:{96,120,144,192}) for (int width:{640,1024,1440,1920}) {
         bar::Bar toolbar;toolbar.dpi=dpi;
         for (bool english:{false,true}) {

@@ -13,7 +13,64 @@ namespace Luobi;
 internal static class NativeMp4
 {
     private const int Fps = 24;
+    internal const int MaxSeconds = 600;
     private static TimeSpan Time(int frame) => TimeSpan.FromTicks(frame * TimeSpan.TicksPerSecond / Fps);
+
+    // The native bridge serializes frame requests. Keep slow driver calls
+    // outside the clock lock so the dispatcher can always pause or stop.
+    internal sealed class Timeline
+    {
+        private readonly Stopwatch clock = new();
+        private bool reading;
+        private TaskCompletionSource? draining;
+        internal TimeSpan Elapsed { get { lock (clock) return clock.Elapsed; } }
+        internal bool Paused { get { lock (clock) return !clock.IsRunning; } }
+        internal Task PauseAsync()
+        {
+            lock (clock)
+            {
+                clock.Stop();
+                if (!reading) return Task.CompletedTask;
+                return (draining ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            }
+        }
+        internal void Resume()
+        {
+            lock (clock)
+            {
+                if (draining != null) return;
+                clock.Start();
+                Monitor.PulseAll(clock);
+            }
+        }
+        internal bool Read(Action capture, CancellationToken token)
+        {
+            while (true)
+            {
+                lock (clock)
+                {
+                    while (!clock.IsRunning && !token.IsCancellationRequested) Monitor.Wait(clock, 50);
+                    if (token.IsCancellationRequested || clock.Elapsed.TotalSeconds >= MaxSeconds) return false;
+                    reading = true;
+                }
+                bool accepted;
+                try { capture(); }
+                finally
+                {
+                    lock (clock)
+                    {
+                        reading = false;
+                        accepted = draining == null;
+                        draining?.TrySetResult();
+                        draining = null;
+                    }
+                }
+                // A pause crossed this read. Never publish its pixels, even if
+                // the user immediately resumes. Overwrite them after resume.
+                if (accepted) return true;
+            }
+        }
+    }
 
     private delegate int SupplyFrame(nint pixels, int size, out long start, out long duration);
 
@@ -25,28 +82,57 @@ internal static class NativeMp4
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern void RtlMoveMemory(nint destination, nint source, nuint bytes);
 
+    // The Windows H.264 encoder can reject widths <= 144, heights <= 48 or sides > 4096
+    // with MF_E_TRANSFORM_TYPE_NOT_SET before it requests a single frame.
+    private static Size ContentSize(Size source)
+    {
+        int edge = Math.Max(source.Width, source.Height);
+        if (edge <= 4096) return source;
+        int Fit(int side) => Math.Max(1, (side * 4096 + edge / 2) / edge);
+        return new Size(Fit(source.Width), Fit(source.Height));
+    }
+
+    internal static Size OutputSize(Size source)
+    {
+        var content = ContentSize(source);
+        return new Size(Math.Max(146, (content.Width + 1) & ~1), Math.Max(50, (content.Height + 1) & ~1));
+    }
+
     internal static async Task<bool> RecordAsync(Rectangle area, string path, CancellationToken token,
-        Action<Graphics, int>? draw = null, Action? firstFrame = null, Func<TimeSpan>? elapsed = null)
+        Action<Graphics, int>? draw = null, Action? firstFrame = null, Func<TimeSpan>? elapsed = null,
+        Func<bool>? discard = null, Timeline? timeline = null)
     {
         if (token.IsCancellationRequested || !RegionRecorder.ValidOutput(path, "mp4") ||
-            area.Width is < 6 or > 8192 || area.Height is < 6 or > 8192 ||
-            (long)area.Width * area.Height > 9_000_000) return false;
+            !CaptureArea.ValidRecording(area)) return false;
         string folder = RegionRecorder.LocalRecordingFolder(Path.GetDirectoryName(path)!);
         path = Path.Combine(folder, Path.GetFileName(path));
         // Normal stop ends the sample stream. Only abort WinRT if the encoder fails to finish.
         using var abort = new CancellationTokenSource();
         using var watchdog = token.Register(() => abort.CancelAfter(TimeSpan.FromSeconds(4)));
         // The capture never reads outside the selected rectangle, even for odd dimensions.
-        int w = (area.Width + 1) & ~1, h = (area.Height + 1) & ~1;
-        var clock = new Stopwatch();
-        elapsed ??= () => clock.Elapsed;
-        using var bitmap = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+        var content = ContentSize(area.Size);
+        var output = OutputSize(area.Size);
+        int w = output.Width, h = output.Height;
+        timeline ??= new Timeline();
+        elapsed ??= () => timeline.Elapsed;
+        using var capture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
+        // Allocate a second canvas only for selections outside the codec limits.
+        using var canvas = content != area.Size || w - content.Width > 1 || h - content.Height > 1
+            ? new Bitmap(Math.Max(146, content.Width), Math.Max(50, content.Height), PixelFormat.Format32bppRgb) : null;
+        var bitmap = canvas ?? capture;
         int frame = 0, slot = 0;
         void Capture()
         {
-            using var graphics = Graphics.FromImage(bitmap);
-            if (draw != null) draw(graphics, frame);
-            else graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
+            using (var graphics = Graphics.FromImage(capture))
+            {
+                if (draw != null) draw(graphics, frame);
+                else graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
+            }
+            if (canvas == null) return;
+            using var fit = Graphics.FromImage(canvas);
+            var target = new Rectangle((canvas.Width - content.Width) / 2, (canvas.Height - content.Height) / 2,
+                content.Width, content.Height);
+            fit.DrawImage(capture, target, 0, 0, area.Width, area.Height, GraphicsUnit.Pixel);
         }
 
         // Windows can take longer to prepare a cold encoder than the user
@@ -54,7 +140,7 @@ internal static class NativeMp4
         // A stop during setup may drain this frame, never take another one.
         token.ThrowIfCancellationRequested();
         Capture();
-        clock.Start();
+        timeline.Resume();
         firstFrame?.Invoke();
         int Supply(nint pixels, int size, out long start, out long duration)
         {
@@ -69,15 +155,22 @@ internal static class NativeMp4
                     // Advance the timeline past missed samples instead of
                     // taking a burst of duplicate frames to catch up.
                     slot = Math.Max(slot, (int)(elapsed().Ticks * Fps / TimeSpan.TicksPerSecond));
-                    if (token.IsCancellationRequested || slot >= 600 * Fps) return 0;
-                    Capture();
+                    if (token.IsCancellationRequested || slot >= MaxSeconds * Fps) return 0;
+                    if (!timeline.Read(Capture, token)) return 0;
                 }
-                var data = bitmap.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, bitmap.PixelFormat);
+                var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, bitmap.PixelFormat);
                 try
                 {
-                    // The Media Foundation RGB source is bottom-up. Read only the selected pixels.
+                    // Bottom-up BGRA. As in native/media/framecopy.h, extend
+                    // odd edges from inside the selection, never from the desktop.
                     for (int y = 0; y < h; y++)
-                        RtlMoveMemory(pixels + (h - 1 - y) * w * 4, data.Scan0 + y * data.Stride, (nuint)(w * 4));
+                    {
+                        nint row = pixels + (h - 1 - y) * w * 4;
+                        nint source = data.Scan0 + Math.Min(y, data.Height - 1) * data.Stride;
+                        RtlMoveMemory(row, source, (nuint)(data.Width * 4));
+                        if (data.Width < w)
+                            Marshal.WriteInt32(row, data.Width * 4, Marshal.ReadInt32(row, (data.Width - 1) * 4));
+                    }
                 }
                 finally { bitmap.UnlockBits(data); }
                 start = Time(slot).Ticks;
@@ -99,7 +192,8 @@ internal static class NativeMp4
             int status = await Task.Run(() => EncodeMp4(temp, w, h, Fps, Supply,
                 abort.Token.WaitHandle.SafeWaitHandle, out created)).ConfigureAwait(false);
             if (status != 0 || abort.IsCancellationRequested || frame == 0) return false;
-            if (!RegionRecorder.LocalRecordingFolder(folder).Equals(folder, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!RegionRecorder.LocalRecordingFolder(folder).Equals(folder, StringComparison.OrdinalIgnoreCase) ||
+                discard?.Invoke() == true) return false;
             try { File.Move(temp, path); }
             catch (IOException) when (File.Exists(path)) { return false; }
             published = true;

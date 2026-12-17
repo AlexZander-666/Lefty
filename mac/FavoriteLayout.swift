@@ -239,6 +239,10 @@ final class FavoriteButton: NSButton {
     private var command: LeftyCommand?
     private var hold: DispatchWorkItem?
     private var began: TimeInterval?
+    private var origin = CGPoint.zero
+    private var modifiers: NSEvent.ModifierFlags = []
+    private var sweeping = false
+    var selectedTool = false { didSet { needsDisplay = true } }
     private static let delay = 0.45
     var trackingIcon: Bool { began != nil }
     var dropTarget = false { didSet { if dropTarget != oldValue { needsDisplay = true } } }
@@ -254,6 +258,15 @@ final class FavoriteButton: NSButton {
     }
 
     override var isFlipped: Bool { region == nil ? super.isFlipped : false }
+    // Workspace icons are momentary commands. Programmatic clicks should
+    // dispatch just like a short mouse press, without toggling NSButton state.
+    override func performClick(_ sender: Any?) {
+        guard desk != nil else { super.performClick(sender); return }
+        guard isEnabled, !isHidden else { return }
+        state = .off
+        sendAction(action, to: target)
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         if let region, !region.contains(point) { return nil }
         return super.hitTest(point)
@@ -261,18 +274,24 @@ final class FavoriteButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let region, let context = NSGraphicsContext.current?.cgContext else {
-            if pressed || draggingTool || dropTarget {
-                style.ink.withAlphaComponent(dropTarget ? 0.25 : draggingTool ? 0.18 : 0.08).setFill()
-                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+            if pressed || draggingTool || dropTarget || selectedTool {
+                style.ink.withAlphaComponent(dropTarget ? 0.25 : selectedTool || draggingTool ? 0.18 : 0.08).setFill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10).fill()
             }
             super.draw(dirtyRect)
+            if selectedTool {
+                style.ink.setStroke()
+                let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
+                border.lineWidth = 1.6
+                border.stroke()
+            }
             return
         }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         context.translateBy(x: -frame.minX, y: -frame.minY)
         region.clip()
-        let tint = pressed || draggingTool ? 0.22 : 0.04 + CGFloat(tag % 4) * 0.025
+        let tint = pressed || draggingTool || selectedTool ? 0.25 : 0.04 + CGFloat(tag % 4) * 0.025
         let fill = style.layer.blended(withFraction: tint, of: style.accent) ?? style.layer
         fill.setFill()
         region.cell.fill()
@@ -286,7 +305,7 @@ final class FavoriteButton: NSButton {
     private func drag(_ event: NSEvent, final: Bool) {
         guard let parent = superview, let command else { return }
         let point = parent.convert(event.locationInWindow, from: nil)
-        guard let region else {
+        guard let region, !selectedTool else {
             desk?.reorder(command, at: point, final: final)
             return
         }
@@ -299,6 +318,7 @@ final class FavoriteButton: NSButton {
         hold?.cancel()
         hold = nil
         began = nil
+        sweeping = false
         draggingTool = false
         pressed = false
         dropTarget = false
@@ -306,6 +326,8 @@ final class FavoriteButton: NSButton {
     }
     private func beginMove() {
         guard trackingIcon, !isHidden, isEnabled else { return }
+        hold?.cancel()
+        hold = nil
         pressed = false
         draggingTool = true
         needsDisplay = true
@@ -313,7 +335,9 @@ final class FavoriteButton: NSButton {
     override func mouseDown(with event: NSEvent) {
         guard let desk else { super.mouseDown(with: event); return }
         guard isEnabled else { return }
-        desk.cancelIconMove()
+        desk.cancelIconMove(clearSelection: false)
+        origin = event.locationInWindow
+        modifiers = event.modifierFlags.intersection([.command, .control, .shift])
         if region != nil && event.modifierFlags.contains(.option) {
             if event.clickCount > 1 { moveTool?(nil, true); return }
             began = event.timestamp
@@ -322,26 +346,48 @@ final class FavoriteButton: NSButton {
         }
         began = event.timestamp
         pressed = true
-        let work = DispatchWorkItem { [weak self] in self?.beginMove() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.trackingIcon, !self.draggingTool, !self.selectedTool,
+                  let command = self.command, command.inMore, let parent = self.superview else { return }
+            if self.region != nil { self.beginMove(); return }
+            self.sweeping = true
+            self.desk?.sweepTools(from: command, at: parent.convert(self.origin, from: nil))
+        }
         hold = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.delay, execute: work)
         needsDisplay = true
     }
+    override func rightMouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let command, let desk, isEnabled {
+            _ = desk.selectTool(command, flags: event.modifierFlags)
+        } else if let menu, isEnabled {
+            cancelPress()
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        } else { super.rightMouseDown(with: event) }
+    }
     override func mouseDragged(with event: NSEvent) {
-        guard let began else { return }
-        if event.timestamp - began >= Self.delay { beginMove() }
+        guard trackingIcon, let command, let parent = superview else { return }
+        if sweeping {
+            desk?.sweepTools(from: command, at: parent.convert(event.locationInWindow, from: nil))
+            return
+        }
+        let point = event.locationInWindow
+        if !draggingTool && hypot(point.x - origin.x, point.y - origin.y) >= 4 { beginMove() }
         if draggingTool { drag(event, final: false) }
-        else if !bounds.contains(convert(event.locationInWindow, from: nil)) { cancelPress() }
     }
     override func mouseUp(with event: NSEvent) {
         guard let began else { return }
-        let moving = draggingTool || event.timestamp - began >= Self.delay
+        let moving = draggingTool
+        let didSweep = sweeping
         cancelPress()
-        guard let parent = superview, !isHidden, isEnabled else { desk?.cancelIconMove(); return }
+        guard let parent = superview, !isHidden, isEnabled, let command else { desk?.cancelIconMove(); return }
+        if didSweep { return }
         if moving {
-            if region == nil || desk?.hasIconPreview == true { drag(event, final: true) }
+            if region == nil || selectedTool || desk?.hasIconPreview == true { drag(event, final: true) }
+            desk?.cancelIconMove()
         } else if hitTest(parent.convert(event.locationInWindow, from: nil)) != nil {
-            sendAction(action, to: target)
+            if desk?.selectTool(command, flags: modifiers) == true || event.timestamp - began >= Self.delay { return }
+            performClick(self)
         }
         guard region != nil else { return }
         spring.play { [weak self] value in

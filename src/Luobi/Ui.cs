@@ -21,7 +21,7 @@ internal static class Ui
         ("Text.Stop", "停止", "Stop"),
         ("Text.Light", "明亮", "Light"),
         ("Text.Dark", "暗黑", "Dark"),
-        ("Text.Ivory", "米白", "Ivory"),
+        ("Text.Ivory", "浅灰", "Gray"),
         ("Text.UndoShape", "撤销更改", "Undo changes"),
         ("Text.Draft", "草稿", "Draft"),
         ("Text.Hint", "写下此刻的想法…", "Write a thought…"),
@@ -101,8 +101,6 @@ internal static class Ui
         ["模拟输入已停止，请核对目标内容。"] = "Typing stopped. Check the target.",
         ["无法核实目标，请选择其他应用中的普通可编辑文本框。"] = "Cannot verify the target. Choose an editable field in another app.",
         ["{simulate} 已被占用，未开始模拟输入。"] = "{simulate} unavailable. Typing did not start.",
-        ["30 秒内点选允许模拟输入的文本框，按 {simulate} 确认。"] = "Within 30 seconds, focus a field that permits typing automation and press {simulate}.",
-        ["正在逐字输入，按 {desk} 停止。"] = "Typing… Press {desk} to stop.",
         ["已取消模拟输入。"] = "Typing cancelled.",
         ["左助   /   使用指南"] = "Lefty   /   Help",
         ["{desk}   显示或收起工作台。左击托盘图标可回到工作台。拖动标题栏可移动窗口。"] = "{desk}   Show or hide the workspace. Click the tray icon to return to it. Drag the title bar to move.",
@@ -116,7 +114,7 @@ internal static class Ui
         ["框选后可置顶贴图、复制原图或识别全文。拖动贴图移动，滚轮缩放，Esc 关闭。"] = "Pin a capture, copy the image or copy all recognized text. Drag the pin to move it, scroll to zoom and press Esc to close.",
         ["双击贴图可缩略或还原。Ctrl+C 复制原图，Ctrl+Shift+C 复制成功后关闭。"] = "Double-click the image to toggle thumbnail view. Ctrl+C copies the original. Ctrl+Shift+C closes the pin after a successful copy.",
         ["搜索会把选中文字或整份草稿交给必应。"] = "Search sends the selection or draft to Bing.",
-        ["退出请右击托盘图标。"] = "Right-click the tray icon to quit.",
+        ["右击左上角标志可恢复托盘图标或退出。"] = "Right-click the top-left logo to restore the tray icon or quit.",
         ["没有匹配的停顿或末段，草稿未变。"] = "No matching pause or phrase. Draft unchanged.",
         ["未找到可替换的词。可以在左侧填写确切原文。"] = "No matches. Enter the exact text on the left.",
         ["仅显示前 30 处，可填写更长的原文缩小范围。"] = "Showing the first 30 matches. Enter more text to narrow the results.",
@@ -220,6 +218,14 @@ internal static class Ui
     {
         internal EditingMenu(TextBox field, bool english)
         {
+            CaptureEditor.StyleMenu(this, Appearance.Default);
+            // The same editor can switch themes while its popup is closed.
+            // Resolve the current brushes when the popup is actually used.
+            Opened += (_, _) =>
+            {
+                foreach (string name in new[] { "Paper", "Ink", "Secondary", "Edge", "Hover" })
+                    if (field.TryFindResource(name) is System.Windows.Media.Brush brush) Resources[name] = brush;
+            };
             // A popup has its own focus scope. Route commands to the original
             // editor so WPF handles selection, undo state and clipboard access.
             void Add(RoutedUICommand command, string zh, string en) =>

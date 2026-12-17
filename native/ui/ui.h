@@ -30,6 +30,8 @@ public:
     void hide();
     HWND window() const;
     HWND editor() const;
+    HWND editor(Page target) const;
+    bool composing() const;
     Page page() const;
     std::wstring text() const;
     void text(const std::wstring&); // Programmatic changes do not call Action::Changed.

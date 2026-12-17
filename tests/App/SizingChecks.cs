@@ -105,13 +105,88 @@ internal static partial class Checks
                 $"More returns to the fitted home layout (gap {gap}, height {home.Height} -> {desk.ActualHeight})");
         }
         // 546 x 264 visible workspace plus the shadow on each side.
-        desk.Shortcuts = map.WithPins(new[] { Feature.Voice, Feature.Scan, Feature.Entry,
-            Feature.Recent, Feature.Desk, Feature.Save, Feature.Appearance });
+        desk.Shortcuts = map;
         desk.UpdateShortcutHints();
         desk.ResizeFrom(Bounds(), "RB", new Vector(574 - width, 292 - height));
         await Settle();
         await CheckHome();
         var normal = desk.Shortcuts;
+        await MoreGestureChecks(desk, Snapshot);
+        // Narrow the workbench with three header rows and a two-row bottom bar.
+        // Keep a separate horizontal drag for widening so a forced height cannot
+        // accidentally become the user's new preferred height.
+        Feature[] topTools = [Feature.FileSearch, Feature.Appearance, Feature.Pin, Feature.StartTyping,
+            Feature.Search, Feature.Shortcuts, Feature.Entry, Feature.Avatar, Feature.Recent];
+        Feature[] bottomTools = [Feature.Voice, Feature.Scan, Feature.Scroll, Feature.Record, Feature.ImageTools,
+            Feature.Save, Feature.VoiceSettings, Feature.Favorites, Feature.Updates, Feature.Tutorial];
+        desk.Shortcuts = KeyMap.Default.WithPins([..topTools, Feature.Simulate, ..bottomTools]) with
+        {
+            HeaderOrder = topTools, HomeOrder = bottomTools, InHeader = topTools.ToDictionary(f => f, _ => true)
+        };
+        desk.UpdateShortcutHints();
+        desk.Editor.Text = "draft";
+        desk.Editor.Select(1,3);
+        desk.ResizeFrom(Bounds(), "RB", new Vector(690 - desk.ActualWidth, 240 - desk.ActualHeight));
+        await Settle();
+        var preferred = Bounds();
+        double previousWidth = desk.MaxWidth;
+        double previousHeight = desk.MaxHeight;
+        try
+        {
+            desk.MaxWidth = 338; // visible 310 DIP plus the window shadow
+            desk.ResizeFrom(preferred, "R", new Vector(-500, 0));
+            await Settle();
+            var last = desk.Favorites.Children.OfType<Button>().Last();
+            double edge = last.TranslatePoint(new Point(0,last.ActualHeight),desk.Shell).Y;
+            Snapshot(desk, "narrow-wrapped-bottom");
+            Expect(desk.Header.ActualHeight >= 95 && desk.Favorites.ActualHeight >= 62 &&
+                desk.Favorites.Children.Count == bottomTools.Length && desk.Viewport.ScrollableHeight < 1 &&
+                desk.FavoriteScroll.ScrollableHeight < 1 && edge <= desk.Shell.ActualHeight - desk.Body.Margin.Bottom + 1 &&
+                desk.Editor.SelectedText == "raf",
+                $"narrow workspace fits both lower rows (header={desk.Header.ActualHeight}, bottom={desk.Favorites.ActualHeight}, " +
+                $"edge={edge}, shell={desk.Shell.ActualHeight}, scroll={desk.Viewport.ScrollableHeight})");
+            // Simulate an extra row of space lost on the final layout pass.
+            // This tests the actual ScrollViewer extent, not the earlier estimate.
+            desk.Viewport.MaxHeight = 240;
+            await Settle();
+            await Settle();
+            Expect(desk.Viewport.ScrollableHeight < 1 &&
+                last.TranslatePoint(new Point(0, last.ActualHeight), desk.Shell).Y <= desk.Shell.ActualHeight,
+                "late viewport constraints cannot leave the last toolbar row clipped");
+
+            desk.MaxHeight = 228;
+            desk.ResizeFrom(Bounds(), "R", new Vector());
+            await Settle();
+            desk.Viewport.ScrollToBottom();
+            desk.FavoriteScroll.ScrollToBottom();
+            await Settle();
+            Expect(desk.ActualHeight <= 228 && desk.Viewport.ScrollableHeight > 0 &&
+                last.TranslatePoint(new Point(0, last.ActualHeight), desk.Shell).Y <= desk.Shell.ActualHeight + 1,
+                "a genuinely short work area keeps the last button reachable by scrolling");
+        }
+        finally
+        {
+            desk.MaxWidth = previousWidth;
+            desk.MaxHeight = previousHeight;
+        }
+        foreach (double narrow in new[] { 356.2, 394.6, 367.8 })
+        {
+            desk.ResizeFrom(Bounds(), "L", new Vector(desk.ActualWidth - narrow, 0));
+            await Settle();
+            Expect(desk.Viewport.ScrollableHeight < 1 && desk.FavoriteScroll.ScrollableHeight < 1 &&
+                desk.DraftBox.ActualHeight >= 47 && desk.Editor.SelectedText == "raf",
+                $"fractional left-edge resize keeps the expanded toolbar visible at {narrow}");
+        }
+        desk.ResizeFrom(Bounds(), "R", new Vector(preferred.Width - desk.ActualWidth, 0));
+        await Settle();
+        Expect(Math.Abs(desk.ActualHeight - preferred.Height) <= 1 && desk.Editor.SelectedText == "raf" &&
+            desk.Viewport.ScrollableHeight < 1,
+            $"widening restores the chosen height after tools unwrap ({preferred.Height} vs {desk.ActualHeight})");
+        desk.Editor.Clear();
+        desk.Shortcuts = normal;
+        desk.UpdateShortcutHints();
+        desk.ResizeFrom(Bounds(), "RB", new Vector(574 - desk.ActualWidth,292 - desk.ActualHeight));
+        await Settle();
         // Exercise the same five-button layout in both builds without relying on a hidden control.
         var layout = Features.TranslationAvailable ? normal : normal with
         {
@@ -127,7 +202,7 @@ internal static partial class Checks
         desk.ResizeFrom(Bounds(), "RB", new Vector(-500, 0));
         await Settle();
         Save(desk, "narrow-buttons");
-        var beforeTyping = Features.TranslationAvailable ? desk.TranslateButton : desk.WebSearch;
+        var beforeTyping = desk.FindName("TranslateButton") as Button ?? desk.WebSearch;
         var toolEnd = beforeTyping.TranslatePoint(new Point(beforeTyping.ActualWidth, 0), desk.Header);
         var simulateStart = desk.Simulate.TranslatePoint(new Point(), desk.Header);
         Expect(desk.BrandName.IsVisible && desk.HomeLogo.IsVisible &&
@@ -158,9 +233,20 @@ internal static partial class Checks
             desk.ApplyAppearance(Appearance.Default with { English = english, Dark = theme == "dark", Ivory = theme == "ivory" });
             await Settle();
             CheckHomeCorner(desk, $"move handle, English={english}, theme={theme}");
-            Expect(desk.TipLabel.Text == (english ? "Tip" : "赏你了"), "Tip follows the workspace language");
-            Expect(desk.TipHeart.Fill is System.Windows.Media.SolidColorBrush { Color: { A: 255, R: > 220, G: < 90, B: < 100 } },
-                "Tip uses a solid red heart in every theme");
+            Expect(!ShowsKey(desk.More, desk.Shortcuts.Hint(Feature.More)) &&
+                !ShowsKey(desk.FoldButton, desk.Shortcuts.Hint(Feature.Desk)) &&
+                desk.More.ToolTip is string moreTip && !moreTip.Contains("Ctrl+") &&
+                desk.FoldButton.ToolTip as string == (english ? "Hide to tray" : "收起到托盘"),
+                "More and Hide remain icon-only in " + theme + (english ? " English" : " Chinese"));
+            Expect(desk.Tip.ToolTip as string == (english ? "Tip" : "赏你了"), "Tip follows the workspace language");
+            Expect(desk.TipHeart.Fill is SolidColorBrush { Color: { A: 255 } } heart &&
+                heart.Color == Color.FromRgb(242,56,79) && desk.Tip.Content == desk.TipHeart,
+                "Tip keeps the original red heart without a text label in every theme");
+            foreach (string key in new[] { "Paper", "Layer", "Ink", "Secondary", "Edge", "Stage", "Accent", "OnAccent" })
+            {
+                var tone = ((SolidColorBrush)desk.Resources[key]).Color;
+                Expect(tone.R == tone.G && tone.G == tone.B, $"neutral {key} in {theme}");
+            }
             if (theme == "light")
             {
                 desk.Editor.Text = "draft";
@@ -202,6 +288,34 @@ internal static partial class Checks
                 Expect(desk.Favorites.ActualHeight < 50, "standard shortcut labels fit on one row");
             await CheckHome(escape: theme == "dark", snapshot: $"more-menu-{(english ? "en" : "zh")}-{theme}");
             Snapshot(desk, $"home-after-more-{(english ? "en" : "zh")}-{theme}");
+            if (theme == "ivory")
+            {
+                desk.Shortcuts = normal.WithPins([]).WithKeys(Feature.FileSearch,
+                    [new(Key.NumPad9, ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift)]);
+                desk.UpdateShortcutHints();
+                await Settle();
+                More();
+                var fullMenu = desk.More.ContextMenu!;
+                fullMenu.MaxHeight = 245;
+                fullMenu.MaxWidth = 390;
+                await Settle();
+                var scroll = (ScrollViewer)fullMenu.Template.FindName("MenuScroll", fullMenu);
+                var rows = fullMenu.Items.OfType<MenuItem>().ToArray();
+                Expect(rows.Select(item => (Feature)item.Tag).SequenceEqual(desk.Shortcuts.MenuFeatures()) &&
+                    scroll.ScrollableHeight > 0 && scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible &&
+                    rows.All(r => r.ActualWidth <= scroll.ViewportWidth + 1),
+                    $"empty favorites keep every menu action in a scrollable 390px popup, English={english}");
+                scroll.ScrollToBottom();
+                await Settle();
+                var last = rows[^1];
+                Expect(scroll.VerticalOffset > 0 && last.TranslatePoint(new Point(0, last.ActualHeight), fullMenu).Y <= fullMenu.ActualHeight + 1,
+                    $"the last menu item can be reached on small screens, English={english}");
+                Snapshot(fullMenu, english ? "more-all-en" : "more-all-zh");
+                fullMenu.IsOpen = false;
+                desk.Shortcuts = normal;
+                desk.UpdateShortcutHints();
+                await Settle();
+            }
         }
         desk.ApplyAppearance(Appearance.Default);
         Expect(desk.DraftBox.ActualHeight <= 52, "empty home fits a short draft");
@@ -296,8 +410,7 @@ internal static partial class Checks
         More();
         await Settle();
         var menu = desk.More.ContextMenu;
-        Expect(menu is { IsOpen: true } && menu.Items.OfType<MenuItem>().Select(item => (Feature)item.Tag)
-            .SequenceEqual(MoreCommands.Where(pins.Enabled)) &&
+        Expect(menu is { IsOpen: true } && menu.Items.OfType<MenuItem>().Single() is { Tag: null, IsEnabled: false } &&
             !desk.Drawer.IsVisible && desk.DefaultBar.IsVisible &&
             desk.ClaySurface.Children.Count == 0 && Bounds().Size == large.Size && desk.Viewport.VerticalOffset == 0,
             "favorites-only More keeps the rectangular draft and standard toolbar in place");

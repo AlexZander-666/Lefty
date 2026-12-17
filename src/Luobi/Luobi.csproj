@@ -7,7 +7,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.3.0</Version>
+    <Version>1.3.7</Version>
     <AssemblyName>Lefty</AssemblyName>
     <Product>左助 · Lefty</Product>
     <Description>左助 · Lefty 双语桌面快写助手</Description>
@@ -17,6 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Luobi.ico" />
+    <Content Include="../../assets/Lefty-pet.lzms" Link="Lefty-pet.lzms"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Tips/Alipay.jpg;Tips/WeChat.png" />
     <Content Include="../../artifacts/lefty-ocr/**/*" Link="LeftyOCR/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
@@ -32,7 +34,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(LeftyLite)' == 'true'">
     <Page Remove="TranslationPreview.xaml" />
-    <Compile Remove="TranslationPreview.xaml.cs;TranslationText.cs;../../tests/App/TranslationSessionChecks.cs;../../tests/App/TranslationPreviewChecks.cs" />
+    <Compile Remove="DeskTranslation.cs;LocalTranslation.cs;TranslationPreview.xaml.cs;TranslationText.cs;../../tests/App/TranslationSessionChecks.cs;../../tests/App/TranslationPreviewChecks.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(LeftyLite)' != 'true'">
     <ProjectReference Include="../Translation/Translation.csproj" />

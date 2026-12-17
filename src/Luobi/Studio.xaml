@@ -16,7 +16,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="box" Background="{TemplateBinding Background}"
+      <Border CornerRadius="8" x:Name="box" Background="{TemplateBinding Background}"
               Padding="{TemplateBinding Padding}" BorderThickness="1">
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
@@ -37,28 +37,28 @@
   <Style x:Key="Glyph" TargetType="Path">
    <Setter Property="Stroke" Value="{DynamicResource Ink}"/>
    <Setter Property="StrokeThickness" Value="1.6"/>
-   <Setter Property="StrokeStartLineCap" Value="Square"/>
-   <Setter Property="StrokeEndLineCap" Value="Square"/>
-   <Setter Property="StrokeLineJoin" Value="Miter"/>
+   <Setter Property="StrokeStartLineCap" Value="Round"/>
+   <Setter Property="StrokeEndLineCap" Value="Round"/>
+   <Setter Property="StrokeLineJoin" Value="Round"/>
    <Setter Property="Width" Value="20"/>
    <Setter Property="Height" Value="20"/>
   </Style>
  </Window.Resources>
 
- <local:PixelFrame Margin="12" BorderThickness="1" BorderBrush="{DynamicResource Ink}"
+ <Border CornerRadius="18" Margin="12" BorderThickness="1" BorderBrush="{DynamicResource Edge}"
          Background="{DynamicResource Paper}" Padding="20,14,20,18">
   <DockPanel>
    <DockPanel DockPanel.Dock="Top" Background="Transparent" MouseLeftButtonDown="DragHeader" Margin="0,0,0,10">
     <Button x:Name="Reset" DockPanel.Dock="Right" Content="{DynamicResource Text.Defaults}" Padding="9,5"
             Click="ResetClick" Foreground="{DynamicResource Subtle}"/>
-    <TextBlock Text="{DynamicResource Text.Appearance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <TextBlock x:Name="AppearanceHeader" FontSize="20" VerticalAlignment="Center" Background="Transparent" Cursor="SizeAll"/>
    </DockPanel>
    <Grid x:Name="Controls" DockPanel.Dock="Bottom" Margin="0,14,0,0">
     <Grid.ColumnDefinitions>
      <ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
     </Grid.ColumnDefinitions>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Border x:Name="Themes" Height="36" Background="{DynamicResource Wash}" Padding="3"
+    <Border CornerRadius="8" x:Name="Themes" Height="36" Background="{DynamicResource Wash}" Padding="3"
             AutomationProperties.Name="{DynamicResource Text.Theme}">
      <UniformGrid Rows="1">
       <Button x:Name="LightMode" Content="{DynamicResource Text.Light}" Padding="2" Click="ModeClick"/>
@@ -66,7 +66,7 @@
       <Button x:Name="IvoryMode" Content="{DynamicResource Text.Ivory}" Padding="2" Click="ModeClick"/>
      </UniformGrid>
     </Border>
-    <Border x:Name="Languages" Grid.Column="2" Height="36" Background="{DynamicResource Wash}" Padding="3"
+    <Border CornerRadius="8" x:Name="Languages" Grid.Column="2" Height="36" Background="{DynamicResource Wash}" Padding="3"
             AutomationProperties.Name="{DynamicResource Text.Language}">
      <UniformGrid Rows="1">
       <Button x:Name="Chinese" Content="{DynamicResource Text.Chinese}" Padding="2" Click="LanguageClick"/>
@@ -79,23 +79,25 @@
              Foreground="{DynamicResource Paper}" IsDefault="True" Click="ApplyClick"/>
     </StackPanel>
    </Grid>
-     <Border x:Name="Preview" Background="{DynamicResource Stage}" Padding="12" IsHitTestVisible="False">
+     <Border CornerRadius="12" x:Name="Preview" Background="{DynamicResource Stage}" Padding="12" IsHitTestVisible="False">
       <Viewbox MaxHeight="150" Stretch="Uniform">
-       <local:PixelFrame BorderBrush="{DynamicResource Ink}" BorderThickness="1" Background="{DynamicResource Paper}">
+       <Border CornerRadius="18" BorderBrush="{DynamicResource Edge}" BorderThickness="1" Background="{DynamicResource Paper}">
          <Grid Width="460" Height="214" Margin="18,8">
           <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Orientation="Horizontal">
-           <Image Width="20" Height="20" Margin="0,0,18,0" Source="{x:Static local:Wordmark.Bolt}"
+           <Image Width="20" Height="20" Margin="0,0,5,0" Source="{x:Static local:Wordmark.Bolt}"
                   RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+           <Rectangle Width="49" Height="21" Margin="0,0,18,0" Fill="{DynamicResource Ink}"
+                      RenderOptions.BitmapScalingMode="NearestNeighbor" OpacityMask="{x:Static local:Wordmark.Mask}"/>
            <Path x:Name="AppearancePreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
            <Path x:Name="PinPreview" Style="{StaticResource Glyph}" Stretch="Uniform" Margin="18,0"/>
-           <Path x:Name="TranslationPreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
           </StackPanel>
           <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal">
-           <Border Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
+           <Border CornerRadius="8" Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
             <Path x:Name="TypingPreview" Style="{StaticResource Glyph}" Stretch="Uniform"/>
            </Border>
-           <Border Background="{DynamicResource Wash}" Padding="10,4" Margin="0,0,14,0">
-            <TextBlock Text="{DynamicResource Text.Tip}" FontWeight="SemiBold"/>
+           <Border CornerRadius="8" Background="{DynamicResource Wash}" Padding="8,4" Margin="0,0,14,0">
+            <Path x:Name="TipPreview" Width="16" Height="16" Fill="{DynamicResource TipRed}" Stroke="{DynamicResource TipRed}" StrokeThickness="1.4"
+                  Data="M8 14C6 12 1 9 1 5.5C1 2 5 0 8 4C11 0 15 2 15 5.5C15 9 10 12 8 14Z"/>
            </Border>
            <Path Style="{StaticResource Glyph}" Data="M4,10 h0.1 M10,10 h0.1 M16,10 h0.1" StrokeThickness="3"/>
            <Path Style="{StaticResource Glyph}" Data="M4,10 L16,10" Margin="18,0,6,0"/>
@@ -106,9 +108,9 @@
            <Path x:Name="CapturePreview" Style="{StaticResource Glyph}" Stretch="Uniform" Margin="18,0"/>
           </StackPanel>
          </Grid>
-       </local:PixelFrame>
+       </Border>
       </Viewbox>
      </Border>
   </DockPanel>
- </local:PixelFrame>
+ </Border>
 </Window>

@@ -94,6 +94,11 @@ internal static partial class Checks
             Expect(AppearanceStore.Save(temp.Settings, AppearanceProfile.Default with { Avatar = options }) &&
                 AppearanceStore.Load(temp.Settings).Avatar.Costume == TypingAvatar.Outfit.Headphones,
                 "outfit selection survives relaunch");
+            int classicWrites = writes;
+            await CheckPetCatalog(pet);
+            Expect(options.Costume == TypingAvatar.Outfit.Headphones && classicWrites == writes &&
+                ReferenceEquals(pet.Content, pet.Figure) && Where() == home,
+                "switching back preserves the classic outfit, saved anchor and settings");
             var rows = Enumerable.Repeat(new string('W',36),30).ToArray();
             var clip = new LeftyClip("sample","示例","Sample",1,[rows]);
             var bundle = new LeftyPack(1,[clip],[clip with { Id = "demo" }]);

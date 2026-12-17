@@ -13,8 +13,8 @@ namespace Luobi;
 // prompt, cancelling it or opening the preference editor never starts a transfer.
 internal sealed class ComponentPrompt : Window
 {
-    internal readonly Button Download = new() { MinWidth = 94, Height = 34 };
-    internal readonly Button Cancel = new() { MinWidth = 82, Height = 34, Margin = new Thickness(0, 0, 8, 0) };
+    internal readonly Button Download = new() { Width = 52, Height = 34 };
+    internal readonly Button Cancel = new() { Width = 42, Height = 34, Margin = new Thickness(0, 0, 8, 0) };
     internal readonly TextBlock Status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 1, Height = 5,
         Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
@@ -39,11 +39,17 @@ internal sealed class ComponentPrompt : Window
         Background = (Brush)Resources["Paper"];
         Foreground = (Brush)Resources["Ink"];
         Title = english ? "Component required" : "缺少组件";
+        CaptureEditor.SetSymbolTitle(this, Feature.SaveImage, Title);
         Status.Text = description;
         Status.FontSize = 14;
         AutomationProperties.SetLiveSetting(Status, AutomationLiveSetting.Polite);
         Cancel.Content = english ? "Cancel" : "取消";
         Download.Content = english ? "Download" : "下载";
+        SymbolButtons.Show(Cancel, "×");
+        SymbolButtons.Show(Download, "↓");
+        if (!SystemParameters.HighContrast) Download.Template = Cancel.Template = Snip.CaptureButtonTemplate;
+        AutomationProperties.SetAcceleratorKey(Cancel, "Esc");
+        AutomationProperties.SetName(progress, english ? "Download progress" : "下载进度");
         Download.Background = progress.Foreground = (Brush)Resources["Accent"];
         Download.Foreground = (Brush)Resources["OnAccent"];
         Cancel.Background = (Brush)Resources["Layer"];
@@ -108,6 +114,7 @@ internal sealed class ComponentPrompt : Window
         Status.Text = english ? "Couldn’t install the component. Check your connection, disk space and folder permissions."
             : "组件安装失败，请检查网络、磁盘空间和目录权限。";
         Download.Content = english ? "Retry" : "重试";
+        SymbolButtons.Show(Download, "↻");
         Download.IsEnabled = true;
     }
 }

@@ -14,6 +14,7 @@ internal static partial class Checks
 {
     private static async System.Threading.Tasks.Task CapturePinChecks(Desk panel)
     {
+        CheckPinCommands((Style)panel.Resources[typeof(Button)]);
         // A 7-pixel RGB row has padding. Mutating the original checks ownership too.
         using (var source = new System.Drawing.Bitmap(7, 6, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
         {
@@ -77,6 +78,10 @@ internal static partial class Checks
             Expect(pin.Picture.ToolTip == null && pin.Grip.ToolTip == null &&
                 AutomationProperties.GetHelpText(pin.Picture).Contains("滚轮"),
                 "pin guidance is available without obscuring the picture");
+            Expect(pin.Toolbar.Children.OfType<Button>().All(button =>
+                button.ToolTip is string { Length: > 0 } && AutomationProperties.GetName(button).Length > 0) &&
+                (pin.CopyImage.ContentTemplate != null || pin.CopyImage.Content is not string caption || caption.Length <= 2),
+                "pinned capture keeps named and discoverable compact zoom, copy and close controls");
             pin.UpdateLayout();
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             var anchor = new Point(pin.Picture.ActualWidth / 2, pin.Picture.ActualHeight / 2);
@@ -108,6 +113,12 @@ internal static partial class Checks
                 "thumbnail fits the compact toolbar and retains full resolution");
             if (snapshots != null) SavePin(pin, "pin-thumbnail");
             var handle = pin.Handle();
+            pin.SetClickThrough(true);
+            Expect(pin.ClickThrough && LaunchSplash.IsPassive(handle) && pin.Opacity <= .65 &&
+                pin.RestoreHint.IsVisible, "click-through pins are passive and explain how to restore them");
+            pin.SetClickThrough(false);
+            Expect(!pin.ClickThrough && !LaunchSplash.IsPassive(handle) && pin.Opacity == 1 &&
+                !pin.RestoreHint.IsVisible && pin.CopyImage.IsVisible, "restoring a pin enables its original controls");
             var work = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
             Expect(Native.GetWindowRect(handle, out var thumb) &&
                 Native.SetWindowPos(handle, 0, work.Right - (thumb.Right - thumb.Left), thumb.Top, 0, 0, 0x15),
@@ -151,6 +162,67 @@ internal static partial class Checks
             panel.ApplyAppearance(Appearance.Default);
             panel.Reveal();
         }
+    }
+
+    private static void CheckPinCommands(Style buttons)
+    {
+        byte[] pixels = { 10, 20, 30, 40, 50, 60 };
+        var image = BitmapSource.Create(3, 2, 96, 96, PixelFormats.Gray8, null, pixels, 3);
+        image.Freeze();
+        var pin = new CapturePin(image, Appearance.Default, buttons, new Size(1280, 720));
+        try
+        {
+            bool Match(params byte[] expected)
+            {
+                var source = (BitmapSource)pin.Picture.Source;
+                var actual = new byte[6];
+                source.CopyPixels(actual, source.PixelWidth, 0);
+                return actual.SequenceEqual(expected);
+            }
+            Expect(pin.HandleKey(Key.R, ModifierKeys.None) && Match(40, 10, 50, 20, 60, 30) &&
+                pin.Picture.Width == 2 && pin.Picture.Height == 3, "pin rotates clockwise without scaling its source");
+            Expect(pin.HandleKey(Key.H, ModifierKeys.None) && Match(10, 40, 20, 50, 30, 60) &&
+                pin.HandleKey(Key.V, ModifierKeys.None) && Match(30, 60, 20, 50, 10, 40),
+                "pin mirrors relative to its displayed axes");
+            pin.ScaleBy(2);
+            pin.ToggleThumbnail();
+            BitmapSource? saved = null;
+            Expect(pin.HandleKey(Key.S, ModifierKeys.Control, save: source => { saved = source; return true; }) &&
+                saved == pin.Picture.Source && saved.PixelWidth == 2 && saved.PixelHeight == 3,
+                "Ctrl+S exports oriented pixels independently of zoom and thumbnail");
+            using (var stream = new MemoryStream())
+            {
+                CaptureFiles.WritePng(stream, saved!);
+                var exported = CapturePin.Decode(stream.ToArray());
+                var actual = new byte[6];
+                exported.CopyPixels(actual, 2, 0);
+                Expect(actual.SequenceEqual(new byte[] { 30, 60, 20, 50, 10, 40 }),
+                    "PNG encode and decode preserves the transformed pixels");
+            }
+            Expect(pin.HandleKey(Key.S, ModifierKeys.Control, save: _ => false) && pin.Picture.Source == saved &&
+                pin.HandleKey(Key.S, ModifierKeys.Control, save: _ => throw new IOException()) && pin.Picture.Source == saved,
+                "cancelled or failed PNG export keeps the pin and its pixels");
+            Expect(pin.HandleKey(Key.D0, ModifierKeys.Control) && pin.Picture.Height == 3 &&
+                pin.Larger.Visibility == Visibility.Visible, "Ctrl+0 exits thumbnail at actual size");
+            Expect(pin.HandleKey(Key.R, ModifierKeys.None) && pin.Picture.Source == image,
+                "inverse orientation restores the exact source object");
+            pin.Configure(Appearance.Default with { English = true, Dark = true });
+            var commands = pin.Frame.ContextMenu.Items.OfType<MenuItem>().ToList();
+            Expect(commands.Any(item => item.InputGestureText == "Ctrl+S" && item.Header.ToString()!.Contains("PNG")) &&
+                commands.Any(item => item.Header.ToString()!.Contains("tray")) &&
+                commands.All(item => !item.Header.ToString()!.Any(c => c >= 0x4e00 && c <= 0x9fff)),
+                "pin commands switch to English, including tray recovery and PNG export");
+            var opacity = commands.Single(item => item.Header.Equals("Opacity"));
+            var level = opacity.Items.OfType<MenuItem>().Single(item => item.Header.Equals("40%"));
+            level.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            pin.ScaleBy(2);
+            commands.Single(item => item.Header.Equals("Fit to screen")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(pin.Opacity == .4 && pin.Picture.Width == 3 && pin.Picture.Height == 2 && pin.Picture.Source == image,
+                "fit and opacity affect only the displayed pin without replacing its full-resolution source");
+        }
+        finally { pin.Close(); }
+        Expect(pin.Picture.Source == null && !pin.HandleKey(Key.R, ModifierKeys.None),
+            "closed pins release the image and cannot regenerate a transformed copy");
     }
 
     private static void SavePin(CapturePin pin, string name)

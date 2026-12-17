@@ -219,6 +219,7 @@ inline std::wstring keyName(WORD key) {
 }
 void fileSearch(HWND owner,bool english);
 void fileSearch(HWND owner,bool english,DWORD theme);
+bool captureShortcutForSettings(WORD key);
 bool checkSettings(HWND owner);
 bool testSearch();
 }

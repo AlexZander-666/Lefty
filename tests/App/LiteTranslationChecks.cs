@@ -12,6 +12,12 @@ internal static partial class Checks
     private static void LiteTranslationChecks()
     {
         const Feature translate = Feature.Translate;
+        Expect(FeatureIcons.For(translate).IsEmpty() &&
+            typeof(Desk).Assembly.GetType("Luobi.TranslationPreview") == null &&
+            typeof(Desk).Assembly.GetType("Luobi.LocalTranslation") == null &&
+            typeof(DesktopSession).GetMethod("RefreshTranslation", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance) == null,
+            "Lite has no translation glyph, preview type, refresh handler or model controller");
         var defaults = KeyMap.Default;
         var usual = new Chord(Key.Q, ModifierKeys.Control);
         var custom = new Chord(Key.F7, ModifierKeys.Alt);
@@ -19,7 +25,8 @@ internal static partial class Checks
             !Features.All.Contains(translate) && !Features.CanPin(translate) &&
             !defaults.Enabled(translate) && !defaults.Pins.Contains(translate) && defaults.Hint(translate) == "",
             "Lite omits translation from its commands and default favorites");
-        Expect(!defaults.Local(KeyScope.Workspace).ContainsKey(usual) &&
+        Expect(defaults.KeysFor(translate).Length == 0 && defaults.WithKeys(Feature.Search,[usual]).Valid &&
+            !defaults.Local(KeyScope.Workspace).ContainsKey(usual) &&
             !defaults.Local(KeyScope.Quick).ContainsKey(usual) &&
             !defaults.Registrations().Any(k => k.Action == translate || k.Hotkey == usual),
             "Lite installs no Ctrl+Q handler in either editor or the shell");

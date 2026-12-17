@@ -14,11 +14,14 @@ struct Capture {
     Settings settings;
     HWND original{};
     bool originalVisible{};
+    bool snapshotOnly{},excludeFromRecording{};
     media::Frame imported;
     Capture();
     ~Capture();
     bool start(Mode,bool english,std::function<void(const std::wstring&,const std::wstring&)> done);
     bool active() const;
+    bool recording() const;
+    bool usingMicrophone() const;
     void cancel();
 };
 bool testCapture();

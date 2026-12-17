@@ -153,7 +153,7 @@ internal static class FfmpegPackage
                         uri.IdnHost is not ("www.gyan.dev" or "gyan.dev" or "github.com" or
                             "release-assets.githubusercontent.com" or "objects.githubusercontent.com")) break;
                     using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-                    request.Headers.UserAgent.ParseAdd("Lefty/1.3");
+                    request.Headers.UserAgent.ParseAdd("Lefty/" + ReleaseClient.CurrentVersion);
                     using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
                         timeout.Token).ConfigureAwait(false);
                     if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or

@@ -12,6 +12,13 @@ namespace Luobi;
 
 internal static class PictureTools
 {
+    // Only the capture frame is UI. Never apply this to image content.
+    internal static Color FrameGray(Color color)
+    {
+        byte tone = (byte)((54 * color.R + 183 * color.G + 19 * color.B + 128) >> 8);
+        return Color.FromArgb(color.A, tone, tone, tone);
+    }
+
     internal static void CheckSize(int width, int height)
     {
         if (width is < 1 or > 32767 || height is < 1 or > 32767 || (long)width * height > 24_000_000)
@@ -46,7 +53,7 @@ internal static class PictureTools
         return result;
     }
 
-    private static Int32Rect Region(BitmapSource source, Rect bounds)
+    internal static Int32Rect Region(BitmapSource source, Rect bounds)
     {
         bounds.Intersect(new Rect(0,0,source.PixelWidth,source.PixelHeight));
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1) throw new InvalidDataException();
@@ -88,6 +95,14 @@ internal static class PictureTools
         finally { Array.Clear(buffer); }
     }
 
+    // DrawingVisual doesn't apply the FrameworkElement scaling property.
+    // Set its visual scaling mode directly so the mosaic stays blocky.
+    private sealed class TileVisual : DrawingVisual
+    {
+        internal TileVisual(bool soft) =>
+            VisualBitmapScalingMode = soft ? BitmapScalingMode.Linear : BitmapScalingMode.NearestNeighbor;
+    }
+
     // Average each tile. Interpolate the smaller image for soft focus or expand
     // with nearest-neighbor sampling for mosaic. Only Mask is meant for redaction.
     internal static BitmapSource Obscure(BitmapSource source, Rect bounds, int step, bool soft)
@@ -124,9 +139,12 @@ internal static class PictureTools
         Array.Clear(strip);
         var small = BitmapSource.Create(cols,rows,96,96,PixelFormats.Bgra32,null,pixels,cols*4);
         small.Freeze();
-        var visual = new DrawingVisual();
-        RenderOptions.SetBitmapScalingMode(visual,soft ? BitmapScalingMode.Linear : BitmapScalingMode.NearestNeighbor);
-        using (var dc = visual.RenderOpen()) dc.DrawImage(small,new Rect(0,0,w,h));
+        var visual = new TileVisual(soft);
+        // A partial tile must be clipped at the edge, not scaled to the same
+        // width as a full tile. Otherwise even a one-pixel remainder can
+        // displace several pixels from every preceding tile.
+        using (var dc = visual.RenderOpen())
+            dc.DrawImage(small,new Rect(0,0,soft ? w : cols*step,soft ? h : rows*step));
         var bitmap = new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
         bitmap.Render(visual);
         bitmap.Freeze();
@@ -138,7 +156,28 @@ internal enum MarkKind { Pen, Arrow, Rectangle, Ellipse, Text, Number, Highlight
 
 internal sealed record CaptureMark(MarkKind Kind, Color Color, double Size, IList<Point> Points, string Text)
 {
-    internal void Draw(DrawingContext dc, bool preview = false)
+    internal double WrapWidth { get; init; }
+    internal bool HasExtent
+    {
+        get
+        {
+            var delta = Points[^1] - Points[0];
+            return Kind switch
+            {
+                MarkKind.Text => !string.IsNullOrWhiteSpace(Text),
+                MarkKind.Pen or MarkKind.Number => true,
+                MarkKind.Arrow => delta.LengthSquared >= 1,
+                _ => Math.Abs(delta.X) >= 1 && Math.Abs(delta.Y) >= 1
+            };
+        }
+    }
+
+    internal static FormattedText LabelText(string text, double size, Brush brush, double width) =>
+        new(text,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
+            new Typeface("Segoe UI, Microsoft YaHei UI"),14+size*2,brush,1)
+            { MaxTextWidth = width, Trimming = TextTrimming.None };
+
+    internal void Draw(DrawingContext dc, bool preview = false, System.Windows.Size canvas = default)
     {
         var a = Points[0];
         var b = Points[^1];
@@ -181,14 +220,21 @@ internal sealed record CaptureMark(MarkKind Kind, Color Color, double Size, ILis
             case MarkKind.Text:
             case MarkKind.Number:
                 bool number = Kind == MarkKind.Number;
-                var text = new FormattedText(Text,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
-                    new Typeface("Segoe UI, Microsoft YaHei UI"),14+Size*2,
-                    number ? new SolidColorBrush(Palette.OnAccent(Color)) : brush,1);
+                var text = LabelText(Text,Size,number ? new SolidColorBrush(Palette.OnAccent(brush.Color)) : brush,
+                    number ? 0 : WrapWidth > 0 ? WrapWidth : Math.Max(1,canvas.Width-10));
                 if (number)
                 {
                     double radius = Math.Max(text.Width,text.Height)*.65;
+                    double Center(double p, double length) => length < 2*radius
+                        ? length/2 : Math.Clamp(p,radius,length-radius);
+                    a = new Point(Center(a.X,canvas.Width),Center(a.Y,canvas.Height));
                     dc.DrawEllipse(brush,null,a,radius,radius);
                     a -= new Vector(text.Width/2,text.Height/2);
+                }
+                else
+                {
+                    a.X = Math.Clamp(a.X,0,Math.Max(0,canvas.Width-text.WidthIncludingTrailingWhitespace));
+                    a.Y = Math.Clamp(a.Y,0,Math.Max(0,canvas.Height-text.Height));
                 }
                 dc.DrawText(text,a);
                 break;
@@ -204,14 +250,30 @@ internal sealed record CaptureMark(MarkKind Kind, Color Color, double Size, ILis
 // into an unbounded sequence of full-size bitmaps.
 internal sealed class CaptureHistory(BitmapSource initial)
 {
-    private sealed record State(BitmapSource Image, CaptureMark[] Marks, int Number);
-    private readonly List<State> states = new() { new(initial,Array.Empty<CaptureMark>(),1) };
+    // Keep the finished glyph runs and paths. Replaying a mouse move or a
+    // later stroke must not format every earlier label again.
+    private sealed record State(BitmapSource Image, Drawing[] Marks, int Number)
+    {
+        internal WeakReference<BitmapSource>? Composite;
+    }
+    private readonly List<State> states = new() { new(initial,[],1) };
     private int index;
     private State Current => states[index];
     internal BitmapSource BaseImage => Current.Image;
     internal void DrawMarks(DrawingContext dc)
     {
-        foreach (var mark in Current.Marks) mark.Draw(dc);
+        foreach (var mark in Current.Marks) dc.DrawDrawing(mark);
+    }
+    private static void Draw(DrawingContext dc, State state)
+    {
+        // Both the full composite and patch sampling use exact 1:1 physical
+        // pixels with integer offsets. Avoid WPF filtering the entire desktop.
+        // This does not affect zoomed previews or vector antialiasing.
+        var group = new DrawingGroup();
+        RenderOptions.SetBitmapScalingMode(group,BitmapScalingMode.NearestNeighbor);
+        using (var image = group.Open()) image.DrawImage(state.Image,new Rect(0,0,state.Image.PixelWidth,state.Image.PixelHeight));
+        dc.DrawDrawing(group);
+        foreach (var mark in state.Marks) dc.DrawDrawing(mark);
     }
     internal bool CanUndo => index > 0;
     internal bool CanRedo => index+1 < states.Count;
@@ -224,46 +286,86 @@ internal sealed class CaptureHistory(BitmapSource initial)
         states.RemoveRange(index+1, states.Count-index-1);
         states.Add(next);
         index++;
-        while (states.Count > 65 || states.Select(s => s.Image).Distinct().Sum(b => (long)b.PixelWidth*b.PixelHeight) > 48_000_000)
+        while (states.Count > 65 || StoredPixels() > 48_000_000)
         {
             states.RemoveAt(0);
             index--;
         }
     }
 
+    private long StoredPixels()
+    {
+        // Successive states share the entire prefix of each vector layer.
+        var seen = new HashSet<BitmapSource>();
+        Drawing[] previous = [];
+        long pixels = 0;
+        foreach (var state in states)
+        {
+            if (seen.Add(state.Image)) pixels += (long)state.Image.PixelWidth*state.Image.PixelHeight;
+            for (int i = previous.Length; i < state.Marks.Length; i++)
+                if (state.Marks[i] is ImageDrawing { ImageSource: BitmapSource patch } && seen.Add(patch))
+                    pixels += (long)patch.PixelWidth*patch.PixelHeight;
+            previous = state.Marks;
+        }
+        return pixels;
+    }
+
     internal void Replace(BitmapSource image)
     {
         PictureTools.CheckSize(image.PixelWidth,image.PixelHeight);
-        Push(new State(image,Array.Empty<CaptureMark>(),NextNumber));
+        Push(new State(image,[],NextNumber));
     }
 
-    internal void Mark(CaptureMark mark)
+    internal bool Mark(CaptureMark mark, bool keepPatch = false)
     {
+        if (!mark.HasExtent) return false;
+        Drawing drawing;
         if (mark.Kind is MarkKind.Mosaic or MarkKind.Blur)
         {
             var bounds = new Rect(mark.Points[0],mark.Points[^1]);
-            var image = Render();
-            var patch = PictureTools.Obscure(image,bounds,6+(int)mark.Size*2,mark.Kind == MarkKind.Blur);
-            Replace(PictureTools.Paint(image.PixelWidth,image.PixelHeight,dc =>
+            var box = PictureTools.Region(BaseImage,bounds);
+            // Sample the existing composite at its original pixel coordinates.
+            // Only the affected rectangle is rendered, including earlier masks.
+            var image = BaseImage;
+            if (Current.Marks.Length != 0)
             {
-                dc.DrawImage(image,new Rect(0,0,image.PixelWidth,image.PixelHeight));
-                dc.DrawImage(patch,new Rect((int)bounds.X,(int)bounds.Y,patch.PixelWidth,patch.PixelHeight));
-            }));
-            return;
+                image = PictureTools.Paint(box.Width,box.Height,dc =>
+                {
+                    dc.PushTransform(new TranslateTransform(-box.X,-box.Y));
+                    Draw(dc,Current);
+                    dc.Pop();
+                });
+                bounds = new Rect(0,0,box.Width,box.Height);
+            }
+            var patch = PictureTools.Obscure(image,bounds,6+(int)mark.Size*2,mark.Kind == MarkKind.Blur);
+            drawing = new ImageDrawing(patch,new Rect(box.X,box.Y,box.Width,box.Height));
         }
-        if (mark.Kind == MarkKind.Pen)
-            mark = mark with { Points = SnowStroke.Filter(mark.Points as Point[] ?? mark.Points.ToArray()) };
-        var marks = Current.Marks.Append(mark).ToArray();
-        if (marks.Length >= 128) Push(new State(Render(Current.Image,marks),Array.Empty<CaptureMark>(),NextNumber + (mark.Kind == MarkKind.Number ? 1 : 0)));
-        else Push(new State(Current.Image,marks,NextNumber + (mark.Kind == MarkKind.Number ? 1 : 0)));
+        else
+        {
+            if (mark.Kind == MarkKind.Pen)
+                mark = mark with { Points = SnowStroke.Filter(mark.Points as Point[] ?? mark.Points.ToArray()) };
+            var group = new DrawingGroup();
+            using (var dc = group.Open()) mark.Draw(dc,canvas:new Size(BaseImage.PixelWidth,BaseImage.PixelHeight));
+            drawing = group;
+        }
+        drawing.Freeze();
+        var next = new State(BaseImage,[..Current.Marks,drawing],NextNumber + (mark.Kind == MarkKind.Number ? 1 : 0));
+        // Keep the standalone editor's flattened base for its raster tools.
+        if (next.Marks.Length >= 128 || drawing is ImageDrawing && (!keepPatch ||
+            next.Marks.OfType<ImageDrawing>().Sum(m => m.Rect.Width*m.Rect.Height) > 24_000_000))
+            next = new State(Render(next),[],next.Number);
+        Push(next);
+        return true;
     }
 
-    internal BitmapSource Render() => Render(Current.Image,Current.Marks);
+    internal BitmapSource Render() => Render(Current);
 
-    private static BitmapSource Render(BitmapSource source, CaptureMark[] marks) =>
-        marks.Length == 0 ? source : PictureTools.Paint(source.PixelWidth,source.PixelHeight,dc =>
-        {
-            dc.DrawImage(source,new Rect(0,0,source.PixelWidth,source.PixelHeight));
-            foreach (var mark in marks) mark.Draw(dc);
-        });
+    private static BitmapSource Render(State state)
+    {
+        if (state.Marks.Length == 0) return state.Image;
+        if (state.Composite?.TryGetTarget(out var cached) == true) return cached;
+        var image = PictureTools.Paint(state.Image.PixelWidth,state.Image.PixelHeight,dc => Draw(dc,state));
+        state.Composite = new(image);
+        return image;
+    }
 }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -95,12 +96,20 @@ internal static partial class Checks
                 editor.Text == "明天见" && editor.SelectedText == "明天" && !preview.IsKeyboardFocusWithin,
                 "late translation cannot overwrite output, focus, selection or draft");
             Snapshot("light");
+            Expect(preview.ToChinese.Content is "中" && preview.ToEnglish.Content is "EN" &&
+                preview.ToChinese.ToolTip is "译为中文" && preview.ToEnglish.ToolTip is "译为英文" &&
+                AutomationProperties.GetName(preview.ToChinese) == "译为中文" &&
+                AutomationProperties.GetName(preview.ToEnglish) == "译为英文",
+                "compact language controls retain their Chinese descriptions");
+            Expect(HasActionIcon(preview.Copy, "⧉"), "the translation copy icon is named");
             failCopy = true;
             Click(preview.Copy);
-            Expect(copied == "" && preview.Copy.Content is "重试复制", "copy failure preserves translation");
+            Expect(copied == "" && preview.Copy.Content is "重试复制" && HasActionIcon(preview.Copy, "↻"),
+                "copy failure preserves translation and presents a retry icon");
             failCopy = false;
             Click(preview.Copy);
-            Expect(copied == preview.Output.Text && preview.Copy.Content is "已复制", "only copy the translation");
+            Expect(copied == preview.Output.Text && preview.Copy.Content is "已复制" && HasActionIcon(preview.Copy, "✓"),
+                "only copy the translation and confirm with a check mark");
 
             Palette.Apply(host, Appearance.Default with { English = true, Dark = true });
             preview.Configure(true, true);
@@ -108,7 +117,10 @@ internal static partial class Checks
             int before = requests.Count;
             await WaitFor(() => requests.Count > before && preview.Copy.IsEnabled, "translate mixed text without a click");
             Expect(requests.Count == before + 1 && requests[^1].English && preview.Targets.IsVisible && !preview.Status.IsVisible &&
-                preview.ToChinese.Content is "To Chinese" && preview.ToEnglish.Content is "To English",
+                preview.ToChinese.Content is "中" && preview.ToEnglish.Content is "EN" &&
+                preview.ToChinese.ToolTip is "To Chinese" && preview.ToEnglish.ToolTip is "To English" &&
+                AutomationProperties.GetName(preview.ToChinese) == "To Chinese" &&
+                AutomationProperties.GetName(preview.ToEnglish) == "To English",
                 "mixed text defaults to English");
             Snapshot("mixed-dark");
             Click(preview.ToChinese);

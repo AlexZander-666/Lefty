@@ -14,11 +14,19 @@ internal partial class Quick : Window
     private const int PageSize = 5;
     internal const int HistoryLimit = 50;
     private readonly List<string> notes = new();
-    private readonly Action<string> copy;
+    private readonly Action<string> copy, saveNote;
     private bool english, dark, closing, composing, confirming;
     private string saveShortcutLabel = KeyMap.Default.Hint(Feature.Save);
     private int index, first, wheelRemainder;
     private KeyMap map = KeyMap.Default;
+    internal Func<Desk?>? Workspace { get; init; }
+    internal event Action<Feature, FeatureEdit>? FeatureEditRequested;
+    internal void SyncNames(KeyMap latest)
+    {
+        map = latest;
+        UpdateTitle();
+        UpdateHelp();
+    }
     private Dictionary<Chord, Feature> commands = KeyMap.Default.Local(KeyScope.Quick);
     private Dictionary<Chord, Feature> historyKeys = KeyMap.Default.Local(KeyScope.History);
     internal void ConfigureKeys(KeyMap value)
@@ -45,11 +53,17 @@ internal partial class Quick : Window
     internal bool HasDraft => Entry.Text.Length > 0 || notes.Count > 0;
     internal int Count => notes.Count;
 
-    internal Quick(Action<string> copy, Appearance? initial = null, KeyMap? shortcuts = null)
+    partial void AddTranslation();
+
+    internal Quick(Action<string> copy, Appearance? initial = null, KeyMap? shortcuts = null,
+        Action<string>? saveNote = null)
     {
         this.copy = copy;
+        this.saveNote = saveNote ?? copy;
         InitializeComponent();
+        AddTranslation();
         Voice.Attach(this, Entry, Mic, () => composing, Error);
+        Voice.CopyText = copy;
         Voice.IsVisibleChanged += (_, _) => { if (!Voice.Active) Failure.Visibility = Visibility.Collapsed; };
         Deactivated += (_, _) => { if (confirming) ResetFeedback(); };
         AllowsTransparency = !SystemAcrylicAvailable();
@@ -77,6 +91,12 @@ internal partial class Quick : Window
         english = style.English;
         dark = style.Dark;
         Palette.Apply(this, style);
+        void Edit(Feature feature, FeatureEdit command) => FeatureEditRequested?.Invoke(feature, command);
+        Mic.ContextMenu = FeatureMenu.Create(style, Feature.Voice, Edit);
+        SaveButton.ContextMenu = FeatureMenu.Create(style, Feature.Save, Edit);
+        Heading.ContextMenu = FeatureMenu.Create(style, Feature.Recent, Edit);
+        ClearRecent.ContextMenu = FeatureMenu.Create(style, Feature.ClearRecent, Edit);
+        Rows.ContextMenu = FeatureMenu.Create(style, Feature.CopyNote, Edit);
         InputMethod.SetPreferredImeState(Entry, english ? InputMethodState.Off : InputMethodState.DoNotCare);
         UpdateTitle();
         Prompt.Text = L("此刻想记下什么？", "What’s on your mind?");
@@ -91,16 +111,19 @@ internal partial class Quick : Window
     private static string WithHint(string label, string keys) => keys.Length == 0 ? label : $"{label}  {keys}";
 
     private void UpdateTitle() => Title = L("左助 · ", "Lefty · ") +
-        Features.Name(Recent.Visibility == Visibility.Visible ? Feature.Recent : Feature.Entry, english);
+        map.Label(Recent.Visibility == Visibility.Visible ? Feature.Recent : Feature.Entry, english);
 
     private void UpdateHelp()
     {
         Voice.Configure(english, map.Hint(Feature.Voice));
         Mic.Visibility = map.Enabled(Feature.Voice) ? Visibility.Visible : Visibility.Collapsed;
         Writing.ColumnDefinitions[1].Width = new GridLength(map.Enabled(Feature.Voice) ? 37 : 0);
-        SaveButton.Content = Features.Name(Feature.Save, english);
+        SaveButton.Content = map.Label(Feature.Save, english);
+        SymbolButtons.Show(SaveButton, "⛁", Features.Description(Feature.Save, english));
+        if (TypingRow.Children[0] is Button stop)
+            SymbolButtons.Show(stop, "■", L("停止模拟输入", "Stop typing"));
         SaveButton.Visibility = map.Enabled(Feature.Save) && SaveShortcutLabel.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        string save = map.Enabled(Feature.Save) ? WithHint(Features.Name(Feature.Save, english), SaveShortcutLabel) : "";
+        string save = map.Enabled(Feature.Save) ? WithHint(map.Label(Feature.Save, english), SaveShortcutLabel) : "";
         Entry.ToolTip = save.Length > 0 ? save : null;
         AutomationProperties.SetHelpText(Entry, save);
         AutomationProperties.SetAcceleratorKey(Entry, SaveShortcutLabel);
@@ -130,6 +153,7 @@ internal partial class Quick : Window
             RefreshRows();
         }
         else Rows.Children.Clear();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
         if (!ShowActivated) return;
         Activate();
@@ -138,13 +162,28 @@ internal partial class Quick : Window
         {
             if (!IsVisible || !IsActive || closing) return;
             if (!IsKeyboardFocusWithin) FocusContent();
-            // Use physical monitor bounds even on mixed-DPI desktops.
-            var area = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
-            if (!Native.GetWindowRect(this.Handle(), out var frame)) return;
-            int x = area.Left + Math.Max(0, area.Width - (frame.Right - frame.Left)) / 2;
-            int y = area.Top + Math.Max(0, area.Height - (frame.Bottom - frame.Top)) / 3;
-            Native.SetWindowPos(this.Handle(), 0, x, y, 0, 0, 0x15);
+            PositionAtPointer(this);
         }));
+    }
+
+    internal static void PositionAtPointer(Window window)
+    {
+        // Use physical monitor bounds even on mixed-DPI desktops.
+        var area = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
+        if (!Native.GetWindowRect(window.Handle(), out var frame)) return;
+        int width = frame.Right - frame.Left, height = frame.Bottom - frame.Top;
+        int x = area.Left + Math.Max(0, area.Width - width) / 2;
+        int y = area.Top + Math.Max(0, area.Height - height) / 3;
+        if (window is Quick quick && quick.Workspace?.Invoke() is { IsVisible: true } desk &&
+            Native.GetWindowRect(desk.Handle(), out var home) &&
+            x < home.Right && x + width > home.Left && y < home.Bottom && y + height > home.Top)
+        {
+            if (home.Top - area.Top >= height) y = home.Top - height;
+            else if (area.Bottom - home.Bottom >= height) y = home.Bottom;
+            else if (area.Right - home.Right >= width) x = home.Right;
+            else if (home.Left - area.Left >= width) x = home.Left - width;
+        }
+        Native.SetWindowPos(window.Handle(), 0, x, y, 0, 0, 0x15);
     }
 
     private void FocusContent()
@@ -171,7 +210,7 @@ internal partial class Quick : Window
         if (modifiers == ModifierKeys.None && key == Key.Escape)
         {
             if (repeat) return true;
-            if (Voice.Cancel()) Entry.Focus();
+            if (Writing.IsVisible && Voice.Cancel()) Entry.Focus();
             else if (confirming) { ResetFeedback(); Recent.Focus(); }
             else if (!CancelTyping()) Hide();
             return true;
@@ -256,8 +295,8 @@ internal partial class Quick : Window
         if (value.Contains('\0')) return L("不支持空字符。", "Null characters are unsupported.");
         // Publish first so a busy clipboard leaves both the draft and history
         // intact. Retrying then makes exactly one history entry.
-        try { copy(value); }
-        catch (Exception) { return L("剪贴板正忙，未保存。", "Clipboard busy. Not saved."); }
+        try { saveNote(value); }
+        catch (Exception) { return L("暂时无法写入剪贴板。\n草稿已保留，请重试。", "Clipboard unavailable.\nDraft kept. Try again."); }
         notes.Insert(0, value);
         Rows.Children.Clear();
         if (notes.Count > HistoryLimit) notes.RemoveAt(HistoryLimit);
@@ -307,10 +346,8 @@ internal partial class Quick : Window
 
     private void RefreshRows()
     {
-        Heading.Text = Features.Name(Feature.Recent, english);
+        FeatureIcons.SetHeading(Heading, Feature.Recent, map.Label(Feature.Recent, english));
         string copyKey = map.Hint(Feature.CopyNote);
-        CopyHint.Text = WithHint(Features.Name(Feature.CopyNote, english), copyKey);
-        CopyHint.Visibility = notes.Count != 0 && copyKey.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetAcceleratorKey(Recent, copyKey);
         ClearRecent.Visibility = notes.Count == 0 || !map.Enabled(Feature.ClearRecent) ? Visibility.Collapsed : Visibility.Visible;
         Position.Text = notes.Count == 0 ? "" : $"{index + 1} / {notes.Count}";
@@ -393,16 +430,17 @@ internal partial class Quick : Window
 
     private void PromptClear()
     {
-        Failure.Visibility = Visibility.Collapsed;
         confirming = true;
+        Error(L("确认清空最近记录？点 ✓ 确认，按 Esc 取消。", "Clear all recent notes? Select ✓ to confirm or press Esc to cancel."));
         UpdateClearHint();
     }
 
     private void UpdateClearHint()
     {
         string key = map.Hint(Feature.ClearRecent);
-        string label = confirming ? L("确认清空", "Clear all notes?") : Features.Name(Feature.ClearRecent, english);
-        ClearRecent.ToolTip = ClearRecent.Content = WithHint(label, key);
+        string label = confirming ? L("确认清空", "Clear all notes?") : map.Label(Feature.ClearRecent, english);
+        ClearRecent.Content = WithHint(label, key);
+        SymbolButtons.Show(ClearRecent, confirming ? "✓" : "🗑");
         AutomationProperties.SetHelpText(ClearRecent, Features.Description(Feature.ClearRecent, english));
         AutomationProperties.SetAcceleratorKey(ClearRecent, key);
     }
@@ -420,14 +458,15 @@ internal partial class Quick : Window
     internal void PrepareForTool()
     {
         CancelTyping();
-        Voice.Cancel();
+        Voice.FinishRecording();
     }
 
     internal void Shutdown()
     {
         if (closing) return;
         closing = true;
-        PrepareForTool();
+        CancelTyping();
+        Voice.Cancel();
         notes.Clear();
         Rows.Children.Clear();
         ClearField();

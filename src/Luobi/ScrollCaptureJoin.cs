@@ -13,6 +13,28 @@ internal static partial class ScrollCapture
 {
     private sealed class OverlapException : InvalidOperationException { }
 
+    // A transient blank frame after the selector closes would otherwise
+    // anchor the entire session to an image with no matchable rows.
+    internal static bool EmptyFrame(BitmapSource frame)
+    {
+        if (frame.Format != PixelFormats.Bgr24 || !frame.IsFrozen) return true;
+        var tile = new Tile(frame);
+        Span<int> low = stackalloc int[] { 255, 255, 255 };
+        Span<int> high = stackalloc int[] { 0, 0, 0 };
+        for (int y = 0; y < frame.PixelHeight; y += tile.Rows)
+        {
+            var row = tile.Read(frame, y, Math.Min(tile.Rows, frame.PixelHeight - y));
+            for (int i = 0; i < row.Length; i += 3)
+            for (int c = 0; c < 3; ++c)
+            {
+                low[c] = Math.Min(low[c], row[i + c]);
+                high[c] = Math.Max(high[c], row[i + c]);
+                if (high[c] >= 10 && high[c] - low[c] > 3) return false;
+            }
+        }
+        return true;
+    }
+
     // Snip.Read always returns an equally sized, frozen Bgr24 frame. Only the last
     // view can overlap the next one. Detach its unique prefix after each match,
     // then assemble all rows once instead of recopying the long image every time.
@@ -24,6 +46,8 @@ internal static partial class ScrollCapture
         private Tile? tailTile, headTile;
         private int[]? hashes, bodyHashes, incomingRows, incomingBody, prefix;
         private Dictionary<int, (int Old, int New)>? hoverAnchors;
+        private Motion? motion;
+        private double fraction;
         internal int Height { get; private set; }
         internal BitmapSource? LatestStrip => strips.Count == 0 ? null : strips[^1];
         internal int LastStart => lastStart;
@@ -71,7 +95,60 @@ internal static partial class ScrollCapture
             while (end > top && bodyHashes[end - 1] == body[end - 1]) end--;
             int minimum = Math.Max(12, height / 8);
             prefix ??= new int[height];
-            if (end == top) throw new OverlapException();
+            int added, seam;
+            double remainder = fraction;
+            try
+            {
+                if (end == top) throw new OverlapException();
+                int overlap;
+                try
+                {
+                    overlap = MatchRows(next, tail, head, same, top, end, minimum, gutter, incoming, body);
+                }
+                catch (OverlapException)
+                {
+                    overlap = MatchPane(last, next, tail, head, ref top, end, minimum, prefix);
+                }
+                if (overlap == 0) return false;
+                added = end - top - overlap;
+                seam = Math.Clamp(lastStart, top, top + overlap - 1);
+            }
+            catch (OverlapException)
+            {
+                // A compositor may resample every glyph. Treat only one
+                // independently verified, forward motion as an advance.
+                motion ??= new Motion(last.PixelWidth, height);
+                (added, seam, remainder) = motion.Align(last, next, tail, head, lastStart, fraction);
+                if (added == 0) return false;
+            }
+            int rows = added + seam - lastStart;
+            if (rows <= 0) throw new OverlapException();
+            PictureTools.CheckSize(next.PixelWidth, Height + added);
+            // Commit only after all checks and the copy succeed. Failed views
+            // must leave the previous image and cached row hashes usable.
+            // The dispatcher may be rendering last. Constructing a writable
+            // crop locks that source through MediaContext startup, while the
+            // renderer can take those locks in the opposite order. Finish
+            // reading the source before creating any new WPF resource.
+            int stride = tail.Stride;
+            var pixels = GC.AllocateUninitializedArray<byte>(checked(rows * stride));
+            last.CopyPixels(new Int32Rect(0, lastStart, last.PixelWidth, rows), pixels, stride, 0);
+            var strip = BitmapSource.Create(last.PixelWidth, rows, 96, 96, PixelFormats.Bgr24, null, pixels, stride);
+            strip.Freeze();
+            strips.Add(strip);
+            lastStart = seam;
+            fraction = remainder;
+            Height += added;
+            (hashes, incomingRows) = (incoming, hashes);
+            (bodyHashes, incomingBody) = (body, bodyHashes);
+            last = next;
+            return true;
+        }
+
+        private int MatchRows(BitmapSource next, Tile tail, Tile head, int same, int top, int end,
+            int minimum, int gutter, int[] incoming, int[] body)
+        {
+            int height = last.PixelHeight;
             int overlap = Locate(hashes.AsSpan(top, end - top), incoming.AsSpan(top, end - top), minimum, prefix);
             bool useGutter = overlap == 0 && gutter > 0;
             if (useGutter) overlap = Locate(bodyHashes.AsSpan(top, end - top), body.AsSpan(top, end - top), minimum, prefix);
@@ -81,11 +158,11 @@ internal static partial class ScrollCapture
                 // A stationary pointer highlights a different list item after
                 // a scroll. A contiguous KMP overlap then cannot span that row.
                 hoverAnchors ??= new(height);
-                int offset = HoverOffset(bodyHashes, body, top, end, minimum, prefix, hoverAnchors);
+                int offset = HoverOffset(bodyHashes!, body, top, end, minimum, prefix!, hoverAnchors);
                 if (offset == 0)
                 {
                     Verify(last, next, tail, head, 0, 0, height, gutter, allowHover: true);
-                    return false;
+                    return 0;
                 }
                 overlap = end - top - offset;
             }
@@ -93,26 +170,14 @@ internal static partial class ScrollCapture
             Verify(last, next, tail, head, top + added, top, overlap, useGutter ? gutter : 0, hover);
             Verify(last, next, tail, head, same, same, top - same, gutter);
             Verify(last, next, tail, head, end, end, height - end, gutter);
-            // One initial header, one final footer. Keep the original height
-            // invariant even if identical blank rows near a bar change the seam.
-            int seam = Math.Clamp(lastStart, top, top + overlap - 1);
-            int rows = added + seam - lastStart;
-            if (rows <= 0) throw new OverlapException();
-            PictureTools.CheckSize(next.PixelWidth, Height + added);
-            // Commit only after all checks and the copy succeed. Failed views
-            // must leave the previous image and cached row hashes usable.
-            strips.Add(PictureTools.Crop(last, new Rect(0, lastStart, last.PixelWidth, rows)));
-            lastStart = seam;
-            Height += added;
-            (hashes, incomingRows) = (incoming, hashes);
-            (bodyHashes, incomingBody) = (body, bodyHashes);
-            last = next;
-            return true;
+            return overlap;
         }
 
         internal BitmapSource Build()
         {
             if (strips.Count == 0) return last;
+            // Allocate a private destination without a source. All source
+            // CopyPixels calls have returned before Unlock touches WPF.
             var result = new WriteableBitmap(last.PixelWidth, Height, 96, 96, last.Format, null);
             result.Lock();
             try
@@ -130,6 +195,82 @@ internal static partial class ScrollCapture
             result.Freeze();
             return result;
         }
+    }
+
+    // Only fall back to a narrower region if every pixel outside it is
+    // stationary at screen coordinates. A clock can change in a small,
+    // separated header band; this alone never advances the reference.
+    private static int MatchPane(BitmapSource before, BitmapSource after, Tile old, Tile next,
+        ref int top, int end, int minimum, int[] prefix)
+    {
+        int height = before.PixelHeight, width = before.PixelWidth;
+        if (height < 80 || width < 96) throw new OverlapException();
+        int left = width, right = 0, changed = 0, last = -1, texture = 0, textureAbove = 0;
+        bool clock = false;
+        for (int y = 0; y < height; y += old.Rows)
+        {
+            int count = Math.Min(old.Rows, height - y);
+            var a = old.Read(before, y, count);
+            var b = next.Read(after, y, count);
+            for (int i = 0; i < count; ++i)
+            {
+                var row = a.Slice(i * old.Stride, old.Stride);
+                var other = b.Slice(i * old.Stride, old.Stride);
+                int start = row.CommonPrefixLength(other) / 3;
+                if (start == width)
+                {
+                    if (i > 0 && !row.SequenceEqual(a.Slice((i - 1) * old.Stride, old.Stride))) ++texture;
+                    continue;
+                }
+                if (changed == 0) textureAbove = texture;
+                if (!clock && changed >= 3 && last < height / 5 && y + i > last + 4 &&
+                    right - left <= width / 3 && right - left >= 6 && right <= width - 4)
+                {
+                    clock = true;
+                    top = y + i;
+                    left = width;
+                    right = changed = 0;
+                }
+                int stop = width;
+                while (stop > start && row.Slice((stop - 1) * 3, 3).SequenceEqual(other.Slice((stop - 1) * 3, 3))) --stop;
+                left = Math.Min(left, start);
+                right = Math.Max(right, stop);
+                ++changed;
+                last = y + i;
+            }
+        }
+        int columns = right - left;
+        if (!clock && texture >= 24 && changed >= 3 && end <= height / 5 && columns >= 6 &&
+            columns <= width / 3 && right <= width - 4) return 0;
+        // Like native/core/scroll.cpp localRefresh, ignore a small animated
+        // patch only on an otherwise byte-identical page. Require distinct
+        // rows on both sides, no scrollbar edits and no matchable pane.
+        int span = last - top + 1;
+        if (!clock && textureAbove >= 12 && texture - textureAbove >= 12 &&
+            changed >= 3 && span >= changed && span <= Math.Min(24,height/4) &&
+            columns is >= 6 and < 40 && columns <= width / 3 && left >= 4 &&
+            right <= width - Math.Min(24,width / 14) && span * columns <= width * height / 20)
+            return 0;
+        if (changed < 16 || columns < 40 || (!clock && columns == width) ||
+            end - top < minimum + 1 || last >= end) throw new OverlapException();
+
+        int offset = left * 3, bytes = columns * 3;
+        var tail = old.HashColumns(before, top, end, offset, bytes);
+        var head = next.HashColumns(after, top, end, offset, bytes);
+        int overlap = Locate(tail, head, minimum, prefix);
+        if (overlap == 0) throw new OverlapException();
+        for (int y = 0; y < overlap; y += old.Rows)
+        {
+            int count = Math.Min(old.Rows, overlap - y);
+            var a = old.Read(before, end - overlap + y, count);
+            var b = next.Read(after, top + y, count);
+            for (int i = 0; i < count; i++)
+            {
+                int x = i * old.Stride + offset;
+                if (!a.Slice(x, bytes).SequenceEqual(b.Slice(x, bytes))) throw new OverlapException();
+            }
+        }
+        return overlap;
     }
 
     private static int HoverOffset(int[] before, int[] after, int top, int end, int minimum, int[] votes,
@@ -407,6 +548,23 @@ internal static partial class ScrollCapture
         {
             source.CopyPixels(new Int32Rect(0, top, source.PixelWidth, count), Bytes, Stride, 0);
             return Bytes.AsSpan(0, count * Stride);
+        }
+
+        internal int[] HashColumns(BitmapSource source, int top, int end, int offset, int bytes)
+        {
+            var result = new int[end - top];
+            for (int y = top; y < end; y += Rows)
+            {
+                int count = Math.Min(Rows, end - y);
+                var pixels = Read(source, y, count);
+                for (int i = 0; i < count; ++i)
+                {
+                    var hash = new HashCode();
+                    hash.AddBytes(pixels.Slice(i * Stride + offset, bytes));
+                    result[y + i - top] = hash.ToHashCode();
+                }
+            }
+            return result;
         }
 
         internal int[] HashRows(BitmapSource source, int start, int count, int gutter = 0, int[]? body = null,

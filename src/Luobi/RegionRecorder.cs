@@ -22,21 +22,73 @@ internal sealed partial class RegionRecorder : Window
     private readonly Appearance style;
     private readonly bool english;
     private readonly Rectangle area;
-    private readonly ComboBox format = new() { ItemsSource = new[] { "MP4", "GIF", "APNG", "WebP" }, SelectedIndex = 0 };
+    private readonly Rectangle desktop = System.Windows.Forms.SystemInformation.VirtualScreen;
+    private readonly Stopwatch sinceStart = new();
+    private string format = "MP4";
     private readonly CheckBox system = new(), mic = new();
-    private readonly StackPanel options = new();
+    private readonly StackPanel options = new() { Margin = new Thickness(0,0,0,10) };
     private readonly TextBlock notice = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 12) };
     private readonly Button action = new() { Padding = new Thickness(14, 7, 14, 7), IsDefault = true };
+    private readonly Button pause = new() { Visibility = Visibility.Collapsed, Focusable = false,
+        Padding = new Thickness(14,7,14,7), Margin = new Thickness(0,0,8,0) };
+    private readonly Button discard = new() { Visibility = Visibility.Collapsed,
+        Padding = new Thickness(10,7,10,7), Margin = new Thickness(8,0,0,0) };
+    private readonly StackPanel confirmation = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0,12,0,0) };
+    private RecordingDecision? recording;
+    private Action? togglePause;
     private CancellationTokenSource? stop;
     private Task<bool>? encoding;
     private bool quitting;
+    private volatile bool displayChanged;
 
     private CaptureFrame? outline;
 
-    internal static void Start(Window owner, Rectangle area, Appearance style)
+    // Only the encoder may publish a staged file. A late click cannot undo
+    // publication or delete an existing destination, even after a timeout.
+    internal sealed class RecordingDecision
+    {
+        private const int Open = 0, Discard = 1, Publishing = 2;
+        private int state;
+        internal bool Discarded => Volatile.Read(ref state) == Discard;
+        internal bool TryDiscard() => Interlocked.CompareExchange(ref state, Discard, Open) == Open;
+        internal bool ShouldDiscard() => Interlocked.CompareExchange(ref state, Publishing, Open) == Discard;
+    }
+
+    internal enum RecordingKey { Ignore, Save, TogglePause, KeepRecording }
+    internal static TimeSpan NativeStopDelay(TimeSpan elapsed, bool paused)
+    {
+        var remaining = TimeSpan.FromSeconds(NativeMp4.MaxSeconds) - elapsed;
+        return remaining <= TimeSpan.Zero ? TimeSpan.Zero : paused ? Timeout.InfiniteTimeSpan : remaining;
+    }
+
+    internal static RecordingKey CommandFor(Key key, bool repeat, bool canPause, bool confirming) =>
+        (key, repeat) switch
+        {
+            (Key.Enter or Key.Escape, false) => confirming ? RecordingKey.KeepRecording : RecordingKey.Save,
+            (Key.Space, false) when canPause && !confirming => RecordingKey.TogglePause,
+            _ => RecordingKey.Ignore
+        };
+
+    internal static (string Extension, bool Loopback, bool Microphone, int Countdown) PlanFor(
+        bool immediate, string selectedFormat, bool systemAudio, bool microphone)
+    {
+        if (immediate) return ("mp4", false, false, 0);
+        bool video = selectedFormat == "MP4";
+        return (selectedFormat.ToLowerInvariant(), video && systemAudio, video && microphone, 3);
+    }
+
+    // A held or double-tapped Enter can cross the selector/recorder window boundary.
+    // Ignore it throughout preparation and briefly after the first frame.
+    internal static bool IgnoreEnter(bool repeat, bool preparing, TimeSpan elapsed) =>
+        repeat || preparing || elapsed < TimeSpan.FromMilliseconds(500);
+
+    private bool ValidArea() => !displayChanged && CaptureArea.ValidRecording(area) &&
+        desktop.Contains(area) && desktop == System.Windows.Forms.SystemInformation.VirtualScreen;
+
+    internal static void Start(Window owner, Rectangle area, Appearance style, bool startRecording = false)
     {
         if (current != null) return;
-        var window = new RegionRecorder(area, style);
+        var window = new RegionRecorder(area, style, startRecording);
         if (new WindowInteropHelper(owner).Handle != 0) window.Owner = owner;
         current = window;
         // Keep the caller suspended until the controls close, without the
@@ -70,7 +122,7 @@ internal sealed partial class RegionRecorder : Window
 
     private string T(string zh, string en) => english ? en : zh;
 
-    private RegionRecorder(Rectangle area, Appearance style)
+    private RegionRecorder(Rectangle area, Appearance style, bool startRecording)
     {
         this.area = area;
         this.style = style;
@@ -79,6 +131,7 @@ internal sealed partial class RegionRecorder : Window
         SetResourceReference(BackgroundProperty, "Paper");
         SetResourceReference(ForegroundProperty, "Ink");
         Title = T("左助 · ", "Lefty · ") + Features.Name(Feature.Record, english);
+        WindowStyle = WindowStyle.None;
         Width = 370;
         SizeToContent = SizeToContent.Height;
         FontSize = 14;
@@ -100,53 +153,82 @@ internal sealed partial class RegionRecorder : Window
         Loaded += (_, _) =>
         {
             Adjust();
-            if (area.Width is < 6 or > 8192 || area.Height is < 6 or > 8192 ||
-                (long)area.Width * area.Height > 9_000_000)
+            if (displayChanged) return;
+            if (!ValidArea())
             {
                 action.IsEnabled = options.IsEnabled = false;
+                notice.Visibility = Visibility.Visible;
                 notice.Text = T("请关闭录屏并改选较小的区域。", "Close the recorder and select a smaller region.");
                 return;
             }
             try
             {
                 outline = CaptureFrame.Show(area);
-                outline.Update(Colors.DeepSkyBlue, T("录屏 · 准备", "Record · Ready"));
+                outline.Update(Colors.White, T("录屏 · 准备", "Record · Ready"));
             }
             catch (Exception)
             {
                 action.IsEnabled = options.IsEnabled = false;
+                notice.Visibility = Visibility.Visible;
                 notice.Text = T("无法安全显示录屏边框，请关闭并在屏幕边缘留出少许空间后重试。",
                     "Cannot safely show the recording frame. Close and retry with a small margin around the selection.");
+                return;
             }
+            if (startRecording) Record(immediate: true);
         };
         SizeChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Adjust));
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Adjust));
+        DockPanel.SetDock(pause, Dock.Left);
+        DockPanel.SetDock(discard, Dock.Right);
+        ActionIcon(discard, "🗑", T("丢弃…", "Discard…"));
+        discard.Click += (_, _) =>
+        {
+            if (stop is { IsCancellationRequested: false } && recording != null)
+                confirmation.Visibility = Visibility.Visible;
+        };
+        // Keep the question inside the excluded recorder HWND. Put the
+        // destructive action opposite the original click to avoid double taps.
+        var confirm = new Button { Padding = new Thickness(10,6,10,6) };
+        var keep = new Button { Padding = confirm.Padding };
+        ActionIcon(confirm, "✓", T("确认丢弃", "Discard recording"));
+        ActionIcon(keep, "↩", T("返回并继续录制", "Go back and keep recording"));
+        confirm.Click += (_, _) =>
+        {
+            if (confirmation.IsVisible && stop is { IsCancellationRequested: false } &&
+                recording?.TryDiscard() == true) RequestStop();
+        };
+        keep.Click += (_, _) => confirmation.Visibility = Visibility.Collapsed;
+        confirmation.Children.Add(new TextBlock
+        {
+            Text = T("停止并丢弃本次录制？无法撤销。", "Stop and discard this recording? This cannot be undone."),
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,8)
+        });
+        DockPanel.SetDock(confirm, Dock.Left);
+        DockPanel.SetDock(keep, Dock.Right);
+        confirmation.Children.Add(new DockPanel { LastChildFill = false, Children = { confirm, keep } });
         Content = new StackPanel
         {
             Margin = new Thickness(18),
-            Children = { options, notice, action }
+            Children = { RecorderHeader(), options, notice, new DockPanel { Children = { pause, discard, action } }, confirmation }
         };
-        options.Children.Add(new TextBlock
-        {
-            Text = $"{area.Width} × {area.Height} px   ·   X {area.X}   Y {area.Y}",
-            FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(0, 0, 0, 12)
-        });
-        var advanced = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-        options.Children.Add(new Expander { Header = T("高级设置", "Advanced"), Content = advanced,
-            Foreground = Foreground });
-        advanced.Children.Add(format);
+        AddFormatOptions();
         system.Content = T("默认设备的全部系统声音", "All sound on the default output");
         mic.Content = T("默认麦克风", "Default microphone");
         foreach (var check in new[] { system, mic })
         {
-            check.SetResourceReference(ForegroundProperty, "Ink");
-            check.Margin = new Thickness(0, 8, 0, 0);
-            advanced.Children.Add(check);
-            check.Click += (_, _) => Explain();
+            StyleOption(check);
+            options.Children.Add(check);
         }
-        action.Content = T("开始录制", "Start recording");
-        format.SelectionChanged += (_, _) => Explain();
-        Explain();
+        ActionIcon(action, "●", T("开始录制", "Start recording"), "Enter");
+        ActionIcon(pause, "Ⅱ", T("暂停", "Pause"), "Space");
+        pause.Click += (_, _) => togglePause?.Invoke();
+        if (startRecording)
+        {
+            options.Visibility = Visibility.Collapsed;
+            notice.Visibility = Visibility.Visible;
+            notice.Text = T("正在准备无声 MP4…", "Preparing silent MP4…");
+        }
+        else UpdateOptions();
         action.Click += (_, _) =>
         {
             if (stop == null) Record();
@@ -160,20 +242,54 @@ internal sealed partial class RegionRecorder : Window
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && !format.IsDropDownOpen)
+            if (e.Key == Key.Enter && stop != null &&
+                IgnoreEnter(e.IsRepeat, !sinceStart.IsRunning, sinceStart.Elapsed))
             {
                 e.Handled = true;
-                Close();
+                return;
             }
+            if (recording != null && e.Key is Key.Enter or Key.Space or Key.Escape)
+            {
+                // Let keyboard users operate focused buttons with Space.
+                if (e.Key == Key.Space && Keyboard.FocusedElement is Button button && button != action) return;
+                e.Handled = true;
+                if (Keyboard.Modifiers != ModifierKeys.None || stop?.IsCancellationRequested != false) return;
+                switch (CommandFor(e.Key, e.IsRepeat, togglePause != null, confirmation.IsVisible))
+                {
+                    case RecordingKey.Save: RequestStop(); break;
+                    case RecordingKey.TogglePause: togglePause?.Invoke(); break;
+                    case RecordingKey.KeepRecording: confirmation.Visibility = Visibility.Collapsed; break;
+                }
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) Close();
+            }
+            else if (e.IsRepeat && e.Key == Key.Enter) e.Handled = true;
         };
     }
 
     private nint ControlMessages(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        // Physical coordinates may now refer to unrelated windows.
+        if (message == 0x007E && !displayChanged && !quitting) // WM_DISPLAYCHANGE
+        {
+            displayChanged = true;
+            pause.IsEnabled = false;
+            discard.Visibility = confirmation.Visibility = Visibility.Collapsed;
+            stop?.Cancel();
+            action.IsEnabled = options.IsEnabled = false;
+            notice.Visibility = Visibility.Visible;
+            notice.Text = T("显示器配置已改变，录制已取消。请关闭并重新选择区域。",
+                "Display changed. Recording cancelled. Close and select the region again.");
+            outline?.Dispose();
+            outline = null;
+        }
         if (message == 0x0232) PlaceControls(true); // WM_EXITSIZEMOVE
         // Start/Stop can be clicked without taking focus from the recorded app.
-        // The title and Advanced controls still allow deliberate keyboard focus.
-        if (message == 0x0021 && (stop != null || action.IsMouseOver)) // WM_MOUSEACTIVATE
+        // The title and format controls still allow deliberate keyboard focus.
+        if (message == 0x0021 && (lParam & 0xffff) == 1 && (stop != null || action.IsMouseOver)) // WM_MOUSEACTIVATE, HTCLIENT
         {
             handled = true;
             return 3; // MA_NOACTIVATE
@@ -192,16 +308,13 @@ internal sealed partial class RegionRecorder : Window
             Native.SetWindowPos(this.Handle(), 0, placed.Left, placed.Top, 0, 0, 0x15);
     }
 
-    private void Explain()
+    private void UpdateOptions()
     {
-        bool video = format.SelectedIndex == 0;
+        if (displayChanged) return;
+        bool video = format == "MP4";
         system.Visibility = mic.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
-        bool native = video && mic.IsChecked != true && system.IsChecked != true;
-        notice.Text = (video ? T("MP4 · 24 帧/秒，最长 10 分钟。", "MP4 · 24 fps, up to 10 minutes. ") :
-            T("无声动图，12 帧/秒，最长 30 秒。", "Silent animation, 12 fps, up to 30 seconds. ")) +
-            (native ? T("无声。", "Silent. ") : T("此选项需要 FFmpeg。", "This option requires FFmpeg. ")) +
-            T("倒计时 3 秒后录制选区内的一切，包括通知。自动保存到视频文件夹下的 Lefty。",
-                "After 3 seconds, everything in the region is recorded, including notifications. Saved in Videos / Lefty.");
+        notice.Text = "";
+        notice.Visibility = Visibility.Collapsed;
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -252,30 +365,41 @@ internal sealed partial class RegionRecorder : Window
 
     private void RequestStop()
     {
-        stop?.Cancel();
+        if (displayChanged || stop is not { IsCancellationRequested: false } session) return;
+        // Between the first read and the dispatcher notification the action
+        // still says Cancel. Do not publish a one-frame movie in that gap.
+        if (discard.Visibility != Visibility.Visible) recording?.TryDiscard();
+        session.Cancel();
+        discard.Visibility = confirmation.Visibility = Visibility.Collapsed;
+        pause.IsEnabled = false;
         action.IsEnabled = false;
-        notice.Text = T("正在结束录制…", "Finishing…");
-        outline?.Update(Colors.Orange, T("正在结束录制…", "Finishing…"));
+        notice.Text = recording?.Discarded == true ? T("正在丢弃录制…", "Discarding…") : T("正在结束录制…", "Finishing…");
+        outline?.Update(Colors.Silver, notice.Text);
     }
 
-    private async void Record()
+    private async void Record(bool immediate = false)
     {
+        if (stop != null || quitting || displayChanged || !IsVisible) return;
         using var session = new CancellationTokenSource();
+        var decision = new RecordingDecision();
+        bool DiscardOutput() => displayChanged || decision.ShouldDiscard();
         bool native = false, locatingFolder = false;
         stop = session;
+        sinceStart.Reset();
+        action.IsDefault = false;
         options.IsEnabled = false;
-        action.Content = T("取消", "Cancel");
+        notice.Visibility = Visibility.Visible;
+        ActionIcon(action, "×", T("取消", "Cancel"), "Esc");
         try
         {
-            if (area.Width < 6 || area.Height < 6 || area.Width > 8192 || area.Height > 8192 ||
-                (long)area.Width * area.Height > 9_000_000)
+            if (displayChanged) return;
+            if (!ValidArea())
                 throw new InvalidOperationException(T("请改选较小的区域。", "Please select a smaller region."));
             // Windows 11 WDA_EXCLUDEFROMCAPTURE, including when recording the entire monitor.
             if (outline == null || !CaptureFrame.Exclude(this.Handle()))
                 throw new InvalidOperationException(T("无法从录屏中排除控制窗。", "Cannot exclude recorder controls from the capture."));
-            var ext = ((string)format.SelectedItem).ToLowerInvariant();
-            bool loopback = ext == "mp4" && system.IsChecked == true;
-            bool microphone = ext == "mp4" && mic.IsChecked == true;
+            var (ext, loopback, microphone, countdown) = PlanFor(immediate, format,
+                system.IsChecked == true, mic.IsChecked == true);
             string? local = ext == "mp4" && !loopback && !microphone ? null :
                 await Task.Run(FeaturePackages.LocalFfmpeg, session.Token);
             var plan = await PrepareEncodingAsync(ext, loopback || microphone, () => local, FindAsync,
@@ -290,33 +414,81 @@ internal sealed partial class RegionRecorder : Window
             locatingFolder = false;
             session.Token.ThrowIfCancellationRequested();
             options.Visibility = Visibility.Collapsed;
-            for (int count = 3; count > 0; count--)
+            for (int count = countdown; count > 0; count--)
             {
                 notice.Text = T($"{count} 秒后录制选区…", $"Recording starts in {count}…");
-                outline?.Update(Colors.Orange, T($"倒计时 {count}", $"Starting in {count}"));
+                outline?.Update(Colors.Silver, T($"倒计时 {count}", $"Starting in {count}"));
                 await Task.Delay(1000, session.Token);
             }
+            // Ensure the selector is gone even without a countdown. Revalidate after
+            // asynchronous setup before any encoder, loopback device or microphone starts.
+            await Task.Run(Snip.FlushDesktop, session.Token);
+            session.Token.ThrowIfCancellationRequested();
+            if (quitting || !IsVisible || !ValidArea() || outline == null || !CaptureFrame.Exclude(this.Handle()))
+                throw new InvalidOperationException(T("无法核实录制区域，请关闭并重新框选。",
+                    "Could not verify the recording region. Close and reselect."));
             string channels = (loopback ? T(" · 系统声", " · System") : "") + (microphone ? T(" · 麦克风", " · Mic") : "");
             var clock = new Stopwatch();
+            var timeline = new NativeMp4.Timeline();
+            bool pausing = false;
             void Tick()
             {
-                string elapsed = clock.Elapsed.ToString(@"mm\:ss");
-                notice.Text = T("● 正在录制   ", "● Recording   ") + elapsed + " · " + format.SelectedItem + channels;
-                outline?.Update(Colors.OrangeRed, T("录制中 · ", "REC · ") + elapsed);
+                string elapsed = (native ? timeline.Elapsed : clock.Elapsed).ToString(@"mm\:ss");
+                if (native && timeline.Paused)
+                {
+                    notice.Text = (pausing ? T("正在暂停…  ", "Pausing…  ") : T("已暂停   ", "Paused   ")) + elapsed;
+                    outline?.Update(Colors.Silver, notice.Text);
+                    return;
+                }
+                notice.Text = T("● 正在录制   ", "● Recording   ") + elapsed + " · " + format + channels;
+                outline?.Update(Colors.White, T("录制中 · ", "REC · ") + elapsed);
+            }
+            async void TogglePause()
+            {
+                if (pausing || session.IsCancellationRequested) return;
+                if (timeline.Paused) timeline.Resume();
+                else
+                {
+                    pausing = true;
+                    pause.IsEnabled = false;
+                    var drained = timeline.PauseAsync();
+                    Tick();
+                    try { await drained.WaitAsync(session.Token); }
+                    catch (OperationCanceledException) { return; }
+                    if (quitting || session != stop || session.IsCancellationRequested || recording != decision) return;
+                    pausing = false;
+                    pause.IsEnabled = true;
+                }
+                // Acknowledged pauses consume no recording time. Keep the
+                // deadline armed while a potentially stuck driver drains.
+                session.CancelAfter(NativeStopDelay(timeline.Elapsed, timeline.Paused));
+                ActionIcon(pause, timeline.Paused ? "▶" : "Ⅱ", timeline.Paused ? T("继续", "Resume") : T("暂停", "Pause"), "Space");
+                Tick();
             }
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             timer.Tick += (_, _) => { if (!session.IsCancellationRequested) Tick(); };
             void Started()
             {
-                if (quitting || session != stop || session.IsCancellationRequested) return;
-                action.Content = T("停止并保存", "Stop and save");
+                if (quitting || session != stop || session.IsCancellationRequested || recording != decision) return;
+                sinceStart.Restart();
+                discard.Visibility = Visibility.Visible;
+                ActionIcon(action, "■", T("停止并保存", "Stop and save"), "Enter / Esc");
+                if (native)
+                {
+                    session.CancelAfter(NativeStopDelay(timeline.Elapsed, timeline.Paused));
+                    ActionIcon(pause, "Ⅱ", T("暂停", "Pause"), "Space");
+                    pause.IsEnabled = true;
+                    pause.Visibility = Visibility.Visible;
+                    togglePause = TogglePause;
+                }
                 clock.Start();
                 Tick();
                 timer.Start();
             }
+            recording = decision;
             if (native) notice.Text = T("正在准备首帧…", "Preparing the first frame…");
             else Started();
-            session.CancelAfter(TimeSpan.FromSeconds(ext == "mp4" ? 600 : 30));
+            session.CancelAfter(TimeSpan.FromSeconds(ext == "mp4" ? NativeMp4.MaxSeconds : 30));
             bool saved;
             try
             {
@@ -327,11 +499,12 @@ internal sealed partial class RegionRecorder : Window
                     if (!LocalRecordingFolder(folder).Equals(folder, StringComparison.OrdinalIgnoreCase) ||
                         !ValidOutput(path, ext)) return false;
                     if (native) return await NativeMp4.RecordAsync(area, path, session.Token,
-                        firstFrame: () => Dispatcher.BeginInvoke(new Action(Started))).ConfigureAwait(false);
-                    bool completed = loopback || microphone
-                        ? await EncodeAudioAsync(plan.Encoder!, area, path, loopback, microphone, session.Token).ConfigureAwait(false)
-                        : await EncodeAsync(Command(plan.Encoder!, area, path, ext, null), null, session.Token).ConfigureAwait(false);
-                    return completed && new FileInfo(path).Length > 0;
+                        firstFrame: () => Dispatcher.BeginInvoke(new Action(Started)), discard: DiscardOutput,
+                        timeline: timeline).ConfigureAwait(false);
+                    return await EncodeStagedAsync(path, temporary => loopback || microphone
+                        ? EncodeAudioAsync(plan.Encoder!, area, temporary, loopback, microphone, session.Token)
+                        : EncodeAsync(StagedCommand(plan.Encoder!, area, temporary, ext, null), null, session.Token),
+                        DiscardOutput).ConfigureAwait(false);
                 });
                 if (native)
                 {
@@ -340,19 +513,30 @@ internal sealed partial class RegionRecorder : Window
                     using var deadline = new CancellationTokenSource();
                     using var registration = session.Token.Register(() => deadline.CancelAfter(TimeSpan.FromSeconds(6)));
                     try { saved = await encoding.WaitAsync(deadline.Token); }
-                    catch (OperationCanceledException) when (deadline.IsCancellationRequested) { saved = false; }
+                    catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+                    {
+                        decision.TryDiscard();
+                        throw new TimeoutException();
+                    }
                 }
                 else saved = await encoding;
             }
-            finally { timer.Stop(); }
+            finally
+            {
+                timer.Stop();
+                togglePause = null;
+                recording = null;
+                action.ToolTip = null;
+                pause.Visibility = discard.Visibility = confirmation.Visibility = Visibility.Collapsed;
+            }
             if (!quitting && saved)
             {
-                outline?.Update(Colors.MediumSpringGreen, T("已保存", "Saved"));
+                outline?.Update(Colors.White, T("已保存", "Saved"));
                 MessageBox.Show(this, T("录制已保存。", "Recording saved.") + Environment.NewLine + path, Title);
                 quitting = true;
                 Close();
             }
-            else if (!quitting) ReportFailure(native);
+            else if (!quitting && !displayChanged && !decision.Discarded) ReportFailure(native);
         }
         catch (OperationCanceledException) { }
         catch (InvalidOperationException e) when (encoding == null && !quitting)
@@ -361,19 +545,34 @@ internal sealed partial class RegionRecorder : Window
         }
         catch (Exception ex)
         {
-            if (!quitting) ReportFailure(native, locatingFolder || ex is IOException or UnauthorizedAccessException, ex.HResult);
+            if (!quitting && !displayChanged)
+            {
+                if (decision.Discarded)
+                    MessageBox.Show(this, T("录制未正常结束。请检查「视频」下的 Lefty 文件夹，可能留有临时文件。",
+                        "Recording did not finish cleanly. Check Videos / Lefty for temporary files."), Title);
+                else ReportFailure(native, locatingFolder || ex is IOException or UnauthorizedAccessException, ex.HResult);
+            }
         }
         finally
         {
             stop = null;
             encoding = null;
-            if (!quitting)
+            // Cancelling a direct start before the first frame should return to
+            // the caller, even if the encoder hasn't acquired its decision yet.
+            bool cancelledStart = immediate && session.IsCancellationRequested && !sinceStart.IsRunning;
+            if (!quitting && !displayChanged && (decision.Discarded || cancelledStart))
+            {
+                quitting = true;
+                Close();
+            }
+            if (!quitting && !displayChanged)
             {
                 options.IsEnabled = action.IsEnabled = true;
                 options.Visibility = Visibility.Visible;
-                action.Content = T("开始录制", "Start recording");
-                outline?.Update(Colors.DeepSkyBlue, T("录屏 · 准备", "Record · Ready"));
-                Explain();
+                action.IsDefault = true;
+                ActionIcon(action, "●", T("开始录制", "Start recording"), "Enter");
+                outline?.Update(Colors.White, T("录屏 · 准备", "Record · Ready"));
+                UpdateOptions();
             }
         }
     }
@@ -381,13 +580,13 @@ internal sealed partial class RegionRecorder : Window
     // Keep the optional NAudio types out of both the native MP4 path and the
     // animation encoder, including their compiler-generated async state machines.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task<bool> EncodeAudioAsync(string encoder, Rectangle area, string path,
+    private static async Task<bool> EncodeAudioAsync(string encoder, Rectangle area, FileStream reservation,
         bool loopback, bool microphone, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var audio = new RegionRecorderAudio();
         audio.Start(loopback, microphone, token);
-        return await EncodeAsync(Command(encoder, area, path, "mp4", audio.Name), audio.FeedAsync, token)
+        return await EncodeAsync(StagedCommand(encoder, area, reservation, "mp4", audio.Name), audio.FeedAsync, token)
             .ConfigureAwait(false);
     }
 

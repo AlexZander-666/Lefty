@@ -81,7 +81,7 @@ internal static partial class Checks
                 "legacy shapes use the standard rectangular workspace");
             Expect(panel.Favorites.Children.OfType<Button>().Take(2).SequenceEqual(
                 new[] { panel.Mic, panel.Scan }) &&
-                panel.TranslateButton.IsVisible == Features.TranslationAvailable && panel.Customize.IsVisible,
+                (panel.FindName("TranslateButton") is Button { IsVisible: true }) == Features.TranslationAvailable && panel.Customize.IsVisible,
                 "active favorites lead the toolbar and legacy pins cannot enable absent tools");
             panel.More.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await panel.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ApplicationIdle);

@@ -7,21 +7,36 @@
  PreviewKeyDown="WindowKey">
  <Window.Resources>
   <ControlTemplate x:Key="MorePopup" TargetType="ContextMenu">
-   <Border BorderThickness="1" Background="{TemplateBinding Background}"
+   <Border CornerRadius="8" BorderThickness="1" Background="{TemplateBinding Background}"
            BorderBrush="{TemplateBinding BorderBrush}" Padding="5">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"><ItemsPresenter/></ScrollViewer>
+    <Grid>
+     <ScrollViewer x:Name="MenuScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                   Focusable="False"><ItemsPresenter/></ScrollViewer>
+     <Border x:Name="Insertion" VerticalAlignment="Top" Height="2" CornerRadius="1"
+             IsHitTestVisible="False" Background="{TemplateBinding Foreground}" Visibility="Collapsed"/>
+    </Grid>
    </Border>
   </ControlTemplate>
   <ControlTemplate x:Key="MoreAction" TargetType="MenuItem">
-   <Border x:Name="Item" Background="Transparent" Padding="10,8">
+   <Grid>
+    <Border CornerRadius="8" x:Name="Item" Background="Transparent" Padding="10,8">
     <DockPanel>
      <ContentPresenter ContentSource="Icon" VerticalAlignment="Center" Margin="0,0,10,0"/>
      <TextBlock x:Name="Shortcut" DockPanel.Dock="Right" VerticalAlignment="Center"
                 Text="{TemplateBinding InputGestureText}" FontSize="12" Opacity=".8" Margin="18,0,0,0"/>
      <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
     </DockPanel>
-   </Border>
+    </Border>
+    <Grid x:Name="Selection" Visibility="Collapsed" IsHitTestVisible="False">
+     <Border CornerRadius="7" Opacity=".10" Background="{TemplateBinding Foreground}"/>
+     <Border Width="3" Margin="2,6,0,6" HorizontalAlignment="Left" CornerRadius="1.5"
+             Background="{TemplateBinding Foreground}"/>
+    </Grid>
+   </Grid>
    <ControlTemplate.Triggers>
+    <Trigger Property="IsChecked" Value="True">
+     <Setter TargetName="Selection" Property="Visibility" Value="Visible"/>
+    </Trigger>
     <Trigger Property="InputGestureText" Value="">
      <Setter TargetName="Shortcut" Property="Visibility" Value="Collapsed"/>
     </Trigger>
@@ -42,13 +57,20 @@
     <Setter.Value>
      <ControlTemplate TargetType="Button">
       <Grid x:Name="box">
-       <Border Background="{TemplateBinding Background}"/>
-       <Border x:Name="highlight" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"
+       <Border CornerRadius="8" Background="{TemplateBinding Background}"/>
+       <Border CornerRadius="8" x:Name="highlight" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"
                Padding="{TemplateBinding Padding}">
         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
        </Border>
+       <Border x:Name="SelectedOutline" CornerRadius="8" BorderBrush="{DynamicResource Accent}"
+               BorderThickness="2" Visibility="Collapsed" IsHitTestVisible="False">
+        <Border Background="{DynamicResource Accent}" Opacity=".15" CornerRadius="6"/>
+       </Border>
       </Grid>
       <ControlTemplate.Triggers>
+       <Trigger Property="Selector.IsSelected" Value="True">
+        <Setter TargetName="SelectedOutline" Property="Visibility" Value="Visible"/>
+       </Trigger>
        <Trigger Property="IsMouseOver" Value="True">
         <Setter TargetName="highlight" Property="Background" Value="{DynamicResource Hover}"/>
         <Setter TargetName="highlight" Property="BorderBrush" Value="{DynamicResource Edge}"/>
@@ -58,7 +80,6 @@
        </Trigger>
        <Trigger Property="IsPressed" Value="True">
         <Setter TargetName="box" Property="Opacity" Value=".72"/>
-        <Setter TargetName="box" Property="RenderTransform"><Setter.Value><TranslateTransform X="1" Y="1"/></Setter.Value></Setter>
        </Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
@@ -83,7 +104,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="TextBox">
-      <Border x:Name="Field" BorderBrush="{DynamicResource Edge}" BorderThickness="{TemplateBinding BorderThickness}"
+      <Border CornerRadius="8" x:Name="Field" BorderBrush="{DynamicResource Edge}" BorderThickness="{TemplateBinding BorderThickness}"
               Background="{TemplateBinding Background}">
        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
       </Border>
@@ -99,9 +120,9 @@
   <Style TargetType="Path">
    <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
    <Setter Property="StrokeThickness" Value="1.55"/>
-   <Setter Property="StrokeStartLineCap" Value="Square"/>
-   <Setter Property="StrokeEndLineCap" Value="Square"/>
-   <Setter Property="StrokeLineJoin" Value="Miter"/>
+   <Setter Property="StrokeStartLineCap" Value="Round"/>
+   <Setter Property="StrokeEndLineCap" Value="Round"/>
+   <Setter Property="StrokeLineJoin" Value="Round"/>
    <Setter Property="Height" Value="20"/>
    <Setter Property="Width" Value="20"/>
    <Setter Property="VerticalAlignment" Value="Center"/>
@@ -109,18 +130,16 @@
  </Window.Resources>
  <Grid Margin="14">
   <Grid x:Name="Shell" MouseLeftButtonDown="HeaderDrag">
-   <local:PixelFrame x:Name="Surface" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Ink}" BorderThickness="1">
-   </local:PixelFrame>
+   <Border CornerRadius="18" x:Name="Surface" Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"/>
    <Path x:Name="OutlineEdge" Style="{x:Null}" Stroke="{DynamicResource Edge}" StrokeThickness="2" IsHitTestVisible="False"/>
    <Canvas x:Name="ClaySurface"/>
    <ScrollViewer x:Name="Viewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-    <StackPanel x:Name="Body" Margin="18,13,18,16">
+    <StackPanel x:Name="Body" Margin="18,13,18,16" Background="Transparent">
      <local:HomeHeaderPanel x:Name="Header" Background="Transparent">
       <Border x:Name="BrandSpace" Width="96" Height="36"/>
       <Button x:Name="FindFilesButton" Click="FindFilesClick"/>
       <Button x:Name="Customize" Content="{DynamicResource Text.Customize}" Click="CustomizeClick" ToolTip="{DynamicResource Text.Customize}"/>
       <Button x:Name="Pin" Click="PinClick" Content="{DynamicResource Text.Pinned}"/>
-      <Button x:Name="TranslateButton" Click="TranslateClick"/>
       <Button x:Name="FoldButton" DockPanel.Dock="Right" Click="FoldClick" ToolTip="{DynamicResource Text.HideHint}" AutomationProperties.Name="{DynamicResource Text.Hide}" Padding="7,5">
        <Path Data="M4,10 L16,10"/>
       </Button>
@@ -132,7 +151,7 @@
               ToolTip="{DynamicResource Text.SimulateHint}" Padding="10,4" Margin="4,0,1,0" Background="{DynamicResource Layer}"/>
      </local:HomeHeaderPanel>
      <Grid x:Name="DraftBox" Margin="3,13,3,14">
-      <Border Background="{DynamicResource Layer}" BorderThickness="1,1,0,0" BorderBrush="{DynamicResource Edge}"
+      <Border CornerRadius="12" Background="{DynamicResource Layer}" BorderThickness="1" BorderBrush="{DynamicResource Edge}"
               Margin="-6,-6,-6,-6" IsHitTestVisible="False"/>
       <TextBlock x:Name="Hint" Text="{DynamicResource Text.Hint}" FontSize="18" Foreground="{DynamicResource Secondary}" Margin="2,3" IsHitTestVisible="False"/>
       <TextBox x:Name="Editor" Background="Transparent" BorderThickness="0" Padding="0,3"
@@ -140,9 +159,8 @@
         FontSize="18" MinHeight="32" VerticalScrollBarVisibility="Auto"
         TextChanged="DraftChanged" SelectionChanged="SelectionChanged" UndoLimit="100"/>
      </Grid>
-     <local:TranslationPreview x:Name="Translation" Margin="3,0,3,12"/>
      <local:DictationBar x:Name="Voice" Margin="3,0,3,10"/>
-     <Border x:Name="Drawer" Visibility="Collapsed" Background="{DynamicResource Layer}" Margin="0,0,0,12" Padding="10">
+     <Border CornerRadius="12" x:Name="Drawer" Visibility="Collapsed" Background="{DynamicResource Layer}" Margin="0,0,0,12" Padding="10">
       <StackPanel>
        <Grid>
         <Button HorizontalAlignment="Left" Padding="5,2" MinHeight="26" Click="DismissClick" AutomationProperties.Name="{DynamicResource Text.Close}">
@@ -209,24 +227,9 @@
           </Style.Triggers>
          </Style>
         </UniformGrid.Resources>
-        <Button x:Name="SelectOcrAll" Click="SelectOcrAllClick" AutomationProperties.AcceleratorKey="Ctrl+A">
-         <StackPanel>
-          <Path Data="M2,5 L4,7 L7,3 M2,12 L4,14 L7,10 M10,5 H18 M10,12 H18 M3,18 H18"/>
-          <TextBlock x:Name="SelectOcrLabel" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-         </StackPanel>
-        </Button>
-        <Button x:Name="InsertSelection" Click="InsertSelectionClick" AutomationProperties.AcceleratorKey="Enter">
-         <StackPanel>
-          <Path Data="M11,4 L16,9 L11,14 M16,9 H7 Q3,9 3,14 V17"/>
-          <TextBlock x:Name="InsertOcrLabel" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-         </StackPanel>
-        </Button>
-        <Button x:Name="CopySelection" Click="CopySelectionClick" AutomationProperties.AcceleratorKey="Ctrl+C">
-         <StackPanel>
-          <Path Data="M8,7 H16 Q18,7 18,9 V16 Q18,18 16,18 H9 Q7,18 7,16 V8 Z M4,13 H3 Q2,13 2,11 V4 Q2,2 4,2 H11 Q13,2 13,4 V5"/>
-          <TextBlock x:Name="CopyOcrLabel" HorizontalAlignment="Center" Margin="0,4,0,0"/>
-         </StackPanel>
-        </Button>
+        <Button x:Name="SelectOcrAll" Click="SelectOcrAllClick" AutomationProperties.AcceleratorKey="Ctrl+A"/>
+        <Button x:Name="InsertSelection" Click="InsertSelectionClick" AutomationProperties.AcceleratorKey="Enter"/>
+        <Button x:Name="CopySelection" Click="CopySelectionClick" AutomationProperties.AcceleratorKey="Ctrl+C"/>
        </UniformGrid>
       </StackPanel>
      </Border>
@@ -235,10 +238,10 @@
       <TextBlock x:Name="Destination" Margin="2,0,4,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
      </DockPanel>
      <DockPanel x:Name="TypingRow" Visibility="Collapsed" Margin="3,0,0,7">
-      <Button DockPanel.Dock="Right" Content="{DynamicResource Text.Stop}" Click="CancelTypingClick" Background="{DynamicResource Layer}"/>
+      <Button x:Name="StopTyping" DockPanel.Dock="Right" Content="{DynamicResource Text.Stop}" Click="CancelTypingClick" Background="{DynamicResource Layer}"/>
       <TextBlock x:Name="TypingGuide" TextWrapping="Wrap" VerticalAlignment="Center" Margin="2,0,6,0"/>
      </DockPanel>
-     <Border x:Name="Feedback" Background="{DynamicResource Layer}" Margin="3,0,3,8"
+     <Border CornerRadius="8" x:Name="Feedback" Background="{DynamicResource Layer}" Margin="3,0,3,8"
              Visibility="{Binding Visibility, ElementName=Status}">
       <DockPanel>
        <Button DockPanel.Dock="Right" Click="DismissStatus" Padding="6,4" AutomationProperties.Name="{DynamicResource Text.Dismiss}">
@@ -251,7 +254,7 @@
      <DockPanel x:Name="DefaultBar">
       <ScrollViewer x:Name="FavoriteScroll" VerticalAlignment="Center" HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto" Focusable="False">
-       <WrapPanel x:Name="Favorites"/>
+       <WrapPanel x:Name="Favorites" Background="Transparent"/>
       </ScrollViewer>
       <Button x:Name="Mic" Click="MicClick" Padding="7,5" Margin="0,0,3,0">
        <Path Data="M7,5 A3,3 0 0 1 13,5 V9 A3,3 0 0 1 7,9 Z M4,9 A6,6 0 0 0 16,9 M10,15 V18 M7,18 H13"/>
@@ -279,14 +282,10 @@
    </StackPanel>
    <DockPanel x:Name="CornerButtons" HorizontalAlignment="Right" VerticalAlignment="Top" LastChildFill="False"
               Margin="0,13,18,0" Background="{DynamicResource Paper}">
-    <Button x:Name="Tip" DockPanel.Dock="Right" Click="TipClick" Background="{DynamicResource Layer}"
-            Padding="8,4" Margin="0,0,4,0" AutomationProperties.Name="{DynamicResource Text.Tip}">
-     <StackPanel Orientation="Horizontal">
-      <Path x:Name="TipHeart" Width="16" Height="16" Fill="#F2384F" Stroke="#F2384F" StrokeThickness="1.4" Margin="0,0,4,0"
-            RenderOptions.EdgeMode="Aliased" StrokeLineJoin="Miter"
-            Data="M3 2H6V4H10V2H13V4H15V8H13V10H11V12H9V14H7V12H5V10H3V8H1V4H3Z"/>
-      <TextBlock x:Name="TipLabel" Text="{DynamicResource Text.Tip}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-     </StackPanel>
+    <Button x:Name="Tip" DockPanel.Dock="Right" Click="TipClick" Background="{DynamicResource Layer}" MinWidth="40"
+            Padding="8,4" Margin="0,0,4,0" ToolTip="{DynamicResource Text.Tip}" AutomationProperties.Name="{DynamicResource Text.Tip}">
+      <Path x:Name="TipHeart" Width="16" Height="16" Fill="{DynamicResource TipRed}" Stroke="{DynamicResource TipRed}" StrokeThickness="1.4"
+            Data="M8 14C6 12 1 9 1 5.5C1 2 5 0 8 4C11 0 15 2 15 5.5C15 9 10 12 8 14Z"/>
     </Button>
    </DockPanel>
    <Grid x:Name="SizeHandles">
@@ -316,7 +315,7 @@
      <Thumb.Template>
       <ControlTemplate TargetType="Thumb">
        <Grid Background="Transparent">
-        <Path x:Name="Lines" Style="{x:Null}" Data="M2 11H4V8H7V5H10V2 M8 11H10V9" Stroke="{DynamicResource Secondary}"
+        <Path x:Name="Lines" Style="{x:Null}" Data="M2 11L11 2 M8 11L11 8" Stroke="{DynamicResource Secondary}"
               StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity=".62"/>
        </Grid>
        <ControlTemplate.Triggers>

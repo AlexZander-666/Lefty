@@ -181,8 +181,12 @@ internal partial class TranslationPreview : UserControl
         Targets.Visibility = mixed ? Visibility.Visible : Visibility.Collapsed;
         Direction.Visibility = mixed ? Visibility.Collapsed : Visibility.Visible;
         Direction.Text = targetEnglish == true ? L("中文 → 英文", "Chinese → English") : L("英文 → 中文", "English → Chinese");
-        ToChinese.Content = L("译为中文", "To Chinese");
-        ToEnglish.Content = L("译为英文", "To English");
+        ToChinese.Content = "中";
+        ToEnglish.Content = "EN";
+        ToChinese.ToolTip = L("译为中文", "To Chinese");
+        ToEnglish.ToolTip = L("译为英文", "To English");
+        AutomationProperties.SetName(ToChinese, (string)ToChinese.ToolTip);
+        AutomationProperties.SetName(ToEnglish, (string)ToEnglish.ToolTip);
         ToChinese.SetResourceReference(BackgroundProperty, targetEnglish == false ? "Paper" : "Layer");
         ToEnglish.SetResourceReference(BackgroundProperty, targetEnglish == true ? "Paper" : "Layer");
         Dismiss.ToolTip = L("关闭翻译", "Turn off translation");
@@ -195,13 +199,19 @@ internal partial class TranslationPreview : UserControl
             Stage.CopyFailed => L("重试复制", "Retry copy"),
             _ => L("复制译文", "Copy")
         };
-        Copy.ToolTip = stage switch
+        var help = stage switch
         {
             Stage.Failed => L("重新翻译", "Retry translation"),
             Stage.CopyFailed => L("复制失败，请重试。", "Could not copy. Try again."),
+            Stage.Copied => L("已复制译文", "Translation copied"),
             _ => L("复制译文", "Copy translation")
         };
-        AutomationProperties.SetName(Copy, (string)Copy.ToolTip);
+        SymbolButtons.Show(Copy, stage switch
+        {
+            Stage.Failed or Stage.CopyFailed => "↻",
+            Stage.Copied => "✓",
+            _ => "⧉"
+        }, help);
         Copy.IsEnabled = ready || stage == Stage.Failed;
         Output.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         Status.Visibility = stage is Stage.Translating or Stage.Failed ? Visibility.Visible : Visibility.Collapsed;

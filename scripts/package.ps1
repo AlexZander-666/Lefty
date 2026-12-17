@@ -64,16 +64,28 @@ function Assert-LeftyLitePublish([string]$Folder) {
     }
 }
 
-function Find-LuobiDesktopRuntime([string]$Dotnet) {
-    $roots = @((Split-Path -Parent $Dotnet), $env:DOTNET_ROOT_X64, "$env:ProgramW6432\dotnet")
-    foreach ($candidate in ($roots | Where-Object { $_ } | Select-Object -Unique)) {
-        $hostExe = Join-Path $candidate 'dotnet.exe'
-        if (!(Test-Path -LiteralPath $hostExe -PathType Leaf)) { continue }
-        $installed = & $hostExe --list-runtimes
-        if ($LASTEXITCODE -eq 0 -and ($installed -match '^Microsoft\.WindowsDesktop\.App 8\.0\.\d+ ') -and
-            ($installed -match '^Microsoft\.NETCore\.App 8\.0\.\d+ ')) { return $candidate }
+function Assert-LeftyDesktopRuntime([string]$Folder) {
+    # Reject a framework-dependent publish before a developer's installed runtime can mask it.
+    foreach ($file in 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll', 'System.Private.CoreLib.dll',
+        'WindowsBase.dll', 'PresentationCore.dll', 'PresentationFramework.dll', 'wpfgfx_cor3.dll',
+        'System.Windows.Forms.dll', 'docs/licenses/NETCore-LICENSE.txt',
+        'docs/licenses/NETCore-THIRD-PARTY-NOTICES.txt', 'docs/licenses/WindowsDesktop-LICENSE.txt') {
+        if (!(Test-Path -LiteralPath (Join-Path $Folder $file) -PathType Leaf)) {
+            throw "Missing bundled desktop runtime component or notice: $file"
+        }
     }
-    throw 'Lite self-test requires .NET 8 Desktop Runtime (x64). See https://dotnet.microsoft.com/download/dotnet/8.0'
+    $options = (Get-Content -LiteralPath (Join-Path $Folder 'Lefty.runtimeconfig.json') -Raw -Encoding UTF8 | ConvertFrom-Json).runtimeOptions
+    $deps = Get-Content -LiteralPath (Join-Path $Folder 'Lefty.deps.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($options.framework -or $options.frameworks -or $deps.runtimeTarget.name -notmatch '/win-x64$') {
+        throw 'Expected a self-contained Windows x64 application.'
+    }
+    foreach ($name in 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App') {
+        $framework = $options.includedFrameworks | Where-Object { $_.name -eq $name }
+        if ($framework.version -notmatch '^8\.0\.\d+$' -or
+            $deps.libraries.PSObject.Properties.Name -notcontains "runtimepack.$name.Runtime.win-x64/$($framework.version)") {
+            throw "Missing or mismatched bundled .NET 8 runtime: $name"
+        }
+    }
 }
 
 function Test-LuobiExtractedFiles([string]$Published, [string]$Extracted) {
@@ -125,14 +137,14 @@ function Install-LuobiBundle([string]$Stage, [string]$Dist, [string[]]$Items) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$name = 'Lefty-v1.3-win-x64'
+$version = ([xml](Get-Content -LiteralPath (Join-Path $root 'src/Luobi/Luobi.csproj') -Raw)).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Lefty version.' }
+$name = "Lefty-v$version-win-x64"
 $checksum = "$name.sha256"
 if ($Lite) {
     $name += '-lite'
     $checksum = "$name.sha256"
 }
-$selfContained = (!$Lite).ToString().ToLowerInvariant()
-$oldRoot = $env:DOTNET_ROOT_X64
 $dist = Join-Path $root 'dist'
 if ($SideBySide -or $PSBoundParameters.ContainsKey('BundleFolder')) {
     if ($LocalTrial) { throw 'LocalTrial already publishes to a separate directory.' }
@@ -152,7 +164,7 @@ $archive = Join-Path $stage "$name.zip"
 $check = Join-Path $stage 'unpacked'
 $stageCreated = $false
 if ($LocalTrial) {
-    if ($Lite) { throw 'LocalTrial includes its own runtime.' }
+    if ($Lite) { throw 'LocalTrial requires the full edition.' }
     $name = 'Lefty-Capture-Windows-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
     $publish = Join-Path $root "artifacts\$name"
 }
@@ -160,9 +172,8 @@ if ($LocalTrial) {
 Push-Location -LiteralPath $root
 try {
     $dotnet = Find-LuobiDotnet
-    if ($Lite) { $env:DOTNET_ROOT_X64 = Find-LuobiDesktopRuntime $dotnet }
-    else { & "$PSScriptRoot/prepare-translation.ps1" }
-    $guides = @('README.md', 'mac/README.md')
+    if (!$Lite) { & "$PSScriptRoot/prepare-translation.ps1" }
+    $guides = @('README.md', 'LICENSE.md', 'mac/README.md')
     foreach ($guide in $guides) {
         if (!(Test-Path -LiteralPath $guide -PathType Leaf)) { throw "Missing $guide." }
     }
@@ -179,16 +190,15 @@ try {
     }
     Invoke-LuobiDotnet $dotnet "1/3 Publish $name" @(
         'publish', 'src/Luobi/Luobi.csproj', '-c', 'Release', '-r', 'win-x64',
-        '--self-contained', $selfContained, '-o', $publish, '-p:PublishSingleFile=false',
+        '--self-contained', 'true', '-o', $publish, '-p:PublishSingleFile=false',
         "-p:LeftyLite=$($Lite.ToString().ToLowerInvariant())",
         '-p:DebugType=None', '-p:DebugSymbols=false', '-p:CopyOutputSymbolsToPublishDirectory=false'
     )
-    foreach ($file in 'Lefty.exe', 'Lefty.dll', 'Lefty.runtimeconfig.json', 'Lefty.deps.json', 'Lefty.Windows.dll') {
+    foreach ($file in 'Lefty.exe', 'Lefty.dll', 'Lefty.runtimeconfig.json', 'Lefty.deps.json', 'Lefty.Windows.dll', 'Lefty-pet.lzms') {
         if (!(Test-Path -LiteralPath (Join-Path $publish $file) -PathType Leaf)) {
             throw "Incomplete publish. Missing $file."
         }
     }
-    $bundled = Test-Path -LiteralPath (Join-Path $publish 'coreclr.dll') -PathType Leaf
     if ($Lite) {
         Assert-LeftyLitePublish $publish
     } else {
@@ -208,7 +218,6 @@ try {
         Convert-LeftyVocabulary "$publish/Translation/en-zh" 'a71cfb46798e3d8350b183b16018ab276216583eebb07bc625de78cbb1afebab'
         & (Join-Path $PSScriptRoot 'compress-vocabulary.ps1') -ModelRoot (Join-Path $publish 'Translation')
     }
-    if ($bundled -eq [bool]$Lite) { throw "Incorrect runtime packaging for $name." }
     foreach ($projection in 'Lefty.Windows.dll', 'NAudio.Core.dll', 'NAudio.Wasapi.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $publish $projection))) { throw "Missing Windows MP4 runtime: $projection" }
     }
@@ -224,41 +233,18 @@ try {
         Copy-Item -LiteralPath $guide -Destination $target
     }
     if ($Lite) {
-        # Explorer may not discover a private SDK under %USERPROFILE%. Keep
-        # normal registered installs and explicit host settings in precedence.
-        @(
-            '@echo off'
-            'setlocal EnableExtensions DisableDelayedExpansion'
-            'if defined DOTNET_ROOT_X64 goto launch'
-            'if defined DOTNET_ROOT goto launch'
-            'for /d %%V in ("%ProgramW6432%\dotnet\shared\Microsoft.WindowsDesktop.App\8.0.*") do if exist "%%~fV\PresentationFramework.dll" goto launch'
-            'set "runtime=%USERPROFILE%\.dotnet"'
-            'if not exist "%runtime%\dotnet.exe" goto launch'
-            'for /d %%V in ("%runtime%\shared\Microsoft.WindowsDesktop.App\8.0.*") do ('
-            '    if exist "%%~fV\PresentationFramework.dll" if exist "%runtime%\shared\Microsoft.NETCore.App\%%~nxV\coreclr.dll" if exist "%runtime%\host\fxr\%%~nxV\hostfxr.dll" set "DOTNET_ROOT_X64=%runtime%"'
-            ')'
-            ':launch'
-            'if /i "%~1"=="--self-test" goto check'
-            'start "" "%~dp0Lefty.exe"'
-            'exit /b %ERRORLEVEL%'
-            ':check'
-            '"%~dp0Lefty.exe" --self-test --startup-only'
-            'exit /b %ERRORLEVEL%'
-        ) | Set-Content -LiteralPath (Join-Path $publish 'Start-Lefty.cmd') -Encoding Ascii
         @(
             'Lefty Lite - Windows x64'
+            'Extract the entire ZIP, keep all files together and double-click Lefty.exe.'
+            'The .NET 8 Desktop Runtime is included. No separate runtime installation is needed.'
             'This edition does not include translation, translation models or the ONNX runtime.'
-            'Requires the Microsoft .NET 8 Desktop Runtime (x64).'
-            'https://dotnet.microsoft.com/en-us/download/dotnet/8.0'
-            'Extract the entire ZIP, keep all files together and double-click Start-Lefty.cmd.'
-            'The launcher can also use a local .NET 8 Desktop runtime in %USERPROFILE%\.dotnet.'
-            'With a system-wide Desktop Runtime installation, you can open Lefty.exe directly.'
-            'For offline translation and a bundled .NET runtime, use Lefty-v1.3-win-x64.zip.'
+            "For offline translation, use Lefty-v$version-win-x64.zip."
         ) | Set-Content -LiteralPath (Join-Path $publish 'README-LITE.txt') -Encoding Ascii
     }
     $docs = New-Item -Path (Join-Path $publish 'docs') -ItemType Directory -Force
     Copy-Item -LiteralPath 'docs/licenses' -Destination $docs.FullName -Recurse
     Get-ChildItem -LiteralPath 'docs' -File -Filter '*.md' | Copy-Item -Destination $docs.FullName
+    Assert-LeftyDesktopRuntime $publish
     $embeddedPacks = Get-ChildItem -LiteralPath $publish -File -Recurse | Where-Object {
         $_.Name -match '(?i)\.gguf$|^crispasr[.-]|^pinyin(\.gz)?$|^PinyinIME-NOTICE\.txt$'
     }
@@ -300,7 +286,7 @@ try {
         return
     }
     # Exercise the exact staged build before creating any archive. This includes
-    # isolated uninstall workers, first-use MP4 encoding and scroll stitching.
+    # first-use MP4 encoding, the capture selector and scroll stitching.
     Write-Host '==> 2/3 Run integration checks before ZIP, then verify extraction and startup'
     Push-Location -LiteralPath $publish
     try {
@@ -320,16 +306,22 @@ try {
             !(Get-ChildItem -LiteralPath 'docs/licenses' -Recurse -File)) {
             throw 'The extracted ZIP is missing the README or third-party notices.'
         }
-        $options = (Get-Content -LiteralPath 'Lefty.runtimeconfig.json' -Raw -Encoding UTF8 | ConvertFrom-Json).runtimeOptions
-        $deps = Get-Content -LiteralPath 'Lefty.deps.json' -Raw -Encoding UTF8 | ConvertFrom-Json
-        $frameworks = if ($Lite) { $options.frameworks } else { $options.includedFrameworks }
-        if (!($frameworks | Where-Object { $_.name -eq 'Microsoft.WindowsDesktop.App' -and $_.version -match '^8\.0\.' }) -or
-            $deps.runtimeTarget.name -notmatch '/win-x64$') {
-            throw 'Unexpected framework or architecture in the extracted application metadata.'
+        Assert-LeftyDesktopRuntime $extracted
+        # Never point the startup test at the SDK used for publishing. The
+        # test also checks the paths of the loaded CoreCLR and WPF binaries.
+        $oldRoot = $env:DOTNET_ROOT
+        $oldRoot64 = $env:DOTNET_ROOT_X64
+        try {
+            $empty = New-Item -ItemType Directory -Path (Join-Path $stage 'empty-runtime')
+            $env:DOTNET_ROOT = $env:DOTNET_ROOT_X64 = $empty.FullName
+            Write-Host 'Startup check with both DOTNET_ROOT and DOTNET_ROOT_X64 pointing to an empty directory.'
+            & '.\Lefty.exe' --self-test --startup-only | Write-Output
+            if ($LASTEXITCODE -ne 0) { throw "Packaged startup check failed (exit $LASTEXITCODE)." }
         }
-        # Piping the GUI executable waits for it and forwards its test output.
-        & '.\Lefty.exe' --self-test --startup-only | Write-Output
-        if ($LASTEXITCODE -ne 0) { throw "Packaged startup check failed (exit $LASTEXITCODE)." }
+        finally {
+            $env:DOTNET_ROOT = $oldRoot
+            $env:DOTNET_ROOT_X64 = $oldRoot64
+        }
     }
     finally { Pop-Location }
 
@@ -340,7 +332,6 @@ try {
     Write-Host "Verified $dist/$name.zip  SHA256 $hash"
 }
 finally {
-    if ($Lite) { $env:DOTNET_ROOT_X64 = $oldRoot }
     Pop-Location
     if ($stageCreated -and (Test-Path -LiteralPath $stage)) {
         $actual = (Resolve-Path -LiteralPath $stage).ProviderPath

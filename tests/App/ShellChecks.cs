@@ -15,8 +15,58 @@ namespace Luobi;
 
 internal static partial class Checks
 {
+    private static void TrayRecoveryChecks()
+    {
+        bool ready = false, exists = false;
+        int adds = 0, deletes = 0, calls = 0;
+        var registration = new TrayRegistration(op =>
+        {
+            calls++;
+            if (op == TrayOperation.Delete) { deletes++; return true; }
+            if (op == TrayOperation.Modify) return ready && exists;
+            adds++;
+            return exists = ready;
+        }, () => exists);
+        registration.Refresh();
+        Expect(!registration.Registered && registration.Delay == 250, "shell refuses icon during logon");
+        registration.Refresh();
+        Expect(!registration.Registered && registration.Delay == 500, "second failure backs off");
+        for (int i = 0; i < 9; i++) registration.Refresh();
+        Expect(registration.Delay == 8000, "bounded tray retry interval");
+        ready = true;
+        registration.Refresh();
+        int installed = adds;
+        registration.Refresh();
+        Expect(registration.Registered && registration.Delay == 0 && installed == adds,
+            "duplicate TaskbarCreated modifies the existing icon");
+        int healthy = calls;
+        registration.Check();
+        Expect(healthy == calls, "the health check leaves an existing or folded icon alone");
+        exists = false;
+        registration.Check();
+        Expect(registration.Registered && exists && adds == installed + 1, "lost icon is registered again without a broadcast");
+        ready = false;
+        registration.Refresh();
+        registration.Dispose();
+        int stopped = calls;
+        registration.Check();
+        registration.Refresh();
+        registration.Dispose();
+        Expect(!registration.Registered && registration.Delay == 0 && deletes == 1 && calls == stopped,
+            "late retry cannot resurrect the tray after exit");
+    }
+
     internal static async Task Startup(DesktopSession session)
     {
+        var root = AppContext.BaseDirectory;
+        if (File.Exists(Path.Combine(root, "coreclr.dll")))
+        {
+            bool Local(string file) => string.Equals(file,Path.Combine(root,Path.GetFileName(file)),StringComparison.OrdinalIgnoreCase);
+            using var process = Process.GetCurrentProcess();
+            Expect(Local(typeof(object).Assembly.Location) && Local(typeof(Window).Assembly.Location) &&
+                process.Modules.Cast<ProcessModule>().Any(m => m.ModuleName.Equals("coreclr.dll", StringComparison.OrdinalIgnoreCase) && Local(m.FileName)),
+                "the extracted app loads CoreCLR, CoreLib and WPF from its own directory");
+        }
         // Launch animation is checked independently of shortcuts held by other apps.
         session.Start(showConflictDialog: false);
         Expect(Application.Current.MainWindow is Desk { IsVisible: true } && session.Tutorial == null,
@@ -70,16 +120,18 @@ internal static partial class Checks
         var quick = Application.Current.Windows.OfType<Quick>().Single();
         Console.WriteLine($"First quick shortcut returned in {firstQuick.Elapsed.TotalMilliseconds:F1} ms");
         await Task.Delay(150);
-        Expect(!desk.IsVisible && quick.Entry.IsKeyboardFocused && !quick.Recent.IsVisible && session.Launch == null,
-            "quick shortcut shows just the input box");
+        Expect(desk.IsVisible && desk.IsEnabled && quick.Entry.IsKeyboardFocused && !quick.Recent.IsVisible && session.Launch == null,
+            "quick shortcut opens its input without folding the workspace");
         quick.Entry.Text = "Quick launch";
         quick.HandleKey(Key.S, ModifierKeys.Control);
-        Expect(!quick.IsVisible && !desk.IsVisible && quick.Count == 1, "saving quick note leaves both windows hidden");
+        Expect(!quick.IsVisible && desk.IsVisible && quick.Count == 1, "saving a quick note leaves the workspace available");
+        desk.Fold();
         session.ShowRecent();
         await Task.Delay(150);
         Expect(!desk.IsVisible && quick.Recent.IsVisible &&
-            quick.CopyHint.Text.Contains("Ctrl+D") && quick.ClearRecent.Content is string clearHint && clearHint.Contains("Ctrl+Shift+2"),
-            "history stays separate from the workbench and shows both history shortcuts");
+            System.Windows.Automation.AutomationProperties.GetAcceleratorKey(quick.Recent) == "Ctrl+D" &&
+            quick.ClearRecent.Content is string clearHint && clearHint.Contains("Ctrl+Shift+2"),
+            "history stays separate from the workbench and exposes both history shortcuts");
         quick.Hide();
         await Task.Delay(150);
         current.Refresh();
@@ -97,7 +149,7 @@ internal static partial class Checks
         Expect(desk.IsVisible && !quick.IsVisible, "manual tutorial returns to the workbench");
         QuickShortcut();
         await Task.Delay(150);
-        Expect(!desk.IsVisible && quick.Count == 1 && quick.Entry.IsKeyboardFocused,
+        Expect(desk.IsVisible && quick.Count == 1 && quick.Entry.IsKeyboardFocused,
             "return to quick note with history intact and ready to type");
         quick.Entry.Text = "Keep this draft";
         session.OpenTutorial();
@@ -111,7 +163,7 @@ internal static partial class Checks
         using var other = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--test-relaunch")
             { UseShellExecute = false })!;
         await other.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        for (int i = 0; !desk.IsVisible && i < 50; ++i) await Task.Delay(20);
+        for (int i = 0; (!desk.IsVisible || quick.IsVisible) && i < 50; ++i) await Task.Delay(20);
         Expect(other.ExitCode == 0 && desk.IsVisible && !quick.IsVisible && desk.Editor.Text == "Workspace draft" &&
             quick.Entry.Text == "Keep this draft" && session.Launch == null,
             "relaunch returns to workbench and leaves the quick draft intact");
@@ -271,6 +323,34 @@ internal static partial class Checks
         glass.SelectArea(region);
         SelectMode(Key.Escape);
         Expect(!glass.IsVisible && glass.Choice == null,"escape dismisses the selector before acquiring pixels");
+        glass = new Snip(bounds, true, CaptureMode.Record) { Opacity = 0, ShowActivated = false };
+        glass.Show();
+        glass.SelectArea(region);
+        Expect(glass.IsVisible && glass.Choice == null && glass.Selection == region,
+            "the recording shortcut leaves the physical rectangle adjustable");
+        Drag(100,100,5,-4);
+        Drag(248,151,17,10);
+        SelectMode(Key.C);
+        SelectMode(Key.T);
+        Expect(glass.IsVisible && glass.ActiveMarkup == null, "record selection cannot copy or annotate");
+        SelectMode(Key.Back);
+        Expect(!glass.HasSelection && glass.SelectedMode == CaptureMode.Record, "record selection can be redrawn");
+        glass.SelectArea(region);
+        Drag(100,100,5,-4);
+        Drag(248,151,17,10);
+        SelectMode(Key.Enter);
+        Expect(glass.Choice == new CaptureArea(new Rectangle(53,76,212,85),CaptureMode.Record,Feature.Record,StartRecording:true),
+            "Enter records the adjusted rectangle directly without any frozen pixels");
+        glass = new Snip(bounds) { Opacity = 0, ShowActivated = false };
+        glass.Show();
+        glass.SelectArea(new Rectangle(48,80,195,12));
+        SelectMode(Key.S);
+        Expect(glass.IsVisible && glass.HasSelection && glass.Choice == null &&
+            glass.SelectedMode == CaptureMode.Region, "short scroll area stays editable without switching modes");
+        Drag(120,92,0,30);
+        SelectMode(Key.S);
+        Expect(glass.Choice == new CaptureArea(new Rectangle(48,80,195,42),CaptureMode.Scroll,Feature.Scroll),
+            "scroll starts after correcting the height");
         foreach (var (key, action) in new[] { (Key.C, Feature.CopyCapture), (Key.Enter, Feature.CopyCapture),
             (Key.P, Feature.PinCapture), (Key.O, Feature.Scan), (Key.X, Feature.CopyFull),
             (Key.S, Feature.Scroll), (Key.R, Feature.Record) })
@@ -282,7 +362,14 @@ internal static partial class Checks
             Drag(248,151,17,10);
             SelectMode(key);
             var mode = key switch { Key.S => CaptureMode.Scroll, Key.R => CaptureMode.Record, _ => CaptureMode.Region };
-            Expect(glass.Choice == new CaptureArea(new Rectangle(53,76,212,85), mode, action) && !glass.IsVisible,
+            if (mode == CaptureMode.Record)
+            {
+                Expect(glass.IsVisible && glass.SelectedMode == CaptureMode.Record && glass.Choice == null &&
+                    glass.Selection == new Rectangle(53,76,212,85), "R only switches modes and keeps the adjusted selection");
+                SelectMode(Key.Enter);
+            }
+            Expect(glass.Choice == new CaptureArea(new Rectangle(53,76,212,85), mode, action,
+                StartRecording: mode == CaptureMode.Record) && !glass.IsVisible,
                 "selection command uses the adjusted rectangle without reading personal pixels " + key);
         }
         glass = new Snip(bounds, map: KeyMap.Default.WithPins([Feature.Scan]).WithRemoval(true))
@@ -383,25 +470,59 @@ internal static partial class Checks
         Expect(defaults == KeyMap.Default, "occupied keys keep the same default layout");
         Console.WriteLine($"Active map: {defaults.Entry}, {defaults.Recent}, {defaults.Desk}, {defaults.Scan}");
         Expect(session.HasTray, "tray created with app icon");
+        panel.WindowState = WindowState.Minimized;
+        session.Reopen();
+        Expect(panel.WindowState == WindowState.Normal && session.HasTray && panel.Editor.Text == "我推荐这个。",
+            "reopening repairs the tray and restores the minimized workbench with its draft");
         Expect(!Application.Current.Windows.OfType<Quick>().Any(), "shortcut conflicts leave quick editor deferred");
         Expect(!session.TrayMenuLoaded, "tray commands deferred until first context request");
         session.PrepareTrayMenu();
         Expect(session.TrayMenuLoaded, "tray context request materializes commands");
         Expect(!session.HasKey('V') && !session.HasKey('O') && panel.Status.Text.Contains("冲突"), "hotkey conflict visible");
+        var fallback = panel.HomeMenu().Items.OfType<MenuItem>().ToArray();
+        Expect(fallback[^3].Header as string == "打开托盘菜单" &&
+            fallback[^2].Header as string == "恢复托盘图标" && fallback[^1].Header as string == "退出并清除记录",
+            "workbench provides tray recovery and quit without the notification area");
+        var edition = session.PrepareTrayMenu()!.Items["InstalledEdition"]!.Text!;
+        Expect(edition.Contains(ReleaseClient.CurrentVersion) && edition.Contains(Features.TranslationAvailable ? "完整版" : "精简版"),
+            "tray identifies the version and edition of this installation");
+        fallback[^2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Expect(panel.Status.Text.Contains("注册") && session.HasTray, "manual tray repair reports registration, not visibility");
         Expect(panel.HandleKey(Key.S, ModifierKeys.Control) && copied == panel.Editor.Text && panel.IsVisible &&
             Application.Current.Windows.OfType<Quick>().Single() is { Count: 1, IsVisible: false } saved &&
             saved.Handle() == 0, "workspace save before first quick launch keeps the note without creating another HWND");
+        panel.Fold();
+        var downloadId = defaults.Registrations().Single(item => item.Action == Feature.LinkDownload).Id;
+        session.DispatchShortcut(downloadId);
+        var download = Application.Current.Windows.OfType<LinkDownloadWindow>().Single();
+        try
+        {
+            session.DispatchShortcut(downloadId);
+            Expect(download.IsVisible && !download.ShowInTaskbar && !panel.IsVisible &&
+                Application.Current.Windows.OfType<LinkDownloadWindow>().Single() == download &&
+                panel.Editor.Text == "我推荐这个。" && !Application.Current.Windows.OfType<Quick>().Any(q => q.IsVisible),
+                "global download hotkey reuses a standalone prompt without showing the workspace or quick note");
+            panel.RunFeature(Feature.LinkDownload);
+            Expect(download.ShowInTaskbar && download.Heading.Visibility == Visibility.Visible,
+                "the workspace command restores the full download window");
+        }
+        finally { download.Close(); }
+        panel.Reveal();
         session.DispatchShortcut(defaults.Global().Single(item => item.Hotkey == defaults.Entry).Id);
         await Task.Delay(100);
-        Expect(session.Launch == null && !panel.IsVisible &&
+        Expect(session.Launch == null && panel.IsVisible && panel.IsEnabled &&
             Application.Current.Windows.OfType<Quick>().Single(q => q.IsVisible).Entry.IsVisible,
-            "quick shortcut after the startup warning leaves only the input box");
+            "quick shortcut after the startup warning leaves Home enabled");
         session.TrayClick(System.Windows.Forms.MouseButtons.Left);
         Expect(panel.IsVisible && !Application.Current.Windows.OfType<Quick>().Any(q => q.IsVisible),
             "tray click replaces the input box with the workbench");
         panel.Editor.Focus();
         var currentDraft = panel.Editor.Text;
         var quickWindow = Application.Current.Windows.OfType<Quick>().Single();
+        quickWindow.WindowState = WindowState.Minimized;
+        session.ShowEntry();
+        Expect(quickWindow.WindowState == WindowState.Normal, "quick shortcut restores a minimized editor");
+        session.ShowDesk();
         quickWindow.Entry.Text = "separate draft";
         int beforeSave = quickWindow.Count;
         copied = null;
@@ -413,7 +534,7 @@ internal static partial class Checks
         Console.WriteLine($"Hotkey availability: entry/history={session.QuickKeysRegistered}, workspace={session.HasKey('L')}, capture={session.HasKey('O')}");
         Expect(session.TryKeys(defaults) != null, "conflicting map not saved");
         if (reserved) Native.UnregisterHotKey(testWindow, 77);
-        // Probe alternatives for all six global commands and the separate typing confirmation.
+        // Probe alternatives for all global commands and the separate typing confirmation.
         var probe = defaults;
         string? error = session.TryKeys(probe);
         if (error != null)
@@ -422,18 +543,27 @@ internal static partial class Checks
             const ModifierKeys testMods = ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift;
             var free = Enumerable.Range((int)Key.A, 26).Select(k => new Chord((Key)k, testMods))
                 .Where(chord => chord.Register(testWindow, 79) && Native.UnregisterHotKey(testWindow, 79))
-                .Take(7).ToArray();
-            if (free.Length == 7)
+                .Take(9).ToArray();
+            if (free.Length == 9)
             {
                 probe = (defaults with { Entry = free[0], Recent = free[1], Desk = free[2], Scan = free[3], Simulate = free[4] })
-                    .WithKeys(Feature.Scroll, [free[5]]).WithKeys(Feature.Record, [free[6]]);
+                    .WithKeys(Feature.Scroll, [free[5]]).WithKeys(Feature.Record, [free[6]]).WithKeys(Feature.Trick, [free[7]])
+                    .WithKeys(Feature.LinkDownload, [free[8]]);
                 error = session.TryKeys(probe);
             }
         }
         if (error != null) Console.WriteLine("SKIP hotkeys already in use: " + error);
         else Expect(session.QuickKeysRegistered && session.HasKey('O') && !session.HasKey('V') &&
-            probe.Global().Count() == 6 && probe.Global().All(item => session.HasKey(item.Id)),
-            "complete map including scrolling and recording restored");
+            probe.Global().Count() == 8 && probe.Global().All(item => session.HasKey(item.Id)),
+            "complete map including scrolling, recording and link download restored");
+        if (error == null)
+        {
+            var shuffle = probe.Registrations().Single(item => item.Action == Feature.Trick);
+            int message = (KeyInterop.VirtualKeyFromKey(shuffle.Hotkey.Key) << 16) | (int)shuffle.Hotkey.Modifiers;
+            Expect(session.MatchesShortcut(shuffle.Id, message) && !session.MatchesShortcut(shuffle.Id, message ^ 4) &&
+                !session.MatchesShortcut(shuffle.Id, message ^ (1 << 16)) && !session.MatchesShortcut(-1, message),
+                "registered shortcuts reject stale keys, wrong modifiers and unknown ids without dispatch");
+        }
         session.Dispose();
         Expect(!session.HasTray, "tray removed");
         if (error == null)

@@ -18,8 +18,90 @@ internal static partial class Checks
     [DllImport("user32.dll")]
     private static extern int GetWindowRgnBox(nint window, out Native.WinRect region);
 
+    [DllImport("kernel32.dll")] private static extern nint GlobalLock(nint memory);
+    [DllImport("kernel32.dll")] private static extern bool GlobalUnlock(nint memory);
+    [DllImport("kernel32.dll")] private static extern nint GlobalFree(nint memory);
+
+    private static async Task CheckNoteClipboard()
+    {
+        // Use a real movable memory block but substitute every clipboard operation.
+        object? contents = new byte[] { 0, 127, 255 };
+        int blocked = 3, attempts = 0, waited = 0, emptied = 0, published = 0, closed = 0, otherCopies = 0;
+        bool held = false, reject = false;
+        bool Open(nint owner)
+        {
+            if (held || owner != 123) throw new InvalidOperationException();
+            ++attempts;
+            return held = blocked-- <= 0;
+        }
+        bool Empty()
+        {
+            if (!held) throw new InvalidOperationException();
+            ++emptied;
+            contents = null;
+            return true;
+        }
+        nint Publish(uint format, nint memory)
+        {
+            if (!held || contents != null || format != 13 || memory == 0) throw new InvalidOperationException();
+            if (reject) return 0;
+            nint address = GlobalLock(memory);
+            if (address == 0) throw new InvalidOperationException();
+            try { contents = Marshal.PtrToStringUni(address); }
+            finally { GlobalUnlock(memory); }
+            ++published;
+            GlobalFree(memory);
+            return memory;
+        }
+        bool Close()
+        {
+            ++closed;
+            held = false;
+            return true;
+        }
+        var quick = new Quick(_ => ++otherCopies, saveNote: text =>
+            NoteClipboard.Write(123, text, Open, Empty, Publish, Close, delay => waited += delay));
+        var desk = new Desk();
+        try
+        {
+            const string exact = "  笔记 🌙\r\nA\tB  ";
+            quick.Entry.Text = exact;
+            quick.SaveEntry();
+            Expect(Equals(contents, exact) && quick.Count == 1 && quick.Entry.Text == "" && otherCopies == 0 &&
+                attempts == 4 && waited > 0 && emptied == 1 && published == 1 && closed == 1 && !held,
+                "quick save replaces a synthetic image after transient locks with one complete UTF-16 note");
+            contents = new[] { "fixture-one", "fixture-two" };
+            desk.Editor.Text = "workspace fixture";
+            desk.SaveDraft(quick);
+            Expect(Equals(contents, desk.Editor.Text) && quick.Count == 2 && emptied == 2 &&
+                published == 2 && closed == 2 && !held && otherCopies == 0,
+                "workspace save replaces an existing file list without inspecting or clearing the draft");
+            blocked = int.MaxValue;
+            attempts = waited = 0;
+            quick.Entry.Text = "retry fixture";
+            quick.SaveEntry();
+            Expect(quick.Entry.Text == "retry fixture" && quick.Count == 2 && quick.Failure.Text.Contains("草稿") &&
+                Equals(contents, desk.Editor.Text) && attempts is > 1 and < 12 && waited is > 0 and <= 350 &&
+                emptied == 2 && published == 2 && closed == 2, "persistent contention is bounded and never empties the clipboard");
+            blocked = 0;
+            contents = "subsequent copy";
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Expect(Equals(contents, "subsequent copy") && published == 2, "a failed save cannot overwrite a later copy");
+            reject = true;
+            quick.SaveEntry();
+            Expect(quick.Entry.Text == "retry fixture" && quick.Count == 2 && emptied == 3 && published == 2 &&
+                closed == 3 && !held, "a rejected publication closes the clipboard and leaves the note available");
+            reject = false;
+            quick.SaveEntry();
+            Expect(Equals(contents, "retry fixture") && quick.Count == 3 && emptied == 4 && published == 3 &&
+                closed == 4 && !held && otherCopies == 0, "manual retry creates just one new history item");
+        }
+        finally { quick.Shutdown(); desk.CleanUp(); desk.Close(); }
+    }
+
     private static async Task QuickChecks()
     {
+        await CheckNoteClipboard();
         await QuickShortcutChecks();
         string? copied = null;
         bool blocked = false;
@@ -80,6 +162,7 @@ internal static partial class Checks
             if (snapshots != null) SaveLaunchFrames();
             Console.WriteLine("Lefty Quick Note backdrop: " + (quick.Acrylic ? "DWM request accepted" : "WPF fallback"));
             Expect(quick.Title == "左助 · 说写就写" && quick.Entry.IsVisible && !quick.Recent.IsVisible &&
+                HasActionIcon(quick.SaveButton, "⛁") && HasActionIcon((Button)quick.TypingRow.Children[0], "■") &&
                 quick.ActualHeight < 100 && !quick.HasDraft,
                 "quick entry consists of one compact text field");
             Expect(quick.ActualWidth is >= 589 and <= 591 && quick.ActualHeight is >= 59 and <= 62 &&
@@ -106,16 +189,23 @@ internal static partial class Checks
                 quick.HandleKey(Key.Escape, ModifierKeys.None) && !quick.Voice.Active &&
                 !quick.Failure.IsVisible && quick.IsVisible && quick.Entry.Text == beforeVoice,
                 "quick dictation cancellation removes its warning and preserves the open draft");
-            quick.Voice.ShowLevel(TimeSpan.FromSeconds(1), 0.1);
+            var recording = new SyntheticRecording();
+            quick.Voice.Recognize = (_, _, _) => Task.FromResult("joined");
+            quick.Entry.Select(0, 5);
+            quick.Voice.BeginRecording(VoiceStore.Defaults("fixture"), "Test input", recording);
             quick.ShowRecent();
-            Expect(!quick.Voice.Active && quick.Entry.Text == beforeVoice, "leaving quick entry cancels recording");
+            Expect(!quick.Voice.Active && recording.Stops == 1 && recording.Released &&
+                quick.Entry.Text == "joined" + beforeVoice[5..] && quick.Recent.IsVisible,
+                "history ends capture while retaining the transcript in the quick draft");
             quick.ShowEntry();
+            quick.Entry.Undo();
+            Expect(quick.Entry.Text == beforeVoice, "undo a completed transcript after returning to quick entry");
             await quick.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Expect(quick.ActualHeight > 92 && !quick.Prompt.IsVisible, "multiline quick draft grows with input");
-            Expect(quick.AllowsTransparency ? quick.Glass is PixelFrame && quick.Glass.CornerRadius.TopLeft == 0 :
+            Expect(quick.Glass.CornerRadius == new CornerRadius(16) && (quick.AllowsTransparency ||
                 GetWindowRgnBox(quick.Handle(), out var clip) > 1 &&
-                Math.Abs(clip.Bottom - quick.ActualHeight * VisualTreeHelper.GetDpi(quick).DpiScaleY) <= 2,
-                "stepped frame includes the last line after resizing");
+                Math.Abs(clip.Bottom - quick.ActualHeight * VisualTreeHelper.GetDpi(quick).DpiScaleY) <= 2),
+                "rounded frame includes the last line after resizing");
             quick.Entry.Clear();
             quick.Configure(light);
             quick.HandleKey(Key.S, ModifierKeys.Control);
@@ -153,8 +243,10 @@ internal static partial class Checks
             quick.Entry.Text = "仍在写";
             quick.Configure(light with { English = true });
             quick.ShowRecent();
-            Expect(quick.Entry.Text == "仍在写" && quick.Heading.Text == "Memory Lane" &&
-                quick.CopyHint.IsVisible && quick.CopyHint.Text == "Copy Selected  Ctrl+D" &&
+            Expect(quick.Entry.Text == "仍在写" && System.Windows.Automation.AutomationProperties.GetName(quick.Heading) == "Memory Lane" &&
+                AutomationProperties.GetAcceleratorKey(quick.Recent) == "Ctrl+D" &&
+                quick.Position.HorizontalAlignment == HorizontalAlignment.Center &&
+                quick.Position.Parent == quick.Heading.Parent &&
                 ((TextBlock)((Button)quick.Rows.Children[0]).Content).Text == "第一行 Second line ✨",
                 "English UI preserves Chinese drafts and original note summaries");
             blocked = true;
@@ -234,12 +326,14 @@ internal static partial class Checks
             Expect(quick.Count == 50, "new notes replace only the oldest items after switching language");
             quick.ShowRecent();
             await Render("quick-ivory");
-            Expect(quick.Heading.Text == "Memory Lane" && !quick.Guide.IsVisible &&
+            Expect(System.Windows.Automation.AutomationProperties.GetName(quick.Heading) == "Memory Lane" && !quick.Guide.IsVisible &&
+                HasActionIcon(quick.ClearRecent, "🗑") &&
                 (string)quick.ClearRecent.Content == "Clear Recent  Ctrl+Shift+2" &&
                 ((TextBlock)((Button)quick.Rows.Children[0]).Content).Text == examples[^1],
                 "English history shows original English fixtures and localized controls");
             Expect(quick.HandleKey(Key.D2, ModifierKeys.Control | ModifierKeys.Shift) &&
                 quick.HandleKey(Key.D2, ModifierKeys.Control | ModifierKeys.Shift, repeat: true) &&
+                HasActionIcon(quick.ClearRecent, "✓") && quick.Failure.IsVisible && quick.Failure.Text.Contains("Esc") &&
                 quick.Count == 50 && (string)quick.ClearRecent.Content == "Clear all notes?  Ctrl+Shift+2",
                 "confirm before clearing history in English");
             quick.ShowRecent(confirmClear: true);
@@ -307,7 +401,7 @@ internal static partial class Checks
 #if LEFTY_LITE
             // Let the normal 450 ms preview delay elapse with an enabled Full preference.
             await Task.Delay(550);
-            Expect(quick.Translation.Visibility == Visibility.Collapsed && !quick.HandleKey(Key.Q, ctrl) &&
+            Expect(quick.FindName("Translation") == null && !quick.HandleKey(Key.Q, ctrl) &&
                 quick.Entry.Text == "快写 text" && quick.Entry.SelectedText == "text" && copied == null,
                 "Lite Quick Note ignores translation even with a mixed draft and AutoTranslate enabled");
 #endif
@@ -322,7 +416,7 @@ internal static partial class Checks
                 quick.HandleKey(Key.G, ctrl) && query == Draft.SearchUrl("text"),
                 "only the first quick search binding runs, using just the selected text");
             Expect(!quick.HandleKey(Key.C, ctrl) && !quick.HandleKey(Key.D3, ctrl) &&
-                !quick.HandleKey(Key.F, ctrl) && !quick.HandleKey(Key.R, ctrl, imeActive: true) &&
+                !quick.HandleKey(Key.D5, ctrl) && !quick.HandleKey(Key.R, ctrl, imeActive: true) &&
                 !quick.HandleKey(Key.ImeProcessed, ctrl),
                 "quick leaves editing, global, confirmation and composition keys alone");
             Expect(quick.HandleKey(Key.P, ctrl) && !quick.Topmost &&
@@ -349,17 +443,10 @@ internal static partial class Checks
             quick.ConfigureKeys(map);
             bool OpensDialog<T>(Key key) where T : Window
             {
-                bool shown = false;
-                var close = quick.Dispatcher.InvokeAsync(() =>
-                {
-                    var dialog = desk.OwnedWindows.OfType<T>().Concat(quick.OwnedWindows.OfType<T>())
-                        .FirstOrDefault(w => w.IsVisible);
-                    if (dialog == null) return;
-                    shown = true;
-                    dialog.Close();
-                }, DispatcherPriority.ApplicationIdle);
-                try { return quick.HandleKey(key, ctrl) && shown && quick.Entry.IsKeyboardFocused && !desk.IsVisible; }
-                finally { close.Abort(); }
+                if (!quick.HandleKey(key, ctrl)) return false;
+                var dialog = Application.Current.Windows.OfType<T>().Single(w => w.IsVisible);
+                try { return quick.IsEnabled && quick.IsVisible && !desk.IsVisible && !desk.IsModal; }
+                finally { dialog.Close(); }
             }
             Expect(OpensDialog<FileSearchWindow>(Key.J) && OpensDialog<Studio>(Key.R) &&
                 desk.Editor.Text == "工作台" && quick.Entry.Text == "unfinished",
@@ -371,13 +458,13 @@ internal static partial class Checks
             var tray = session.PrepareTrayMenu()!;
 #if LEFTY_LITE
             await Task.Delay(550);
-            Expect(!desk.TranslateButton.IsVisible && desk.Translation.Visibility == Visibility.Collapsed &&
+            Expect(desk.FindName("TranslateButton") == null && desk.FindName("Translation") == null &&
                 !desk.HandleKey(Key.Q, ctrl) && desk.Editor.Text == "工作台" && copied == null &&
                 !tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Any(item => item.Tag is Feature.Translate),
                 "Lite workspace and tray omit translation even when the saved preference is on");
 #endif
-            Expect(tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Count(item => item.Tag is Feature.Uninstall) == 1,
-                "tray exposes uninstall directly");
+            Expect(!tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().Any(item => item.Tag is Feature.Uninstall),
+                "tray omits retired commands");
             Expect(tray.Items.OfType<System.Windows.Forms.ToolStripMenuItem>()
                 .Any(item => item.Tag is Feature.Entry && item.ShortcutKeyDisplayString == "Ctrl+1" &&
                     item.ShortcutKeys == System.Windows.Forms.Keys.None),
@@ -413,13 +500,13 @@ internal static partial class Checks
                 quick.HandleKey(Key.Enter, ModifierKeys.None, repeat: true) && quick.Count == 2,
                 "holding Enter on the clear button cannot confirm deletion");
             quick.HandleKey(Key.Escape, ModifierKeys.None);
-            Expect(quick.CopyHint.Text.Contains("Ctrl+F6") &&
+            Expect(AutomationProperties.GetAcceleratorKey(quick.Recent) == "Ctrl+F6" &&
                 quick.ClearRecent.Content is string clear && clear.Contains("Ctrl+F7") &&
                 Equals(quick.ClearRecent.ToolTip, clear) &&
                 AutomationProperties.GetHelpText(quick.ClearRecent) == Features.Description(Feature.ClearRecent, false),
                 "history exposes copy and clear bindings alongside their actions");
             quick.ConfigureKeys(map.WithPins([Feature.Recent]).WithRemoval(true));
-            Expect(quick.CopyHint.Visibility == Visibility.Collapsed && !quick.ClearRecent.IsVisible &&
+            Expect(AutomationProperties.GetAcceleratorKey(quick.Recent) == "" && !quick.ClearRecent.IsVisible &&
                 quick.Entry.ToolTip == null, "removed actions leave no stale quick or history hints");
         }
         finally { session.Dispose(); desk.Close(); }

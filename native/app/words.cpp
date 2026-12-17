@@ -1,4 +1,6 @@
 #include "words.h"
+#include "capture_bar.h"
+#include "panel.h"
 #include "../media/pins.h"
 #include "../media/imageload.h"
 #include <windowsx.h>
@@ -122,13 +124,13 @@ struct Picker {
     std::wstring& result;
     HWND win{},grid{};
     HFONT font{};
-    HBRUSH background{};
-    COLORREF paper{},layer{},ink{},muted{};
+    HBRUSH background{},field{};
+    COLORREF paper{},layer{},ink{},muted{},edge{},selected{},onSelected{};
     int dpi{96},offset{},height{},page{};
-    bool drag{};
+    bool drag{},fixture{};
     Picker(const std::wstring& source,bool english,const Settings& config,const media::Frame& frame,std::wstring& out)
         :tokens(source),en(english),settings(config),image(frame),result(out) {}
-    ~Picker(){DeleteObject(font);DeleteObject(background);}
+    ~Picker(){DeleteObject(font);DeleteObject(background);DeleteObject(field);}
     int px(int n) const {return MulDiv(n,dpi,96);}
     const wchar_t* tr(const wchar_t* zh,const wchar_t* english) const {return en?english:zh;}
     void scroll(int value) {
@@ -156,14 +158,19 @@ struct Picker {
         SelectObject(dc,old);ReleaseDC(grid,dc);
         height=y+px(37);
         scroll(0);
+        RECT fitted{};GetClientRect(grid,&fitted);
+        if (fitted.right<r.right) arrange(); // The newly visible scrollbar takes up a column.
     }
     void update(const wchar_t* message=nullptr) {
         int count=int(std::count_if(tokens.blocks.begin(),tokens.blocks.end(),[](auto& b){return b.selected;}));
         bool allSelected=!tokens.shown.empty() && std::all_of(tokens.shown.begin(),tokens.shown.end(),[&](int i){return tokens.blocks[i].selected;});
         SetDlgItemTextW(win,All,allSelected?tr(L"取消全选",L"Clear"):tr(L"全选",L"Select all"));
+        EnableWindow(GetDlgItem(win,All),!tokens.shown.empty());
         EnableWindow(GetDlgItem(win,IDOK),count>0);
         EnableWindow(GetDlgItem(win,CopyText),count>0);
-        SetDlgItemTextW(win,Status,message?message:L"");
+        auto hint=count ? (en ? std::to_wstring(count)+L" selected" : L"已选 "+std::to_wstring(count)+L" 个文字块") :
+            std::wstring(tr(L"拖选文字，或用方向键和空格选择",L"Drag to select or use arrows and Space"));
+        SetDlgItemTextW(win,Status,message?message:hint.c_str());
         InvalidateRect(grid,nullptr,FALSE);
     }
     int hit(POINT pt) const {
@@ -185,13 +192,14 @@ struct Picker {
             OffsetRect(&rect,0,-offset);
             if (rect.bottom<0) continue;
             if (rect.top>=page) break;
-            SetDCBrushColor(dc,b.selected?ink:layer);
-            FillRect(dc,&rect,GetStockBrush(DC_BRUSH));
-            SetTextColor(dc,b.selected?paper:ink);
+            surface::roundBox(dc,rect,px(8),b.selected?selected:layer);
+            if (!b.selected) surface::outline(dc,rect,px(8),layer==paper?ink:surface::mix(layer,edge,55));
+            SetTextColor(dc,b.selected?onSelected:ink);
             auto text=tokens.label(b);
             DrawTextW(dc,text.data(),int(text.size()),&rect,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
             if (focus && tokens.focus==i) {
-                SetDCBrushColor(dc,muted);FrameRect(dc,&rect,GetStockBrush(DC_BRUSH));
+                InflateRect(&rect,-1,-1);
+                surface::outline(dc,rect,px(7),b.selected?onSelected:ink);
             }
         }
         if (tokens.shown.empty()) {
@@ -218,20 +226,21 @@ struct Picker {
         else if (id==Stick && settings.enabled(PinCapture)) {
             RECT r{};GetWindowRect(win,&r);
             ok=media::pin(image,r,en,settings.theme);
-            update(ok?nullptr:tr(L"请检查贴图数量（最多 5 张）",L"Check the five-pin limit"));
+            update(ok?tr(L"已贴在桌面",L"Pinned to desktop"):tr(L"请检查贴图数量（最多 5 张）",L"Check the five-pin limit"));
             return;
         } else if (id==CopyText || (id==Full && settings.enabled(CopyFull))) {
             auto text=id==Full?std::wstring(tokens.source):tokens.selected();
             if (text.empty()) return;
             ok=clipboard(win,CF_UNICODETEXT,text.c_str(),(text.size()+1)*sizeof(wchar_t));
         } else return;
-        update(ok?nullptr:tr(L"剪贴板忙，请重试",L"Clipboard busy"));
+        update(ok?tr(L"已复制",L"Copied"):tr(L"剪贴板忙，请重试",L"Clipboard busy"));
     }
-    void key(int keyCode) {
-        auto bound=settings.find(chord(keyCode),Scope::Image);
+    void key(WORD pressed) {
+        const int keyCode=LOBYTE(pressed);
+        auto bound=settings.find(pressed,Scope::Image);
         if (bound) {command(bound==PinCapture?Stick:bound==CopyCapture?Picture:Full);return;}
         if (keyCode==VK_ESCAPE) {command(IDCANCEL);return;}
-        if (GetKeyState(VK_CONTROL)<0) {
+        if (HIBYTE(pressed)&HOTKEYF_CONTROL) {
             if (keyCode=='F') SetFocus(GetDlgItem(win,Filter));
             else if (keyCode=='A') {
                 tokens.anchor=-1;
@@ -255,7 +264,7 @@ struct Picker {
             }
         } else return;
         n=std::clamp(n,0,int(tokens.shown.size())-1);
-        if (GetKeyState(VK_SHIFT)<0) {
+        if (HIBYTE(pressed)&HOTKEYF_SHIFT) {
             if (tokens.anchor<0) tokens.begin(tokens.focus);
             tokens.extend(n);
         } else {tokens.anchor=-1;tokens.focus=n;}
@@ -269,12 +278,26 @@ struct Picker {
         POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
         switch(msg) {
         case WM_ERASEBKGND:return 1;
+        case WM_PRINTCLIENT: {
+            RECT r{};GetClientRect(w,&r);
+            p.paint(reinterpret_cast<HDC>(wp),r,GetFocus()==w);
+            return 0;
+        }
         case WM_GETDLGCODE:return DLGC_WANTARROWS|DLGC_WANTCHARS|DLGC_WANTMESSAGE;
         case WM_SETFOCUS:case WM_KILLFOCUS:InvalidateRect(w,nullptr,FALSE);break;
         case WM_PAINT:{
             RECT r{}; GetClientRect(w,&r);
             PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);
-            p.paint(dc,r,GetFocus()==w);EndPaint(w,&ps);return 0;
+            auto buffer=CreateCompatibleDC(dc);
+            auto bitmap=CreateCompatibleBitmap(dc,r.right,r.bottom);
+            if (buffer && bitmap) {
+                auto old=SelectObject(buffer,bitmap);
+                p.paint(buffer,r,GetFocus()==w);
+                BitBlt(dc,0,0,r.right,r.bottom,buffer,0,0,SRCCOPY);
+                SelectObject(buffer,old);
+            } else p.paint(dc,r,GetFocus()==w);
+            DeleteObject(bitmap);DeleteDC(buffer);
+            EndPaint(w,&ps);return 0;
         }
         case WM_VSCROLL:{
             SCROLLINFO s{sizeof(s),SIF_TRACKPOS};GetScrollInfo(w,SB_VERT,&s);
@@ -302,53 +325,122 @@ struct Picker {
         case WM_CAPTURECHANGED:p.drag=false;p.tokens.anchor=-1;return 0;
         case WM_KEYDOWN:
             if (wp==VK_TAB) SetFocus(GetNextDlgTabItem(p.win,w,GetKeyState(VK_SHIFT)<0));
-            else p.key(int(wp));
+            else p.key(chord(wp));
             return 0;
         case WM_SETCURSOR:SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;
         }
         return DefSubclassProc(w,msg,wp,lp);
     } catch (...) {return 0;}
+    void style(bool contrast) {
+        bool dark=!contrast && settings.theme==1,ivory=settings.theme==2;
+        paper=panelPaper(settings.theme);
+        ink=dark?RGB(244,244,244):ivory?RGB(48,45,38):RGB(32,32,32);
+        muted=dark?RGB(196,196,196):RGB(95,95,95);
+        layer=panelLayer(settings.theme);
+        edge=panelEdge(settings.theme);
+        selected=ink;onSelected=paper;
+        if (contrast) {
+            paper=layer=GetSysColor(COLOR_WINDOW);
+            ink=muted=edge=GetSysColor(COLOR_WINDOWTEXT);
+            selected=GetSysColor(COLOR_HIGHLIGHT);onSelected=GetSysColor(COLOR_HIGHLIGHTTEXT);
+        }
+        DeleteObject(background);DeleteObject(field);
+        background=CreateSolidBrush(paper);
+        field=CreateSolidBrush(layer);
+        auto prior=font;
+        font=CreateFontW(-px(14),0,0,0,FW_MEDIUM,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,en?L"Segoe UI":L"Microsoft YaHei UI");
+        for (auto child=GetWindow(win,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+            SendMessageW(child,WM_SETFONT,WPARAM(font),FALSE);
+        DeleteObject(prior);
+        surface::panel(win,dark,contrast);
+        DwmSetWindowAttribute(win,DWMWA_CAPTION_COLOR,&paper,sizeof(paper));
+        DwmSetWindowAttribute(win,DWMWA_TEXT_COLOR,&ink,sizeof(ink));
+    }
+    void refreshStyle() {
+        HIGHCONTRASTW high{sizeof(high)};
+        style(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0) && (high.dwFlags&HCF_HIGHCONTRASTON));
+    }
+    void layout() {
+        RECT area{};GetClientRect(win,&area);
+        int w=area.right,h=area.bottom,margin=px(16),gap=px(8);
+        auto place=[&](int id,int x,int y,int dx,int dy) {
+            SetWindowPos(GetDlgItem(win,id),nullptr,x,y,std::max(1,dx),dy,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOREDRAW);
+        };
+        place(Filter,px(48),px(22),w-px(174),px(21));
+        place(All,w-margin-px(88),margin,px(88),px(34));
+        const int bottom=h-px(48),actions=bottom-px(41);
+        int x=margin;
+        int n=0;
+        for (auto id:{Picture,Stick,Full}) if (GetDlgItem(win,id)) ++n;
+        for (auto id:{Picture,Stick,Full}) if (GetDlgItem(win,id)) {
+            int span=std::min(px(132),(w-2*margin-(n-1)*gap)/n);
+            place(id,x,actions,span,px(31));
+            x+=span+gap;
+        }
+        place(Grid,margin,px(62),w-2*margin,std::max(px(36),(n?actions:bottom)-px(74)));
+        place(Status,margin,bottom,w-px(212),px(32));
+        place(CopyText,w-margin-px(172),bottom,px(82),px(32));
+        place(IDOK,w-margin-px(82),bottom,px(82),px(32));
+        arrange();
+        RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+    }
+    void paintFrame(HDC dc) const {
+        RECT r{};GetClientRect(win,&r);
+        FillRect(dc,&r,background);
+        RECT box{px(16),px(16),r.right-px(112),px(50)};
+        surface::roundBox(dc,box,px(10),layer);
+        surface::outline(dc,box,px(10),GetFocus()==GetDlgItem(win,Filter)?ink:edge);
+        bar::symbol(dc,bar::Fit,{px(32),px(33)},px(16),muted);
+        bar::fill(dc,{px(16),r.bottom-px(54),r.right-px(16),r.bottom-px(54)+1},
+            layer==paper?edge:surface::mix(edge,paper,42));
+    }
+    static LRESULT CALLBACK filterProc(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR ref) noexcept {
+        if (msg==WM_NCDESTROY) RemoveWindowSubclass(h,filterProc,id);
+        auto result=DefSubclassProc(h,msg,wp,lp);
+        if (msg==WM_SETFOCUS || msg==WM_KILLFOCUS) InvalidateRect(h,nullptr,TRUE);
+        if ((msg==WM_PAINT || msg==WM_PRINTCLIENT) && GetFocus()!=h && !GetWindowTextLengthW(h)) {
+            auto& panel=*reinterpret_cast<Picker*>(ref);
+            HDC dc=wp?reinterpret_cast<HDC>(wp):GetDC(h);
+            RECT r{};GetClientRect(h,&r);
+            auto saved=SaveDC(dc);
+            SelectObject(dc,panel.font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,panel.muted);
+            DrawTextW(dc,panel.tr(L"筛选原文、英文片段或拼音首字母",L"Filter by text or initials"),-1,&r,
+                DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            RestoreDC(dc,saved);
+            if (!wp) ReleaseDC(h,dc);
+        }
+        return result;
+    }
     void init(HWND dialog) {
         win=dialog;
         dpi=GetDpiForWindow(win);
-        bool dark=settings.theme==1,ivory=settings.theme==2;
-        paper=dark?RGB(35,35,35):ivory?RGB(247,243,232):RGB(255,255,255);
-        ink=dark?RGB(244,244,244):RGB(32,32,32);
-        muted=dark?RGB(196,196,196):RGB(95,95,95);
-        layer=dark?RGB(57,57,57):ivory?RGB(230,224,210):RGB(237,237,237);
-        background=CreateSolidBrush(paper);
-        font=CreateFontW(-px(15),0,0,0,FW_MEDIUM,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,en?L"Segoe UI":L"Microsoft YaHei UI");
-        BOOL darkCaption=dark;
-        DwmSetWindowAttribute(win,DWMWA_USE_IMMERSIVE_DARK_MODE,&darkCaption,sizeof(darkCaption));
+        SetDialogDpiChangeBehavior(win,DDC_DISABLE_ALL,DDC_DISABLE_ALL);
         SetWindowTextW(win,tr(L"涂抹选择文字 · 左助",L"Select text · Lefty"));
-        RECT bounds{}; GetWindowRect(GetWindow(win,GW_OWNER),&bounds);
+        RECT bounds{0,0,px(590),px(440)};
+        if (auto owner=GetWindow(win,GW_OWNER)) GetWindowRect(owner,&bounds);
         int w=std::min<int>(px(590),bounds.right-bounds.left),h=std::min<int>(px(440),bounds.bottom-bounds.top);
         SetWindowPos(win,nullptr,(bounds.left+bounds.right-w)/2,(bounds.top+bounds.bottom-h)/2,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
-        RECT area{};GetClientRect(win,&area);
-        w=area.right;h=area.bottom;
-        auto control=[&](int id,const wchar_t* cls,const wchar_t* title,int x,int y,int dx,int dy,DWORD flags) {
-            auto child=CreateWindowExW(0,cls,title,WS_CHILD|WS_VISIBLE|flags,x,y,dx,dy,win,HMENU(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
+        auto control=[&](int id,const wchar_t* cls,const wchar_t* title,DWORD flags) {
+            auto child=CreateWindowExW(0,cls,title,WS_CHILD|WS_VISIBLE|flags,0,0,1,1,win,HMENU(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
             if (!child) throw std::bad_alloc{};
-            SendMessageW(child,WM_SETFONT,WPARAM(font),FALSE);
             return child;
         };
-        auto filter=control(Filter,L"EDIT",L"",px(14),px(12),w-px(112),px(29),WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL);
+        auto filter=control(Filter,L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL);
         SendMessageW(filter,EM_SETLIMITTEXT,128,0);
-        SendMessageW(filter,EM_SETCUEBANNER,TRUE,LPARAM(tr(L"筛选原文、英文片段或拼音首字母",L"Filter by text or initials")));
-        control(All,L"BUTTON",tr(L"全选",L"Select all"),w-px(89),px(12),px(75),px(29),WS_TABSTOP|BS_OWNERDRAW);
-        grid=control(Grid,L"STATIC",tr(L"涂抹选择文字",L"Select text"),px(14),px(52),w-px(28),std::max(px(40),h-px(147)),WS_VSCROLL|WS_TABSTOP|SS_NOTIFY);
+        SetWindowSubclass(filter,filterProc,1,DWORD_PTR(this));
+        control(All,L"BUTTON",tr(L"全选",L"Select all"),WS_TABSTOP|BS_OWNERDRAW);
+        grid=control(Grid,L"STATIC",tr(L"涂抹选择文字",L"Select text"),WS_VSCROLL|WS_TABSTOP|SS_NOTIFY);
         SetWindowSubclass(grid,gridProc,1,DWORD_PTR(this));
-        int y=h-px(87),x=px(14);
         for (auto id:{Picture,Stick,Full}) {
             if (!settings.enabled(id==Picture?CopyCapture:id==Stick?PinCapture:CopyFull)) continue;
             control(id,L"BUTTON",id==Picture?tr(L"抄张图",L"Copy Pic"):id==Stick?tr(L"贴这儿",L"Stick It Here"):tr(L"全抄走",L"Grab All Text"),
-                x,y,px(104),px(29),WS_TABSTOP|BS_OWNERDRAW);x+=px(110);
+                WS_TABSTOP|BS_OWNERDRAW);
         }
-        y=h-px(45);
-        control(Status,L"STATIC",L"",px(14),y,w-px(194),px(30),SS_CENTERIMAGE|SS_NOPREFIX);
-        control(CopyText,L"BUTTON",tr(L"复制",L"Copy"),w-px(176),y,px(76),px(32),WS_TABSTOP|BS_OWNERDRAW);
-        control(IDOK,L"BUTTON",tr(L"插入",L"Insert"),w-px(90),y,px(76),px(32),WS_TABSTOP|BS_OWNERDRAW);
-        arrange();update();SetFocus(grid);
+        control(Status,L"STATIC",L"",SS_CENTERIMAGE|SS_NOPREFIX|SS_ENDELLIPSIS);
+        control(CopyText,L"BUTTON",tr(L"复制",L"Copy"),WS_TABSTOP|BS_OWNERDRAW);
+        control(IDOK,L"BUTTON",tr(L"插入",L"Insert"),WS_TABSTOP|BS_OWNERDRAW);
+        refreshStyle();layout();update();
+        if (!fixture) SetFocus(grid);
     }
     static INT_PTR CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept try {
         auto p=reinterpret_cast<Picker*>(GetWindowLongPtrW(w,DWLP_USER));
@@ -357,32 +449,74 @@ struct Picker {
             p->init(w);return FALSE;
         }
         if (!p) return FALSE;
+        if (msg==WM_DPICHANGED) {
+            p->dpi=HIWORD(wp);
+            auto& area=*reinterpret_cast<const RECT*>(lp);
+            SetWindowPos(w,nullptr,area.left,area.top,area.right-area.left,area.bottom-area.top,SWP_NOZORDER|SWP_NOACTIVATE);
+            if (p->grid) {p->refreshStyle();p->layout();}
+            return TRUE;
+        }
+        if (msg==WM_SETTINGCHANGE && p->grid) {
+            p->refreshStyle();p->layout();return TRUE;
+        }
+        if (msg==WM_ERASEBKGND) return TRUE;
+        if (msg==WM_PRINTCLIENT && p->background) {
+            p->paintFrame(reinterpret_cast<HDC>(wp));return TRUE;
+        }
+        if (msg==WM_PAINT) {
+            PAINTSTRUCT paint{};
+            auto dc=BeginPaint(w,&paint);
+            if (p->background) p->paintFrame(dc);
+            EndPaint(w,&paint);
+            return TRUE;
+        }
         if (msg==WM_DRAWITEM) {
             auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
             RECT rect=item.rcItem;
             bool disabled=(item.itemState&ODS_DISABLED)!=0;
             bool solid=!disabled && (item.CtlID==IDOK || (item.itemState&ODS_SELECTED));
-            SetDCBrushColor(item.hDC,solid?p->ink:p->layer);
-            FillRect(item.hDC,&rect,GetStockBrush(DC_BRUSH));
+            const auto color=disabled?p->muted:solid?p->onSelected:p->ink;
+            bar::fill(item.hDC,rect,p->paper);
+            surface::roundBox(item.hDC,rect,p->px(9),solid?p->selected:disabled?p->paper:p->layer);
+            if (disabled || p->layer==p->paper) surface::outline(item.hDC,rect,p->px(9),p->edge);
+            else if (!solid) surface::outline(item.hDC,rect,p->px(9),surface::mix(p->layer,p->edge,50));
             auto old=SelectObject(item.hDC,p->font);
             SetBkMode(item.hDC,TRANSPARENT);
-            SetTextColor(item.hDC,disabled?p->muted:solid?p->paper:p->ink);
+            SetTextColor(item.hDC,color);
             wchar_t label[64]{};
             GetWindowTextW(item.hwndItem,label,64);
-            DrawTextW(item.hDC,label,-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
-            if (item.itemState&ODS_FOCUS) DrawFocusRect(item.hDC,&rect);
+            if (item.CtlID>=Picture && item.CtlID<=Full && rect.right>=p->px(122)) {
+                int icon=item.CtlID==Picture?bar::Copy:item.CtlID==Stick?bar::Pin:bar::Text;
+                SIZE size{};GetTextExtentPoint32W(item.hDC,label,int(wcslen(label)),&size);
+                int start=(rect.right-size.cx-p->px(22))/2;
+                if (start>=p->px(4)) {
+                    bar::symbol(item.hDC,icon,{start+p->px(8),rect.bottom/2},p->px(15),color);
+                    rect.left+=p->px(22);
+                }
+            }
+            DrawTextW(item.hDC,label,-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+            if (item.itemState&ODS_FOCUS) {
+                rect=item.rcItem;
+                InflateRect(&rect,-2,-2);
+                surface::outline(item.hDC,rect,p->px(7),color);
+            }
             SelectObject(item.hDC,old);
             return TRUE;
         }
         if (msg==WM_CTLCOLORDLG || msg==WM_CTLCOLORSTATIC || msg==WM_CTLCOLOREDIT) {
-            SetTextColor(HDC(wp),p->ink);SetBkColor(HDC(wp),p->paper);return INT_PTR(p->background);
+            bool filter=msg==WM_CTLCOLOREDIT;
+            SetTextColor(HDC(wp),msg==WM_CTLCOLORSTATIC?p->muted:p->ink);
+            SetBkColor(HDC(wp),filter?p->layer:p->paper);
+            return INT_PTR(filter?p->field:p->background);
         }
         if (msg==WM_CLOSE) {EndDialog(w,IDCANCEL);return TRUE;}
         if (msg!=WM_COMMAND) return FALSE;
         if (LOWORD(wp)==Filter && HIWORD(wp)==EN_CHANGE && p->grid) {
             wchar_t value[129]{};GetDlgItemTextW(w,Filter,value,129);
             p->tokens.filter(value);p->arrange();p->update();
-        } else if (HIWORD(wp)==BN_CLICKED) p->command(LOWORD(wp));
+        } else if (LOWORD(wp)==Filter && (HIWORD(wp)==EN_SETFOCUS || HIWORD(wp)==EN_KILLFOCUS))
+            InvalidateRect(w,nullptr,FALSE);
+        else if (HIWORD(wp)==BN_CLICKED) p->command(LOWORD(wp));
         return TRUE;
     } catch (...) {EndDialog(w,-1);return TRUE;}
 };
@@ -392,12 +526,12 @@ int pickWords(HWND owner,bool english,const Settings& config,const media::Frame&
               const std::wstring& text,std::wstring& selection) {
     Picker picker(text,english,config,frame,selection);
     alignas(DWORD) struct Template { DLGTEMPLATE dialog; WORD menu,windowClass,title; } data{};
-    data.dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;
+    data.dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|WS_CLIPCHILDREN;
     data.dialog.cx=260;data.dialog.cy=200;
     return int(DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&data.dialog,owner,Picker::proc,LPARAM(&picker)));
 }
 
-bool testWords() {
+bool testWords(bool(*render)(HWND,int)) {
     Tokens words(L"重庆 Windows 2026\r\n银行");
     if (words.blocks.size()!=6) return false;
     words.begin(0);words.extend(3);
@@ -408,6 +542,47 @@ bool testWords() {
     if (words.selected()!=L"银行") return false;
     words.filter(L"cq");if (words.shown.size()!=2) return false;
     words.filter(L"yh");if (words.shown.size()!=2) return false;
-    words.filter(L"indo");return words.shown.size()==1;
+    words.filter(L"indo");if (words.shown.size()!=1) return false;
+    // Hidden modeless fixtures use the actual controls and no foreground focus.
+    const std::wstring sample=L"左助 Windows 2026";
+    std::wstring result;
+    media::Frame frame;
+    Settings config;
+    for (bool english:{false,true}) {
+        Picker panel(sample,english,config,frame,result);
+        panel.fixture=true;
+        alignas(DWORD) struct Template { DLGTEMPLATE dialog; WORD menu,windowClass,title; } data{};
+        data.dialog.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|WS_CLIPCHILDREN;
+        data.dialog.cx=260;data.dialog.cy=200;
+        HWND w=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&data.dialog,nullptr,Picker::proc,LPARAM(&panel));
+        if (!w) return false;
+        struct Dispose { HWND w; ~Dispose(){DestroyWindow(w);} } dispose{w};
+        if (IsWindowVisible(w) || IsWindowEnabled(GetDlgItem(w,IDOK))) return false;
+        panel.key(VK_RIGHT);panel.key(VK_SPACE);
+        if (panel.tokens.selected()!=L"助" || !IsWindowEnabled(GetDlgItem(w,IDOK))) return false;
+        for (DWORD theme:{0u,1u,2u}) for (int dpi:{96,120,144,192}) {
+            config.theme=theme;
+            RECT r{0,0,MulDiv(590,dpi,96),MulDiv(440,dpi,96)};
+            SendMessageW(w,WM_DPICHANGED,MAKELONG(dpi,dpi),LPARAM(&r));
+            if (panel.dpi!=dpi || !panel.font || panel.paper==panel.ink || panel.tokens.selected()!=L"助") return false;
+            RECT bounds{};GetClientRect(w,&bounds);
+            std::vector<RECT> controls;
+            for (auto child=GetWindow(w,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
+                RECT box{};GetWindowRect(child,&box);
+                MapWindowPoints(nullptr,w,reinterpret_cast<POINT*>(&box),2);
+                if (IsRectEmpty(&box) || box.left<0 || box.top<0 || box.right>bounds.right || box.bottom>bounds.bottom) return false;
+                RECT overlap{};
+                for (auto other:controls) if (IntersectRect(&overlap,&box,&other)) return false;
+                controls.push_back(box);
+            }
+            if (controls.size()!=9) return false;
+            if (render && dpi==144 && !render(w,2060+(english?3:0)+static_cast<int>(theme))) return false;
+        }
+        panel.style(true);
+        if (panel.selected!=GetSysColor(COLOR_HIGHLIGHT) || panel.onSelected!=GetSysColor(COLOR_HIGHLIGHTTEXT)) return false;
+        SetDlgItemTextW(w,Filter,L"not found");
+        if (!panel.tokens.shown.empty() || IsWindowEnabled(GetDlgItem(w,All)) || panel.tokens.selected()!=L"助") return false;
+    }
+    return true;
 }
 }

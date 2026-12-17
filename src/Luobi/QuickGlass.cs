@@ -36,7 +36,7 @@ internal partial class Quick
         if (!AllowsTransparency && hwnd != 0)
         {
             SetAttribute(hwnd, 20, dark ? 1 : 0); // DWMWA_USE_IMMERSIVE_DARK_MODE
-            SetAttribute(hwnd, 33, 1); // The clip below owns the stepped corners.
+            SetAttribute(hwnd, 33, 2); // DWMWA_WINDOW_CORNER_PREFERENCE, round
             if (!contrast && HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
             {
                 var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
@@ -68,24 +68,16 @@ internal partial class Quick
         if (ActualWidth <= 0 || ActualHeight <= 0) return;
         // The HWND can still have its previous dimensions while WPF grows
         // a multiline draft. Derive the clip from the current layout instead.
+        int diameter = (int)Math.Round(32 * dpi.DpiScaleX);
         int width = (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX);
         int height = (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY);
-        int s = (int)Math.Round(4 * dpi.DpiScaleX);
-        if (width < 4*s || height < 4*s) return;
-        System.Drawing.Point[] points =
-        [
-            new(2*s,0),new(width-2*s,0),new(width-2*s,s),new(width-s,s),new(width-s,2*s),new(width,2*s),
-            new(width,height-2*s),new(width-s,height-2*s),new(width-s,height-s),new(width-2*s,height-s),
-            new(width-2*s,height),new(2*s,height),new(2*s,height-s),new(s,height-s),new(s,height-2*s),
-            new(0,height-2*s),new(0,2*s),new(s,2*s),new(s,s),new(2*s,s)
-        ];
-        var region = CreatePolygonRgn(points,points.Length,1);
+        var region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
         // SetWindowRgn takes ownership only on success.
         if (region != 0 && SetWindowRgn(hwnd, region, true) == 0) DeleteObject(region);
     }
 
     [DllImport("gdi32.dll")]
-    private static extern nint CreatePolygonRgn(System.Drawing.Point[] points,int count,int fillMode);
+    private static extern nint CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
     [DllImport("user32.dll")]
     private static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
     [DllImport("gdi32.dll")]

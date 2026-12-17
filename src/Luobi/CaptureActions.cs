@@ -9,6 +9,7 @@ namespace Luobi;
 public partial class Desk
 {
     private CancellationTokenSource? recognitionJob;
+    private CaptureEditor? pictureEditor;
 
     private void CancelImageJob()
     {
@@ -21,25 +22,36 @@ public partial class Desk
         if (!busy && !quitting && source == capture) await ReadCapture(source);
     }
 
-    private async void EditPicture(BitmapSource source,bool board = false)
+    private void EditPicture(BitmapSource source,bool board = false)
     {
-        if (busy || quitting || studio != null) return;
+        if (busy || quitting) return;
+        if (pictureEditor != null) { pictureEditor.BringForward(); return; }
         CancelImageJob();
-        Voice.Cancel();
+        Voice.FinishRecording();
         CancelTyping();
-        BitmapSource? result = null;
-        busy = true;
+        int version = toolVersion;
         try
         {
-            var editor = new CaptureEditor(this,source,appearance,board);
-            editor.ShowDialog();
-            if (editor.Output is not { } edited || quitting || !IsVisible) return;
-            if (editor.PinOutput && PinImage(edited) != null) return;
-            result = edited;
+            var editor = pictureEditor = new CaptureEditor(this, source, appearance, board);
+            editor.Closed += async (_, _) =>
+            {
+                pictureEditor = null;
+                if (editor.Output is not { } edited || quitting) return;
+                try
+                {
+                    if (editor.PinOutput && PinImage(edited) != null) return;
+                    // The user may have opened a different image or closed the drawer during editing.
+                    if (IsVisible && !busy && version == toolVersion && capture == source) await ReadCapture(edited);
+                }
+                catch (Exception) { if (!quitting) Inform("未能处理图片，请检查尺寸、文件或剪贴板。", true); }
+            };
+            editor.ShowBeside(this);
         }
-        catch (Exception) { if (!quitting) Inform("未能处理图片，请检查尺寸、文件或剪贴板。",true); }
-        finally { busy = false; }
-        if (result != null && !quitting) await ReadCapture(result);
+        catch (Exception)
+        {
+            pictureEditor = null;
+            if (!quitting) Inform("未能处理图片，请检查尺寸、文件或剪贴板。", true);
+        }
     }
 
     internal enum ReaderKind { Qr, Paddle, Table }

@@ -82,7 +82,12 @@ internal sealed partial class AvatarWindow : Window
         ResizeMode = ResizeMode.NoResize;
         Cursor = Cursors.Hand;
         Content = figure;
-        SourceInitialized += (_, _) => HwndSource.FromHwnd(this.Handle())!.AddHook(MouseActivate);
+        petTimer.Tick += (_, _) => StepPet();
+        SourceInitialized += (_, _) =>
+        {
+            HwndSource.FromHwnd(this.Handle())!.AddHook(MouseActivate);
+            OnToolStartup();
+        };
         Configure(en);
         UpdateFigure();
         var area = SystemParameters.WorkArea;
@@ -98,9 +103,9 @@ internal sealed partial class AvatarWindow : Window
         }
         gaze.Tick += (_, _) =>
         {
-            if (!IsVisible || !Native.GetCursorPos(out var cursor)) return;
+            if (!IsVisible || overTools || !Native.GetCursorPos(out var cursor)) return;
             var p = PointFromScreen(new Point(cursor.X, cursor.Y));
-            if (!dragging) figure.Look((p.X - Width / 2) / 300, (p.Y - Height * .4) / 260);
+            if (pet == null && !dragging) figure.Look((p.X - Width / 2) / 300, (p.Y - Height * .4) / 260);
             // An inactive HWND can miss button-up if the pointer leaves it during a drag.
             if (press != null && Mouse.LeftButton == MouseButtonState.Released && (dragging || !IsMouseOver))
                 EndPress();
@@ -110,17 +115,36 @@ internal sealed partial class AvatarWindow : Window
             ChatTick(Environment.TickCount64);
         };
         saveZoom.Tick += (_, _) => Remember();
-        Loaded += (_, _) => { KeepVisible(); Remember(); gaze.Start(); };
+        Loaded += (_, _) =>
+        {
+            if (hideForCapture) { Hide(); return; }
+            if (IsVisible) { KeepVisible(); Remember(); gaze.Start(); }
+        };
         Closing += (_, _) => { EndPress(); Land(); FinishZoom(); };
-        Closed += (_, _) => { updating?.Cancel(); gaze.Stop(); saveZoom.Stop(); PauseChat(); };
+        Closed += (_, _) =>
+        {
+            WatchTool(null);
+            overTools = false;
+            updating?.Cancel();
+            gaze.Stop();
+            saveZoom.Stop();
+            PauseChat();
+            UseClassic(closing: true);
+        };
         IsVisibleChanged += (_, _) =>
         {
             PauseChat();
-            if (IsVisible) { gaze.Start(); return; }
+            if (IsVisible)
+            {
+                gaze.Start();
+                ResumePet();
+                return;
+            }
             gaze.Stop();
             EndPress();
             Land();
             FinishZoom();
+            PausePet();
             hoverDue = 0;
         };
         MouseLeftButtonDown += (_, e) =>
@@ -128,7 +152,7 @@ internal sealed partial class AvatarWindow : Window
             if (e.LeftButton != MouseButtonState.Pressed || !CaptureMouse()) return;
             PauseChat();
             press = e.GetPosition(this);
-            figure.InterruptIdle();
+            InterruptAvatar();
             FinishZoom();
             pressedAt = Environment.TickCount64;
             hoverDue = long.MaxValue;
@@ -158,7 +182,7 @@ internal sealed partial class AvatarWindow : Window
             bool tap = !dragging && !ShouldDrag(point - origin);
             if (!tap) dragging = true;
             EndPress(PointToScreen(point));
-            if (tap) figure.Pet();
+            if (tap) PetHead();
             e.Handled = true;
         };
         LostMouseCapture += (_, _) => EndPress();
@@ -236,12 +260,13 @@ internal sealed partial class AvatarWindow : Window
         else Land();
         dragging = false;
         hoverDue = long.MaxValue;
+        ResumePet();
     }
 
     private void UpdateHover(Point point)
     {
         var sprite = figure.SpriteBounds;
-        bool head = options.Portrait && portrait != null
+        bool head = pet != null || options.Portrait && portrait != null
             ? new Rect(Width * .23, Height * .03, Width * .54, Height * .64).Contains(point)
             : new Rect(sprite.X + sprite.Width * .19, sprite.Y + sprite.Height * .25,
                 sprite.Width * .6, sprite.Height * .58).Contains(point);
@@ -256,7 +281,7 @@ internal sealed partial class AvatarWindow : Window
         if (hoverDue == 0) hoverDue = now + 600;
         if (now < hoverDue) return;
         hoverDue = long.MaxValue;
-        figure.Pet();
+        PetHead();
     }
 
     internal void Configure(bool en)
@@ -271,7 +296,8 @@ internal sealed partial class AvatarWindow : Window
     internal void Strike()
     {
         PauseChat();
-        figure.Tap(left = !left);
+        if (pet == null) figure.Tap(left = !left);
+        else if (petAction == 0 && !figure.ReducedMotion) StartPetAction(6);
     }
 
     private void PauseChat()
@@ -292,6 +318,7 @@ internal sealed partial class AvatarWindow : Window
     {
         options = options with { Still = !enabled };
         figure.IdleMovesEnabled = enabled;
+        if (pet != null) StartPetAction(0);
         Remember();
     }
 
@@ -299,9 +326,10 @@ internal sealed partial class AvatarWindow : Window
     // pose matter. Neither the draft nor the active application is inspected.
     internal void ChatTick(long now)
     {
+        bool canChat = pet == null ? figure.CanChat : petAction == 0;
         if (Speech != null)
         {
-            if (now >= chatEnd || !reporting && !figure.CanChat)
+            if (now >= chatEnd || !reporting && !canChat)
             {
                 Speech.IsOpen = false;
                 Speech = null;
@@ -309,7 +337,7 @@ internal sealed partial class AvatarWindow : Window
             return;
         }
         if (now < chatAfter || !IsVisible || options.Quiet || press != null || menuOpen ||
-            zoomQueued || !figure.CanChat || Mouse.Captured != null) return;
+            zoomQueued || !canChat || Mouse.Captured != null) return;
         string words = line switch
         {
             0 => L("我就闪一下。", "Back in a flash."),
@@ -324,6 +352,7 @@ internal sealed partial class AvatarWindow : Window
 
     private void Say(string words, long now, bool updateStatus = false)
     {
+        if (overTools) return; // Popup has a separate HWND without capture exclusion.
         reporting = updateStatus;
         chatEnd = now + 4200;
         chatAfter = now + Random.Shared.Next(120_000, 240_001);
@@ -345,12 +374,12 @@ internal sealed partial class AvatarWindow : Window
             });
         Speech = new Popup
         {
-            PlacementTarget = figure, Placement = PlacementMode.Top, AllowsTransparency = true,
+            PlacementTarget = (UIElement)Content, Placement = PlacementMode.Top, AllowsTransparency = true,
             StaysOpen = true, IsHitTestVisible = false, Focusable = false, Child = card,
             PopupAnimation = SystemParameters.ClientAreaAnimation && !Program.Testing ? PopupAnimation.Fade : PopupAnimation.None
         };
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Speech.HorizontalOffset = (figure.ActualWidth - card.DesiredSize.Width) * .5;
+        Speech.HorizontalOffset = (ActualWidth - card.DesiredSize.Width) * .5;
         Speech.Opened += (_, _) =>
         {
             if (PresentationSource.FromVisual(card) is HwndSource source)
@@ -401,7 +430,7 @@ internal sealed partial class AvatarWindow : Window
     private void ApplySize(int size)
     {
         PauseChat();
-        figure.InterruptIdle();
+        InterruptAvatar();
         options = options with { Size = size };
         // Preserve the same base for the entire gesture. Rounding a series of
         // tiny deltas independently would slowly pull the character sideways.
@@ -434,7 +463,7 @@ internal sealed partial class AvatarWindow : Window
     {
         saveZoom.Stop();
         zoomBase = null;
-        if (hopHome != null) return;
+        if (hopHome != null || temporary) return;
         options = options with { Visible = true, X = Left, Y = Top };
         if (options == saved) return;
         saved = options;
@@ -483,6 +512,7 @@ internal sealed partial class AvatarWindow : Window
 
     private void Change(AvatarOptions next)
     {
+        UseClassic();
         options = next;
         UpdateFigure();
         Strike();
@@ -492,7 +522,7 @@ internal sealed partial class AvatarWindow : Window
     internal void ShowOptions()
     {
         PauseChat();
-        figure.InterruptIdle();
+        InterruptAvatar();
         EndPress();
         FinishZoom();
         hoverDue = long.MaxValue;
@@ -502,7 +532,8 @@ internal sealed partial class AvatarWindow : Window
     internal ContextMenu BuildOptions()
     {
         LoadLooks(menu:true);
-        var menu = new ContextMenu { PlacementTarget = figure };
+        var menu = new ContextMenu { PlacementTarget = (UIElement)Content };
+        CaptureEditor.StyleMenu(menu, Appearance.Default);
         menu.Opened += (_, _) => menuOpen = true;
         menu.Closed += (_, _) => menuOpen = false;
         MenuItem Item(string title, Action action, bool selected = false)
@@ -526,7 +557,7 @@ internal sealed partial class AvatarWindow : Window
                 stats.Enabled ? L("暂停统计", "Pause counting") : L("继续统计", "Resume counting");
             menu.Items.Add(new Separator());
         }
-        if (!options.Portrait || portrait == null)
+        if (pet != null || !options.Portrait || portrait == null)
         {
             AddActions(menu);
             Item(L("闲时小动作", "Idle gestures"), () => SetMoves(options.Still), !options.Still);
@@ -534,7 +565,7 @@ internal sealed partial class AvatarWindow : Window
             {
                 options = options with { StayPut = !options.StayPut };
                 figure.TravelEnabled = !options.StayPut;
-                figure.InterruptIdle();
+                InterruptAvatar();
                 Remember();
             }, !options.StayPut);
             Item(L("偶尔冒泡", "Occasional chat"), () => SetChat(options.Quiet), !options.Quiet);
@@ -551,7 +582,7 @@ internal sealed partial class AvatarWindow : Window
         });
         if (portrait != null)
         {
-            Item(L("我的人物", "My character"), () => Change(options with { Portrait = true }), options.Portrait);
+            Item(L("我的人物", "My character"), () => Change(options with { Portrait = true }), pet == null && options.Portrait);
             Item(L("移除本地头像", "Remove saved portrait"), () =>
             {
                 try { File.Delete(portraitFile); }
@@ -562,8 +593,9 @@ internal sealed partial class AvatarWindow : Window
         }
         menu.Items.Add(new Separator());
         Item("Lefty", () => Change(options with { Portrait = false }),
-            !options.Portrait || portrait == null);
+            pet == null && (!options.Portrait || portrait == null));
         AddWardrobe(menu);
+        AddPetCatalog(menu);
         var update = Item(updating != null ? L("正在找新花样…","Checking for new looks…") :
             L("有新花样吗", "Get new looks"), () => _ = RefreshPack(LeftyPack.UpdateAsync));
         update.IsEnabled = updating == null;
@@ -574,7 +606,8 @@ internal sealed partial class AvatarWindow : Window
         {
             int index = i;
             var color = new MenuItem { Header = names[i], IsChecked = options.Tint == index,
-                Icon = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Colors[i]) } };
+                Icon = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7),
+                    BorderBrush = Brushes.DimGray, BorderThickness = new Thickness(1), Background = new SolidColorBrush(Colors[i]) } };
             color.Click += (_, _) => Change(options with { Tint = index });
             tint.Items.Add(color);
         }

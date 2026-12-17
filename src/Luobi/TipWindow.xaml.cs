@@ -58,16 +58,14 @@ internal partial class TipWindow : Window
         text.BeginAnimation(TranslateTransform.YProperty, Ease(7,0,560));
         Thanks.BeginAnimation(OpacityProperty, Ease(.25,1,450));
 
-        var glint = Geometry.Parse("M-1 -4H1V-1H4V1H1V4H-1V1H-4V-1H-1Z");
-        var rose = new SolidColorBrush(Color.FromRgb(255,103,124));
-        var gold = new SolidColorBrush(Color.FromRgb(244,169,60));
+        var glint = Geometry.Parse("M0 -5Q0 0 5 0Q0 0 0 5Q0 0 -5 0Q0 0 0 -5Z");
         foreach (var (dx,dy,delay,radius) in new[] { (-17,-12,135,1d), (13,-17,190,.83), (20,4,255,.72),
             (-19,7,220,.54), (10,17,340,.46) })
         {
             var offset = new TranslateTransform();
             var star = new System.Windows.Shapes.Path
             {
-                Data = glint, Fill = dx * dy > 0 ? gold : rose, Opacity = 0,
+                Data = glint, Fill = (Brush)Resources[dx * dy > 0 ? "Ink" : "Secondary"], Opacity = 0,
                 RenderTransform = new TransformGroup { Children = { new ScaleTransform(radius,radius), offset } }
             };
             Canvas.SetLeft(star,23);

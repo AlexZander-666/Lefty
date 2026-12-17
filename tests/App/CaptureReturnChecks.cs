@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
@@ -16,11 +17,117 @@ internal static partial class Checks
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendControllerMessage(nint hwnd, uint message, nint wParam, nint lParam);
 
+    private static void SaveRecordingControl(FrameworkElement view, string name)
+    {
+        if (snapshots == null) return;
+        view.UpdateLayout();
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var draw = visual.RenderOpen())
+        {
+            if (Window.GetWindow(view) is RegionRecorder recorder)
+                draw.DrawRectangle(recorder.Background, null, new Rect(view.RenderSize));
+            draw.DrawRectangle(new System.Windows.Media.VisualBrush(view), null, new Rect(view.RenderSize));
+        }
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight),
+            96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = System.IO.File.Create(System.IO.Path.Combine(snapshots, name + ".png"));
+        encoder.Save(stream);
+    }
+
+    private static void CheckRecordingOptions(RegionRecorder recorder, bool english)
+    {
+        var body = (StackPanel)recorder.Content;
+        var header = (DockPanel)body.Children.OfType<Border>().Single().Child;
+        Expect(recorder.WindowStyle == WindowStyle.None &&
+            HasHeadingIcon(header.Children.OfType<TextBlock>().First(), Feature.Record, recorder.Title) &&
+            header.Children.OfType<TextBlock>().Last().Text.Contains("px") &&
+            HasActionIcon(header.Children.OfType<Button>().Single(), "×"),
+            "recorder header shows the named camera icon, dimensions and a close action");
+        var options = body.Children.OfType<StackPanel>().First();
+        var formats = options.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single()
+            .Children.OfType<RadioButton>().ToArray();
+        var channels = options.Children.OfType<CheckBox>().ToArray();
+        var buttons = body.Children.OfType<DockPanel>().Single().Children.OfType<Button>().ToArray();
+        Expect(options.IsVisible && formats.Length == 4 && formats.Single(f => f.IsChecked == true).Content is "MP4" &&
+            channels.Length == 2 && channels.All(c => c.IsVisible && c.IsChecked == false) &&
+            buttons.All(b => b.ContentTemplate != null && b.ToolTip is string hint &&
+                hint.Contains(AutomationProperties.GetName(b))) &&
+            AutomationProperties.GetName(buttons.Single(b => b.IsDefault)) == (english ? "Start recording" : "开始录制"),
+            "recorder settings use named icon controls and default to silent MP4");
+        var status = body.Children.OfType<TextBlock>().Single();
+        Expect(status.Visibility == Visibility.Collapsed && status.Text.Length == 0 && status.DesiredSize.Height == 0,
+            "recording settings reserve no space for the old explanatory paragraph");
+        SaveRecordingControl(body, english ? "record-options-en" : "record-options-zh");
+        formats[1].IsChecked = true;
+        Expect(channels.All(c => c.Visibility == Visibility.Collapsed) &&
+            status.Visibility == Visibility.Collapsed && status.Text.Length == 0,
+            "animated formats hide sound choices and keep the settings description out of the layout");
+        formats[0].IsChecked = true;
+        recorder.UpdateLayout();
+    }
+
     private static async Task CaptureToolbarChecks(D.Rectangle bounds)
     {
+        await CheckIndependentCapture();
+        var sample = BitmapSource.Create(1,1,96,96,System.Windows.Media.PixelFormats.Bgra32,null,
+            new byte[] { 21,42,84,128 },4);
+        sample.Freeze();
+        var payload = await CaptureFiles.PrepareImageAsync(sample);
+        var pixel = new byte[4];
+        if (payload.GetData("PNG") is System.IO.MemoryStream png)
+            new FormatConvertedBitmap(CapturePin.Decode(png.ToArray()),System.Windows.Media.PixelFormats.Bgra32,null,0)
+                .CopyPixels(pixel,4,0);
+        Expect(payload.ContainsImage() && pixel[3] == 128,
+            "clipboard payload carries a bitmap and alpha-preserving PNG without changing the clipboard");
+        uint sequence = 1;
+        bool written = false;
+        var copy = CaptureFiles.CopyImageAsync(PictureTools.Blank(1280,720), () => sequence++, _ => written = true);
+        Expect(!await copy && !written, "a newer clipboard item wins while PNG compression runs off the dispatcher");
+        Expect(await CaptureFiles.CopyImageAsync(sample, () => sequence, data => written = data.ContainsImage()) && written,
+            "unchanged clipboard accepts both image formats after asynchronous compression");
+        var map = KeyMap.Default.WithKeys(Feature.PinCapture, [new Chord(Key.J, ModifierKeys.Alt)]);
+        var secondary = new Snip(bounds, map: map, independent: true) { Opacity = 0, ShowActivated = false };
+        try
+        {
+            secondary.Show();
+            var area = new D.Rectangle(bounds.Left + 40, bounds.Top + 40, 160, 90);
+            secondary.SelectArea(area);
+            secondary.HandleKey(Key.S);
+            secondary.HandleKey(Key.R);
+            Expect(secondary.IsVisible && secondary.Choice == null && secondary.SelectedMode == CaptureMode.Region,
+                "a secondary snip cannot start a second recording or scroll session");
+            Expect(secondary.HandleKey(Key.J,ModifierKeys.Alt) &&
+                secondary.Choice == new CaptureArea(area,CaptureMode.Region,Feature.PinCapture),
+                "capture honors a customized output key without changing the original session");
+        }
+        finally { if (secondary.IsVisible) secondary.Close(); }
         // Standalone selectors return an action only. No pixels or clipboard access.
         foreach (bool english in new[] { false, true })
         {
+            var switchMode = new Snip(bounds, english) { Opacity = 0, ShowActivated = false };
+            try
+            {
+                switchMode.Show();
+                var adjusted = new D.Rectangle(bounds.Left + 55, bounds.Top + 72, 216, 129);
+                switchMode.SelectArea(adjusted);
+                Expect(switchMode.HandleKey(Key.R) && switchMode.IsVisible && switchMode.Selection == adjusted &&
+                    switchMode.SelectedMode == CaptureMode.Record && switchMode.Choice == null,
+                    "switching a selected snip to recording never starts or opens settings");
+                Expect(switchMode.HandleKey(Key.Enter, repeat: true) && switchMode.Choice == null &&
+                    !switchMode.HandleKey(Key.Enter, ModifierKeys.Shift) && switchMode.Choice == null,
+                    "held or modified Enter cannot commit recording");
+                switchMode.SelectArea(new D.Rectangle(bounds.Right - 2, adjusted.Top, 100, adjusted.Height));
+                Expect(switchMode.HandleKey(Key.Enter) && switchMode.IsVisible && switchMode.Choice == null,
+                    "recording rechecks physical bounds before accepting Enter");
+                switchMode.SelectArea(adjusted);
+                Expect(switchMode.HandleKey(Key.Enter) &&
+                    switchMode.Choice == new CaptureArea(adjusted, CaptureMode.Record, Feature.Record, StartRecording: true),
+                    "one unmodified Enter starts the corrected selection without frozen pixels or settings");
+            }
+            finally { if (switchMode.IsVisible) switchMode.Close(); }
             var glass = new Snip(bounds, english) { Opacity = 0, ShowActivated = false };
             try
             {
@@ -72,13 +179,182 @@ internal static partial class Checks
                     "copy recognized text works before and after drawing");
             }
             finally { if (glass.IsVisible) glass.Close(); }
+            foreach (var mode in new[] { CaptureMode.Record, CaptureMode.Scroll })
+            {
+                var live = new Snip(bounds, english, mode) { Opacity = 0, ShowActivated = false };
+                try
+                {
+                    live.Show();
+                    var area = new D.Rectangle(bounds.Left + 30, bounds.Top + 30, 125, 12);
+                    live.SelectArea(area);
+                    live.UpdateLayout();
+                    var canvas = ((Grid)live.Content).Children.OfType<Canvas>().Single();
+                    var controls = (WrapPanel)canvas.Children.OfType<Border>().Single().Child;
+                    var confirm = controls.Children.OfType<Button>().Single(b => Equals(b.Tag, Features.Capture(mode)));
+                    string title = AutomationProperties.GetName(confirm);
+                    Expect(live.Choice == null && confirm.IsVisible && confirm.Content is System.Windows.Shapes.Path &&
+                        confirm.ToolTip is string hint && hint.Contains(title) &&
+                        title.Contains(english ? (mode == CaptureMode.Record ? "Recording" : "Start") :
+                            (mode == CaptureMode.Record ? "录屏" : "长截图")), "localized live capture confirmation");
+                    if (mode == CaptureMode.Record)
+                    {
+                        SaveRecordingControl((Border)controls.Parent, english ? "record-selection-en" : "record-selection-zh");
+                        var instant = controls.Children.OfType<Button>().Single(b => b.Tag is Key.Enter);
+                        Expect(AutomationProperties.GetAcceleratorKey(confirm) == "" &&
+                            ((System.Windows.Shapes.Path)confirm.Content).Data.ToString() == FeatureIcons.For(Feature.More).ToString() &&
+                            AutomationProperties.GetAcceleratorKey(instant) == "Enter" &&
+                            AutomationProperties.GetName(instant).Contains(english ? "silent MP4" : "无声 MP4"),
+                            "only the start icon advertises Enter and the ellipsis opens recording options");
+                    }
+                    if (mode == CaptureMode.Scroll)
+                    {
+                        confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Expect(live.IsVisible && live.Choice == null, "too-short scroll selection remains adjustable");
+                    }
+                    area.Height = 75;
+                    live.SelectArea(area);
+                    confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Expect(live.Choice == new CaptureArea(area,mode,Features.Capture(mode)),
+                        "live confirmation uses the corrected region");
+                }
+                finally { if (live.IsVisible) live.Close(); }
+            }
+        }
+    }
+
+    private static async Task CheckIndependentCapture()
+    {
+        var profile = AppearanceProfile.Default with { AutoTranslate = false };
+        var host = new Desk(profile);
+        using var session = new DesktopSession(profile, host);
+        try
+        {
+            host.Reveal();
+            var picture = PictureTools.Blank(180, 100);
+            host.ShowWords("", picture);
+            var pin = host.PinCurrent()!;
+            session.PrepareTrayMenu();
+            pin.SetClickThrough(true);
+            var restore = session.PrepareTrayMenu()!.Items["RestorePins"];
+            Expect(restore != null && pin.ClickThrough, "passive pins expose a tray recovery command");
+            restore!.PerformClick();
+            Expect(!pin.ClickThrough && session.PrepareTrayMenu()!.Items["RestorePins"] == null,
+                "the tray restores pin interaction and removes the recovery command");
+            pin.Close();
+            var area = new D.Rectangle(80,80,320,180);
+            await CheckNestedSnips(host, session, area);
+            await CheckIndependentRecognition(host, picture);
+            await CheckIndependentWords(host);
+            Expect(host.PicturePreview.Source == picture, "nested captures leave the existing drawer intact");
+            bool independent = false;
+            Task completion = Task.CompletedTask;
+            var inspect = host.Dispatcher.InvokeAsync(() =>
+            {
+                var recorder = Application.Current.Windows.OfType<RegionRecorder>().Single();
+                try
+                {
+                    CheckRecordingOptions(recorder, false);
+                    completion = host.BeginIndependentScan();
+                    var selection = Application.Current.Windows.OfType<Snip>().SingleOrDefault(w => w.IsVisible);
+                    independent = selection != null && recorder.IsEnabled && host.IndependentScanActive;
+                    selection?.Close();
+                }
+                finally { recorder.Close(); }
+            },DispatcherPriority.ApplicationIdle);
+            RegionRecorder.Start(host, area, profile.Current);
+            await inspect;
+            await completion.WaitAsync(TimeSpan.FromSeconds(5));
+            Expect(independent && !host.IndependentScanActive && host.PicturePreview.Source == picture,
+                $"cancelling a secondary selector leaves the recorder enabled and preserves the image drawer (independent={independent}, active={host.IndependentScanActive}, same={host.PicturePreview.Source == picture})");
+        }
+        finally { host.CleanUp(); host.Close(); }
+    }
+
+    private static async Task CheckIndependentRecognition(Desk host, BitmapSource picture)
+    {
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? copied = null;
+        var first = host.RecognizeIndependent(picture, false, value => copied = value, (_,_,_) => pending.Task);
+        var next = host.BeginIndependentScan();
+        try
+        {
+            Expect(host.IndependentScanActive && Application.Current.Windows.OfType<Snip>().Any(s => s.IsVisible),
+                "a pending independent OCR result does not lock the screenshot shortcut");
+        }
+        finally
+        {
+            foreach (var s in Application.Current.Windows.OfType<Snip>().ToArray()) s.Close();
+            await next.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        await host.RecognizeIndependent(picture, false, value => copied = value, (_,_,_) => Task.FromResult("new"));
+        pending.SetResult("stale");
+        await first;
+        Expect(copied == "new" && !host.IndependentScanActive, "obsolete OCR cannot replace a more recent copy");
+    }
+
+    private static async Task CheckNestedSnips(Desk host, DesktopSession session, D.Rectangle area)
+    {
+        Snip[] Open() => Application.Current.Windows.OfType<Snip>().Where(w => w.IsVisible).ToArray();
+        static async Task Settle()
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        }
+        var desktop = FrozenDesktop.Capture(area, r =>
+        {
+            var pixels = BitmapSource.Create(r.Width,r.Height,96,96,System.Windows.Media.PixelFormats.Bgr24,
+                null,new byte[r.Width*r.Height*3],r.Width*3);
+            pixels.Freeze();
+            return pixels;
+        });
+        try
+        {
+            session.DispatchShortcut('O');
+            await Settle();
+            var parent = Open().Single();
+            session.DispatchShortcut('O');
+            Expect(Open().Length == 1, "a selector awaiting a region ignores repeated shortcuts");
+            await parent.PreparePreview(CaptureMode.Region,Task.FromResult(desktop));
+            parent.SelectArea(area);
+            parent.HandleKey(Key.T);
+            var mark = parent.ActiveMarkup!;
+            mark.Begin(new Point(24,20));
+            mark.Label.Text = "Lefty 文字";
+            mark.Label.Select(1,3);
+            session.DispatchShortcut('O');
+            await Settle();
+            Expect(Open().Length == 2 && host.IndependentScanActive && !parent.IsEnabled,
+                "the global shortcut suspends an edited snip and starts a new region");
+            var child = Open().Single(w => w != parent);
+            session.DispatchShortcut('O');
+            Expect(Open().Length == 2, "repeating before drawing does not stack selectors");
+            await child.PreparePreview(CaptureMode.Region,Task.FromResult(desktop));
+            child.SelectArea(area);
+            session.DispatchShortcut('O');
+            await Settle();
+            Expect(Open().Length == 3 && !child.IsEnabled, "an independent crop also accepts another capture");
+            Open().Single(w => w != child && w != parent).HandleKey(Key.Escape);
+            await Settle();
+            Expect(child.IsEnabled && !parent.IsEnabled && child.Selection == area, "Esc returns one level");
+            child.SaveSelection(image => image.PixelWidth == area.Width);
+            await Settle();
+            Expect(!host.IndependentScanActive && parent.IsEnabled && parent.Selection == area &&
+                mark.Label.IsVisible && mark.Label.Text == "Lefty 文字" && mark.Label.SelectionStart == 1 &&
+                mark.Label.SelectionLength == 3, "finishing another image preserves pending text and its selection");
+            mark.Render();
+            mark.Undo();
+            Expect(!mark.HasEdits && mark.CanRedo, "the original undo history remains editable");
+        }
+        finally
+        {
+            foreach (var w in Open()) w.Close();
+            await Settle();
         }
     }
 
     private static async Task ScrollReturnChecks(Desk panel)
     {
         await CheckScrollOutputRecovery();
-        // Follow the actual selector → controller → workbench route with two
+        // Follow the actual selector → controller → on-image editor route with two
         // generated views. Neither the desktop nor the clipboard is a source.
         var original = panel.Shortcuts;
         var region = new D.Rectangle(40, 40, 64, 96);
@@ -105,6 +381,9 @@ internal static partial class Checks
         Window? Controller() => Application.Current.Windows.Cast<Window>().Except(prior)
             .SingleOrDefault(w => w is not Snip && w.IsLoaded);
         Snip? Selector() => Application.Current.Windows.OfType<Snip>().SingleOrDefault(w => w.IsLoaded);
+        CaptureEditor? Canvas() => Application.Current.Windows.OfType<CaptureEditor>().SingleOrDefault(w => w.IsVisible);
+        var draft = panel.Editor.Text;
+        var existing = panel.PicturePreview.Source;
         try
         {
             panel.Shortcuts = KeyMap.Default.WithPins([Feature.Scroll]).WithRemoval(true);
@@ -114,10 +393,14 @@ internal static partial class Checks
             Selector()!.SelectArea(region);
             await WaitFor(() => Controller() is ScrollCapture.Session { Views: 2 }, "scroll-only preset still permits PNG export");
             ((ScrollCapture.Session)Controller()!).Finish();
-            await WaitFor(() => !panel.IsModal && panel.IsVisible && panel.SavePicture.IsVisible, "scroll-only result has local save");
-            Expect(panel.AnnotatePicture.IsVisible && !panel.CopyPicture.IsVisible && !panel.PinCapture.IsVisible,
-                "markup and save keep removed outputs hidden");
-            panel.HandleKey(Key.Escape, ModifierKeys.None);
+            await WaitFor(() => Canvas() != null, "finishing opens the image itself before any OCR or workspace");
+            Expect(!panel.IsVisible && panel.PicturePreview.Source == existing && Canvas()!.BaseImage.PixelHeight == 156,
+                "complete scroll is editable without opening the workspace");
+            Expect(Canvas() is { SaveButton.IsVisible: true, CopyButton: null, PinButton: null, RecognizeButton: null },
+                "save remains available without exposing disabled commands");
+            Canvas()!.Close();
+            await WaitFor(() => !panel.IsModal && panel.IsVisible, "closing the canvas restores the previous window");
+            Expect(panel.Editor.Text == draft && panel.PicturePreview.Source == existing, "discard leaves the original draft and image untouched");
             reads = 0;
             panel.Shortcuts = KeyMap.Default.WithPins([Feature.Scroll, Feature.CopyCapture]).WithRemoval(true);
             panel.UpdateShortcutHints();
@@ -131,16 +414,38 @@ internal static partial class Checks
                 "preview interaction keeps the document active");
             await WaitFor(() => bar.Views == 2, "automatic capture uses the supplied view reader");
             bar.Finish();
-            await WaitFor(() => !panel.IsModal && panel.IsVisible && panel.CopyPicture.IsVisible,
-                "finished scroll returns to image actions even without OCR");
+            await WaitFor(() => Canvas() != null && !panel.IsVisible, "copy-only preset opens directly on the stitched image");
+            var editor = Canvas()!;
+            editor.Commit(new CaptureMark(MarkKind.Mask,System.Windows.Media.Colors.Red,4,
+                new[] { new Point(4,129), new Point(40,148) },""));
+            await panel.BeginIndependentScan();
+            Expect(Selector() == null && editor.IsEnabled, "disabled Scan is respected in the scroll editor");
+            var limited = panel.Shortcuts;
+            panel.Shortcuts = KeyMap.Default;
+            var secondary = panel.BeginIndependentScan();
+            try
+            {
+                Expect(Selector() != null && !editor.IsEnabled, "a completed long image can be suspended while editing");
+            }
+            finally
+            {
+                Selector()?.Close();
+                await secondary.WaitAsync(TimeSpan.FromSeconds(5));
+                panel.Shortcuts = limited;
+            }
+            Expect(editor.IsEnabled && editor.IsVisible, "a cancelled capture resumes the scroll editor");
             BitmapSource? copied = null;
-            panel.CopyCapture(image => copied = image);
-            Expect(copied is { PixelWidth: 64, PixelHeight: 156 } && copied == panel.PicturePreview.Source &&
-                !panel.PinCapture.IsVisible && !panel.CopyFull.IsVisible && panel.DrawerTitle.Text.Contains("64 × 156"),
-                "manual copy returns the complete scroll and respects disabled outputs");
-            panel.HandleKey(Key.Escape, ModifierKeys.None);
+            editor.Copy(image => copied = image);
+            Expect(copied is { PixelWidth: 64, PixelHeight: 156 } && panel.PicturePreview.Source == existing &&
+                editor is { CopyButton.IsVisible: true, PinButton: null, RecognizeButton: null } &&
+                PictureTools.ColorAt(copied,20,135) == System.Windows.Media.Colors.Black &&
+                PictureTools.ColorAt(copied,20,152).B == 152,
+                "manual copy includes bottom marks and every row of the scroll without changing the drawer");
+            editor.Close();
+            await WaitFor(() => !panel.IsModal && panel.IsVisible, "close the scroll editor without starting OCR");
             panel.Shortcuts = original;
             panel.UpdateShortcutHints();
+            await CheckLongCanvas(panel);
             await panel.ReadCapture(copied!, (_, _, _) => throw new InvalidOperationException(), scrolling: true);
             BitmapSource? retained = null;
             panel.CopyCapture(image => retained = image);
@@ -149,6 +454,7 @@ internal static partial class Checks
         }
         finally
         {
+            Canvas()?.Close();
             Selector()?.Close();
             ScrollCapture.StopAll();
             panel.Shortcuts = original;
@@ -253,6 +559,7 @@ internal static partial class Checks
                 closeRecorder.Stop();
                 try
                 {
+                    CheckRecordingOptions(recorder, true);
                     Native.GetWindowRect(recorder.Handle(), out var r);
                     bar = D.Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
                     bool space = bar.Width <= (work.Width - area.Width) / 2 ||
@@ -262,7 +569,7 @@ internal static partial class Checks
                 finally { recorder.Close(); }
             };
             closeRecorder.Start();
-            try { RegionRecorder.Start(panel, area, Appearance.Default); }
+            try { RegionRecorder.Start(panel, area, Appearance.Default with { English = true, Dark = true }); }
             finally { closeRecorder.Stop(); }
             Expect(placed, $"recorder controls avoid the target when space permits, bar {bar}, area {area}, work {work}");
         }
@@ -419,8 +726,11 @@ internal static partial class Checks
             for (int n = 0; n < 150 && System.Threading.Volatile.Read(ref probes) < 2; n++) await Task.Delay(20);
             Expect(probes >= 2 && reads > 0 && bar.Views == 1,
                 "first view and idle probes start without a controller click");
-            Expect(Native.GetForegroundWindow() == source.Handle && !bar.IsActive,
-                $"opening the scroll controller leaves the synthetic document active (bar active: {bar.IsActive})");
+            var active = Native.GetForegroundWindow();
+            string Owner(nint window) => window == document ? "document" : window == controller ? "preview" :
+                window == 0 ? "none" : Native.IsOurWindow(window) ? "other fixture" : "external";
+            Expect(active == document && !bar.IsActive,
+                $"opening the scroll controller leaves the synthetic document active (foreground: {Owner(active)}, bar active: {bar.IsActive})");
             for (int i = 1; i <= 2; i++)
             {
                 if (i == 2)
@@ -431,12 +741,14 @@ internal static partial class Checks
                 // Send wheel input only to this synthetic control. No pointer
                 // movement, controller clicks or system-wide input.
                 int point = ((region.Top + 10) << 16) | ((region.Left + 10) & 0xffff);
+                if (Native.GetForegroundWindow() != document) throw new InvalidOperationException("Scroll fixture lost focus.");
                 SendControllerMessage(document, 0x020a, -120 << 16, point);
                 Expect(top == i * step, "the active document handles a wheel step");
                 for (int n = 0; n < 150 && bar.Views < i + 1; n++) await Task.Delay(20);
+                active = Native.GetForegroundWindow();
                 Expect(bar.Views == i + 1 && mismatches == 0 &&
-                    bar.IsVisible && bar.Opacity == 1 && Native.GetForegroundWindow() == document,
-                    $"automatically append synthetic wheel rows and preserve focus (view {i + 1}, reads {reads}, mismatched pixels {mismatches})");
+                    bar.IsVisible && bar.Opacity == 1 && active == document,
+                    $"automatically append synthetic wheel rows and preserve focus (views {bar.Views}/{i + 1}, reads {reads}, mismatched pixels {mismatches}, foreground {Owner(active)}, visible {bar.IsVisible}, opacity {bar.Opacity})");
             }
             Expect(Native.GetForegroundWindow() == source.Handle, "adding the view leaves the document active");
             bar.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(bar)!, 0, Key.Enter)
@@ -451,5 +763,7 @@ internal static partial class Checks
                 "every captured scroll pixel matches, including beneath the control bar");
         }
         finally { ScrollCapture.StopAll(); }
+        source.Hide();
+        await ScrollDocumentFixture();
     }
 }

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace Luobi;
 
@@ -40,6 +41,14 @@ internal static partial class Checks
 
     private static void CheckFreeIcons(Desk panel)
     {
+        var sample = new Button();
+        FeatureIcons.Apply(sample, Feature.Search, "Search", "", "");
+        sample.ContentTemplate.Seal();
+        Expect(sample.ContentTemplate?.LoadContent() is System.Windows.Shapes.Path
+            { StrokeStartLineCap: PenLineCap.Round, StrokeEndLineCap: PenLineCap.Round,
+              StrokeLineJoin: PenLineJoin.Round } icon && RenderOptions.GetEdgeMode(icon) != EdgeMode.Aliased &&
+            icon.Data.MayHaveCurves(),
+            "search uses smooth curves and rounded strokes");
         var map = panel.Shortcuts;
         var text = panel.Editor.Text;
         Point Center(FrameworkElement item) => item.TranslatePoint(new(item.ActualWidth / 2, item.ActualHeight / 2), panel);

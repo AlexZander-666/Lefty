@@ -14,6 +14,7 @@
 #include <memory>
 #include <vector>
 #include <span>
+#include <string_view>
 #include <mmreg.h>
 #include <sapi.h>
 #include <wrl/client.h>
@@ -151,26 +152,55 @@ void receive(std::wstring url,DWORD limit,std::stop_token token,Sink write,bool 
         write(bytes.data(),n,received);
     }
 }
+// Only the two pinned GGUF files have a mirror. The engine always comes
+// from its release URL. A source succeeds only after size and SHA-256 checks.
+template<class Attempt>
+bool voiceDownload(const File& item,std::stop_token token,Attempt attempt) {
+    if (token.stop_requested()) return false;
+    constexpr std::wstring_view origin=L"https://huggingface.co/";
+    if ((&item==&catalog[0] || &item==&catalog[1]) && std::wstring_view(item.url).starts_with(origin)) {
+        auto mirror=std::wstring(L"https://hf-mirror.com/")+(item.url+origin.size());
+        if (attempt(mirror)) return true;
+    }
+    return !token.stop_requested() && attempt(std::wstring(item.url));
+}
 void install(const std::wstring& dir,const File& item,Task& task,std::stop_token token) {
     auto path=dir+L"\\"+item.name;
     if (installed(path,item)) {
         try { verify(path,item,token); return; } catch (...) { check(!token.stop_requested()); }
     }
-    auto tmp=dir+L"\\"+unique()+L".part";
-    Handle file(CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-    check(file.get()!=INVALID_HANDLE_VALUE);
-    try {
-        receive(item.url,item.size,token,[&](BYTE* p,DWORD n,DWORD total) {
-            while (task.paused.load() && !token.stop_requested()) Sleep(50);
-            check(!token.stop_requested());
-            DWORD sent{};
-            check(WriteFile(file.get(),p,n,&sent,nullptr) && sent==n);
-            task.progress=static_cast<int>(100ull*total/item.size);
-        });
-        file.reset();
-        verify(tmp,item,token);
-        check(!token.stop_requested() && MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH));
-    } catch (...) { file.reset(); DeleteFileW(tmp.c_str());throw; }
+    auto wait=[&] {
+        while (task.paused.load() && !token.stop_requested()) Sleep(50);
+        check(!token.stop_requested());
+    };
+    check(voiceDownload(item,token,[&](const std::wstring& url) {
+        wait();
+        task.progress=0;
+        auto tmp=dir+L"\\"+unique()+L".part";
+        Handle file(CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+        check(file.get()!=INVALID_HANDLE_VALUE);
+        bool retryable=true;
+        try {
+            receive(url,item.size,token,[&](BYTE* p,DWORD n,DWORD total) {
+                wait();
+                DWORD sent{};
+                retryable=WriteFile(file.get(),p,n,&sent,nullptr) && sent==n;
+                check(retryable);
+                task.progress=static_cast<int>(100ull*total/item.size);
+            });
+            file.reset();
+            verify(tmp,item,token);
+            retryable=false;
+            wait();
+            check(MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0);
+            return true;
+        } catch (...) {
+            file.reset();
+            DeleteFileW(tmp.c_str());
+            if (!retryable || token.stop_requested()) throw;
+            return false;
+        }
+    }));
 }
 Bytes wav(std::span<const short> pcm) {
     DWORD n=static_cast<DWORD>(pcm.size_bytes());
@@ -510,6 +540,31 @@ void Task::execute(std::stop_token token) noexcept {
     RoUninitialize();
 }
 bool test() try {
+    // Exercise mirror selection, a rejected payload and cancellation with
+    // fake transfers only. No network request or user model files.
+    for (size_t i=0;i<std::size(catalog);++i) {
+        const auto& item=catalog[i];
+        std::vector<std::wstring> attempts;
+        const auto original=std::wstring(item.url);
+        if (!voiceDownload(item,{},[&](const std::wstring& url) {
+            attempts.push_back(url);
+            return url==original;
+        })) return false;
+        if (i>=2) {
+            if (attempts.size()!=1 || attempts.front()!=original) return false;
+            continue;
+        }
+        auto mirror=L"https://hf-mirror.com"+original.substr(original.find(L"/cstr/"));
+        if (attempts.size()!=2 || attempts.front()!=mirror || attempts.back()!=original) return false;
+        unsigned calls=0;
+        if (!voiceDownload(item,{},[&](const std::wstring& url){++calls;return url==mirror;}) || calls!=1) return false;
+        calls=0;
+        if (voiceDownload(item,{},[&](const auto&){++calls;return false;}) || calls!=2) return false;
+        std::stop_source stop;
+        calls=0;
+        if (voiceDownload(item,stop.get_token(),[&](const auto&){++calls;stop.request_stop();return false;}) ||
+            calls!=1) return false;
+    }
     Digest d;
     BYTE abc[]{97,98,99};
     d.add(abc,3);

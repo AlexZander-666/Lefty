@@ -94,18 +94,23 @@ public partial class Desk
             _ => null
         };
         if (detail != null) hint += "\n" + FindResource(detail);
-        FeatureIcons.Apply(button, feature, name, hint, keys);
+        FeatureIcons.Apply(button, feature, name, hint, feature == Feature.More ? "" : keys);
+        if (feature != Feature.More && Features.Available(feature))
+        {
+            button.ContextMenu = FeatureOptions(feature);
+            ContextMenuService.SetShowOnDisabled(button, true);
+        }
         System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, keys);
     }
 
     private KeyMap? renderedMap;
-    private bool renderedEnglish;
+    private (bool English, bool Dark, bool Ivory) renderedPalette;
     private Dictionary<Feature, Button>? controls;
     private string KeyLabel(Feature f) => Shortcuts.Hint(f);
-    private string Label(Feature f) => Features.Name(f, appearance.English);
-    private static void SetToggleIcon(Button button, Feature feature, bool active, bool english)
+    private string Label(Feature f) => Shortcuts.Label(f, appearance.English);
+    private void SetToggleIcon(Button button, Feature feature, bool active, bool english)
     {
-        string title = Features.Name(feature, english);
+        string title = Shortcuts.Label(feature, english);
         string state = english ? (active ? "On" : "Off") : (active ? "已开启" : "已关闭");
         string keys = System.Windows.Automation.AutomationProperties.GetAcceleratorKey(button);
         button.ToolTip = keys.Length == 0 ? title : title + "  " + keys;
@@ -121,15 +126,30 @@ public partial class Desk
 
     private void RefreshFavorites()
     {
-        if (ReferenceEquals(Shortcuts, renderedMap) && appearance.English == renderedEnglish) return;
-        if (renderedMap == null) EnableHomeReorder();
+        var palette = (appearance.English, appearance.Dark, appearance.Ivory);
+        if (ReferenceEquals(Shortcuts, renderedMap) && palette == renderedPalette) return;
+        if (palette != renderedPalette) featureMenus.Clear();
+        if (renderedMap == null)
+        {
+            EnableHomeReorder();
+            More.PreviewMouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                OpenFeatureOptions(Feature.More);
+            };
+            TypingRow.IsVisibleChanged += (_, _) => Simulate.IsEnabled = !TypingRow.IsVisible;
+        }
         CancelHomeReorder();
         ReturnHomeIcons();
         renderedMap = Shortcuts;
-        renderedEnglish = appearance.English;
-        TranslateButton.Content = Label(Feature.Translate);
+        renderedPalette = palette;
         controls ??= new()
         {
+            [Feature.FileSearch] = FindFilesButton, [Feature.Appearance] = Customize, [Feature.Pin] = Pin,
+#if !LEFTY_LITE
+            [Feature.Translate] = TranslateButton,
+#endif
+            [Feature.StartTyping] = Simulate,
             [Feature.Voice] = Mic, [Feature.Scan] = Scan,
             [Feature.Pick] = Pick, [Feature.Search] = WebSearch,
             [Feature.Undo] = UndoDraft, [Feature.Clear] = ClearDraft,
@@ -146,45 +166,31 @@ public partial class Desk
         UseIcon(Pick, Feature.Pick);
         UseIcon(Write, Feature.Deliver);
         UseIcon(More, Feature.More);
-        System.Windows.Automation.AutomationProperties.SetHelpText(More, appearance.English
-            ? "Drop an icon here or drag one out of the menu." : "拖到这里收纳，也可从菜单拖回工作台。");
+        FoldButton.ContextMenu = FeatureOptions(Feature.Desk);
+        string deskName = Label(Feature.Desk);
+        bool named = deskName != Features.DefaultName(Feature.Desk, appearance.English);
+        FoldButton.ToolTip = named ? deskName : FindResource("Text.HideHint");
+        System.Windows.Automation.AutomationProperties.SetName(FoldButton, named ? deskName : (string)FindResource("Text.Hide"));
+        string groupHint = appearance.English
+            ? "Hold and sweep over icons, or drag a box from empty space.\nRelease, then drag the group here."
+            : "长按图标后滑过其他图标，或从空白处框选。\n松开后可整组拖到这里。";
+        More.ToolTip += "\n" + groupHint;
+        System.Windows.Automation.AutomationProperties.SetHelpText(More, groupHint +
+            (appearance.English ? " Drag tools out of the menu to restore them." : "也可从菜单拖回工作台。"));
         headerHintWidth = null;
-        void Add(Feature feature, FrameworkElement element)
-        {
-            if (!HomeEnabled(feature) || InMenu(feature)) return;
-            if (element is Button button) UseIcon(button, feature);
-            element.Visibility = Visibility.Visible;
-            homeIcons.Add(feature, element);
-        }
         Header.Children.Add(BrandSpace);
-        Add(Feature.FileSearch, FindFilesButton);
-        Add(Feature.Appearance, Customize);
-        Add(Feature.Pin, Pin);
-        Add(Feature.Translate, TranslateButton);
-        Add(Feature.StartTyping, Simulate);
-        foreach (var f in Shortcuts.Pins.Union(Features.All.Where(Shortcuts.Enabled)))
+        foreach (var f in Shortcuts.Pins.Union(Features.All).Where(Shortcuts.OnHome))
         {
-            if (DefaultHeader(f) || !HomeEnabled(f) || (MoreTools.Contains(f) && !TakenOut(f))) continue;
-            if (f is Feature.Scroll or Feature.Record)
-            {
-                if (CaptureIcon == f) Add(f, Scan);
-                continue;
-            }
             if (!controls.TryGetValue(f, out var button))
             {
                 button = new Button { Content = Label(f), Tag = f };
                 button.Click += (_, _) => ActivateFavorite(f);
-                if (f == Feature.Simulate)
-                {
-                    button.IsEnabled = !TypingRow.IsVisible;
-                    TypingRow.IsVisibleChanged += (_, _) => button.IsEnabled = !TypingRow.IsVisible;
-                }
-                if (f == Feature.Deliver)
-                    button.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding("IsEnabled") { Source = Write });
                 controls.Add(f, button);
             }
             button.Content = Label(f);
-            Add(f, button);
+            UseIcon(button, f);
+            button.Visibility = Visibility.Visible;
+            homeIcons.Add(f, button);
         }
         PopulateBar(Header, true);
         PopulateBar(Favorites, false);
@@ -227,46 +233,34 @@ public partial class Desk
 
     private void ActivateFavorite(Feature f)
     {
-        switch (f)
-        {
-            case Feature.Simulate:
-                // Either placement can request typing, never confirm it. Only the temporary
-                // hotkey bound to the active typing session can confirm a target.
-                if (!HomeEnabled(f) || TypingRow.Visibility == Visibility.Visible) return;
-                RunFeature(Feature.StartTyping);
-                break;
-            case Feature.ClearRecent: CommandRequested?.Invoke(Feature.ClearRecent); break;
-            case Feature.Desk: Fold(); break;
-            case Feature.Deliver: if (Write.IsEnabled && target != null) Deliver(); break;
-            default: RunFeature(f); break;
-        }
+        if (!Features.Placeable(f) || !Shortcuts.Enabled(f)) return;
+        if (f == Feature.StartTyping && TypingRow.Visibility == Visibility.Visible) return;
+        if (f == Feature.ClearRecent) CommandRequested?.Invoke(Feature.ClearRecent);
+        else RunFeature(f);
     }
 
     internal void RunFeature(Feature f)
     {
-        if (quitting || busy || studio != null || !Shortcuts.Enabled(f)) return;
+        if (quitting || busy || !Shortcuts.Enabled(f)) return;
         if (Features.IsCapture(f) && (capture == null || !CaptureActions.IsVisible)) return;
         if (waiting && f != Feature.Pick) { EndPick(); return; }
         var click = new RoutedEventArgs(Button.ClickEvent);
         switch (f)
         {
             case Feature.Entry: case Feature.Recent: case Feature.ResetAppearance: case Feature.Save:
-            case Feature.Favorites: case Feature.Shortcuts: CommandRequested?.Invoke(f); break;
+            case Feature.LinkDownload:
+            case Feature.Favorites: case Feature.Shortcuts: case Feature.Trick: CommandRequested?.Invoke(f); break;
             case Feature.Pick: StartPick(); break;
             case Feature.Voice: ToggleVoice(); break;
             case Feature.Appearance: OpenStudio(); break;
+#if !LEFTY_LITE
             case Feature.Translate: ToggleTranslation(); break;
+#endif
             case Feature.FileSearch:
-            case Feature.Uninstall:
-                PrepareVoiceSettings();
-                busy = true;
-                try
-                {
-                    Window dialog = f == Feature.FileSearch ? new FileSearchWindow(appearance) : new UninstallWindow(appearance);
-                    dialog.Owner = this;
-                    dialog.ShowDialog();
-                }
-                finally { busy = false; RefreshTarget(); Editor.Focus(); }
+                if (fileSearch != null) { fileSearch.BringForward(); return; }
+                fileSearch = new FileSearchWindow(profile.Current) { ShowInTaskbar = true };
+                fileSearch.Closed += (_, _) => fileSearch = null;
+                fileSearch.ShowBeside(this);
                 break;
             case Feature.MinerU: OpenMinerU(); break;
             case Feature.Mold: MoldClick(Mold, click); break;

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "surface.h"
 #include "jump.h"
 #include "icons.h"
 #include "tour.h"
@@ -7,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <string_view>
 #include <commctrl.h>
+#include <shellscalingapi.h>
 #include <d2d1.h>
 #include <dwmapi.h>
 #include <dwrite.h>
@@ -16,6 +19,7 @@
 #include <wrl/client.h>
 
 #pragma comment(lib, "comctl32")
+#pragma comment(lib, "shcore")
 #pragma comment(lib, "d2d1")
 #pragma comment(lib, "dwrite")
 #pragma comment(lib, "dwmapi")
@@ -94,9 +98,9 @@ struct Palette {
     COLORREF paper, layer, ink, secondary, edge, selected, onSelected;
 };
 constexpr Palette palettes[] = {
-    { RGB(255,255,255), RGB(241,241,241), RGB(32,32,32), RGB(99,99,99), RGB(183,183,183), RGB(32,32,32), RGB(255,255,255) },
-    { RGB(35,35,35), RGB(54,54,54), RGB(244,244,244), RGB(189,189,189), RGB(104,104,104), RGB(241,241,241), RGB(0,0,0) },
-    { RGB(247,243,232), RGB(236,230,215), RGB(48,45,38), RGB(102,95,82), RGB(186,174,148), RGB(48,45,38), RGB(255,255,255) }
+    { RGB(244,248,253), RGB(255,255,255), RGB(29,39,54), RGB(79,94,115), RGB(190,204,220), RGB(40,56,78), RGB(255,255,255) },
+    { RGB(35,39,48), RGB(48,54,65), RGB(244,246,250), RGB(190,200,217), RGB(83,94,112), RGB(220,232,248), RGB(25,33,46) },
+    { RGB(247,243,232), RGB(255,253,247), RGB(48,45,38), RGB(102,95,82), RGB(209,196,171), RGB(66,57,43), RGB(255,255,255) }
 };
 
 constexpr const char* mark[] = {
@@ -117,6 +121,25 @@ constexpr const char* mark[] = {
 void fill(HDC dc, RECT r, COLORREF value) {
     SetDCBrushColor(dc, value);
     FillRect(dc, &r, GetStockBrush(DC_BRUSH));
+}
+
+void rim(HDC dc,RECT r,int radius,const Palette& c,bool contrast) {
+    surface::outline(dc,r,radius,c.edge);
+    if (contrast) return;
+    const int light=GetRValue(c.paper)<100?12:80;
+    InflateRect(&r,-1,-1);
+    surface::outline(dc,r,radius-1,surface::mix(c.paper,RGB(255,255,255),light));
+    // A short highlight remains visible on borderless windows without a
+    // compositor backdrop. Paint only the rim, never the input surface.
+    int state=SaveDC(dc);
+    if (!state) return;
+    const int depth=radius/2;
+    IntersectClipRect(dc,r.left,r.top,r.right,r.top+depth);
+    for (int i=1;i<depth;++i) {
+        InflateRect(&r,-1,-1);
+        surface::outline(dc,r,radius-i-1,surface::mix(c.paper,RGB(255,255,255),light*(depth-i)/depth));
+    }
+    RestoreDC(dc,state);
 }
 
 void label(HDC dc, RECT r, const wchar_t* value, COLORREF color, HFONT font, UINT align = DT_LEFT) {
@@ -185,6 +208,7 @@ struct CommandMenu {
         Action action{};
         UINT flags{};
         std::wstring title, keys;
+        int keyWidth{};
         bool separator{};
     };
     std::vector<Row> rows;
@@ -198,12 +222,17 @@ struct CommandMenu {
     ~CommandMenu() {
         if (menu) DestroyMenu(menu);
         if (brush) DeleteObject(brush);
+        if (!home) {
+            if (normal) DeleteObject(normal);
+            if (smallText) DeleteObject(smallText);
+        }
     }
     int px(int n) const { return MulDiv(n,dpi,96); }
 
-    bool build(HMENU source,const std::vector<std::pair<UINT,Action>>& mapping,POINT pt) {
-        MONITORINFO mon{sizeof(mon)};
-        if (!GetMonitorInfoW(MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST),&mon)) return false;
+    int height(const Row& row) const {
+        return px(home ? (row.separator?9:33) : (row.separator?5:26));
+    }
+    bool build(HMENU source,const std::vector<std::pair<UINT,Action>>& mapping,RECT work) {
         const auto n=GetMenuItemCount(source);
         if (n<=0 || n>100) return false;
         rows.reserve(n);
@@ -215,8 +244,7 @@ struct CommandMenu {
         info.hbrBack=brush;
         if (home) { info.fMask|=MIM_STYLE;info.dwStyle=MNS_DRAGDROP; }
         if (!SetMenuInfo(menu,&info)) return false;
-        bool wide=!home && mon.rcWork.right-mon.rcWork.left>px(678);
-        width=px(home?246:293);
+        width=px(home?246:166);
         int split=0;
         for (int i=0;i<n;++i) {
             wchar_t text[256]{};
@@ -234,6 +262,35 @@ struct CommandMenu {
             if (tab) { *tab=0; row.keys=tab+1; }
             row.title=text;
             for (auto& [id,a] : mapping) if (id==row.id) row.action=a;
+        }
+        bool wide=false;
+        if (!home) {
+            auto make=[&](int size) {
+                return CreateFontW(-px(size),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
+            };
+            normal=make(13);
+            smallText=make(11);
+            if (!normal || !smallText) return false;
+            auto dc=CreateCompatibleDC(nullptr);
+            if (!dc) return false;
+            auto extent=[&](HFONT font,const std::wstring& text) {
+                auto old=SelectObject(dc,font);
+                RECT bounds{};
+                DrawTextW(dc,text.c_str(),-1,&bounds,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX);
+                SelectObject(dc,old);
+                return static_cast<int>(bounds.right);
+            };
+            int total=px(16);
+            for (auto& row:rows) {
+                total+=height(row);
+                if (row.separator) continue;
+                if (!row.keys.empty()) row.keyWidth=extent(smallText,row.keys)+px(2);
+                width=std::max(width,px(30)+extent(normal,row.title)+px(10)+
+                    (row.keys.empty()?0:px(12)+row.keyWidth));
+            }
+            DeleteDC(dc);
+            wide=total>work.bottom-work.top && 2*width+px(64)<=work.right-work.left;
         }
         for (int i=0;i<n;++i) {
             auto& row=rows[i];
@@ -257,19 +314,25 @@ struct CommandMenu {
         bool marked=(draw.itemState&ODS_SELECTED)!=0 && !row.separator;
         const auto fg=marked?colors.onSelected:colors.ink;
         const int cy=(r.top+r.bottom)/2;
-        fill(dc,r,marked?colors.selected:colors.paper);
+        fill(dc,r,colors.paper);
+        if (marked) {
+            auto highlight=r;
+            InflateRect(&highlight,-px(2),-px(1));
+            surface::roundBox(dc,highlight,px(7),colors.selected);
+        }
         if (row.separator) {
-            fill(dc,{r.left+px(10),cy,r.right-px(10),cy+1},colors.layer);
+            fill(dc,{r.left+px(10),cy,r.right-px(10),cy+1},colors.edge);
             return;
         }
         if (row.flags&MFS_CHECKED)
             label(dc,{r.left+px(4),r.top,r.left+px(31),r.bottom},L"✓",fg,normal,DT_CENTER);
         else if (row.action!=Action::Changed)
-            icons::glyph(dc,row.action,r.left+px(10),cy-px(8),px(16),
+            icons::glyph(dc,row.action,r.left+px(home?10:7),cy-px(8),px(16),
                 row.action==Action::Thanks?RGB(242,56,79):fg);
-        int split=r.right-px(row.keys.empty()?12:94);
-        label(dc,{r.left+px(36),r.top,split,r.bottom},row.title.c_str(),fg,normal);
-        if (!row.keys.empty()) label(dc,{split,r.top,r.right-px(12),r.bottom},row.keys.c_str(),
+        int end=r.right-px(home?12:9);
+        int start=end-(row.keys.empty()?0:home?px(82):row.keyWidth);
+        label(dc,{r.left+px(home?36:30),r.top,start,r.bottom},row.title.c_str(),fg,normal);
+        if (!row.keys.empty()) label(dc,{start,r.top,end,r.bottom},row.keys.c_str(),
             marked?fg:colors.secondary,smallText,DT_RIGHT);
     }
     static LRESULT CALLBACK dispatch(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data) noexcept {
@@ -286,7 +349,7 @@ struct CommandMenu {
             auto d=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
             if (d->CtlType==ODT_MENU && d->itemData && d->itemData<=self->rows.size()) {
                 d->itemWidth=self->width;
-                d->itemHeight=self->px(self->rows[d->itemData-1].separator?9:33);
+                d->itemHeight=self->height(self->rows[d->itemData-1]);
                 return TRUE;
             }
         }
@@ -306,9 +369,13 @@ struct CommandMenu {
 struct AppearancePanel {
     bool english{};
     int theme{},dpi=96;
-    HFONT font{};
+    HFONT font{},heading{};
     HWND hwnd{};
     bool contrast{};
+    ~AppearancePanel() {
+        if (font) DeleteObject(font);
+        if (heading) DeleteObject(heading);
+    }
     int px(int n) const { return MulDiv(n,dpi,96); }
     const wchar_t* tr(const wchar_t* cn,const wchar_t* us) const { return english?us:cn; }
     Palette palette() const {
@@ -316,7 +383,7 @@ struct AppearancePanel {
         if (contrast) {
             colors.paper=GetSysColor(COLOR_WINDOW);
             colors.layer=GetSysColor(COLOR_BTNFACE);
-            colors.ink=colors.secondary=GetSysColor(COLOR_WINDOWTEXT);
+            colors.ink=colors.secondary=colors.edge=GetSysColor(COLOR_WINDOWTEXT);
             colors.selected=GetSysColor(COLOR_HIGHLIGHT);
             colors.onSelected=GetSysColor(COLOR_HIGHLIGHTTEXT);
         }
@@ -339,58 +406,82 @@ struct AppearancePanel {
             SetDlgItemTextW(hwnd,10*(i+1)+j,names[i][j][english]);
         SetDlgItemTextW(hwnd,IDOK,tr(L"应用",L"Apply"));
         SetDlgItemTextW(hwnd,IDCANCEL,tr(L"取消",L"Cancel"));
-        SetDlgItemTextW(hwnd,3,tr(L"恢复默认",L"Reset"));
-        BOOL dark=theme==1 && !contrast;
-        DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+        SetDlgItemTextW(hwnd,3,tr(L"重置主题",L"Reset theme"));
+        surface::panel(hwnd,theme==1,contrast);
         RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     }
-    bool init() {
+    bool layout(const RECT* suggested=nullptr) {
         MONITORINFO monitor{sizeof(monitor)};
-        if (!GetMonitorInfoW(MonitorFromWindow(GetWindow(hwnd,GW_OWNER),MONITOR_DEFAULTTONEAREST),&monitor)) return false;
+        auto target=suggested ? MonitorFromRect(suggested,MONITOR_DEFAULTTONEAREST) :
+            MonitorFromWindow(GetWindow(hwnd,GW_OWNER),MONITOR_DEFAULTTONEAREST);
+        if (!GetMonitorInfoW(target,&monitor)) return false;
         const auto& area=monitor.rcWork;
-        int w=px(560),h=px(304);
-        SetWindowPos(hwnd,nullptr,(area.left+area.right-w)/2,(area.top+area.bottom-h)/2,w,h,SWP_NOZORDER|SWP_NOACTIVATE);
-        auto add=[&](int id,int x,int y,int width) {
-            return CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|WS_TABSTOP|WS_VISIBLE|BS_OWNERDRAW,
-                px(x),px(y),px(width),px(34),hwnd,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
-                GetModuleHandleW(nullptr),nullptr);
+        int w=px(560),h=px(344);
+        LONG left=suggested?suggested->left:(area.left+area.right-w)/2;
+        LONG top=suggested?suggested->top:(area.top+area.bottom-h)/2;
+        constexpr UINT flags=SWP_NOZORDER|SWP_NOACTIVATE;
+        SetWindowPos(hwnd,nullptr,std::max(area.left,std::min(left,area.right-w)),
+            std::max(area.top,std::min(top,area.bottom-h)),w,h,flags);
+        surface::corners(hwnd,w,h,px(16));
+        auto place=[&](int id,int x,int y,int width) {
+            SetWindowPos(GetDlgItem(hwnd,id),nullptr,px(x),px(y),px(x+width)-px(x),px(34),flags);
         };
-        if (!add(3,442,13,98)) return false;
-        for (int i=0;i<3;++i) if (!add(20+i,20+59*i,251,57)) return false;
-        for (int i=0;i<2;++i) if (!add(10+i,207+84*i,251,82)) return false;
-        if (!add(IDCANCEL,386,251,71) || !add(IDOK,463,251,77)) return false;
+        for (int i=0;i<3;++i) place(20+i,20+96*i,230,92);
+        for (int i=0;i<2;++i) place(10+i,324+110*i,230,106);
+        place(3,20,294,112);
+        place(IDCANCEL,358,294,86);
+        place(IDOK,452,294,88);
+        auto make=[&](int size,int weight) {
+            return CreateFontW(-px(size),0,0,0,weight,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
+        };
+        if (font) DeleteObject(font);
+        if (heading) DeleteObject(heading);
+        font=make(13,FW_NORMAL);
+        heading=make(20,FW_SEMIBOLD);
         update();
         return true;
+    }
+    void readContrast() {
+        HIGHCONTRASTW hc{sizeof(hc)};
+        contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0) && (hc.dwFlags&HCF_HIGHCONTRASTON);
+    }
+    bool init() {
+        for (int id:{20,21,22,10,11,3,IDCANCEL,IDOK}) {
+            if (!CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|WS_TABSTOP|WS_VISIBLE|BS_OWNERDRAW,
+                0,0,1,1,hwnd,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                GetModuleHandleW(nullptr),nullptr)) return false;
+        }
+        dpi=static_cast<int>(GetDpiForWindow(hwnd));
+        readContrast();
+        return layout();
     }
     void paint(HDC dc) {
         RECT r{};
         GetClientRect(hwnd,&r);
         auto c=palette();
         fill(dc,r,c.paper);
-        const int edge=px(2);
-        SetDCBrushColor(dc,c.ink);
-        for (int i=0;i<edge;++i) {
-            FrameRect(dc,&r,GetStockBrush(DC_BRUSH));
-            InflateRect(&r,-1,-1);
-        }
-        HFONT title=CreateFontW(-px(20),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
-        label(dc,{px(21),px(12),px(422),px(48)},tr(L"语言与主题",L"Language and theme"),c.ink,title?title:font);
-        if (title) DeleteObject(title);
-        fill(dc,{px(20),px(56),px(540),px(237)},c.layer);
-        fill(dc,{px(107),px(71),px(453),px(221)},c.ink);
-        fill(dc,{px(109),px(73),px(451),px(219)},c.paper);
+        rim(dc,r,px(16),c,contrast);
+        label(dc,{px(20),px(10),px(422),px(46)},tr(L"语言与主题",L"Language and theme"),c.ink,heading);
+        label(dc,{px(425),px(10),px(540),px(46)},tr(L"实时预览",L"Live preview"),c.secondary,font,DT_RIGHT);
+        surface::roundBox(dc,{px(20),px(54),px(540),px(194)},px(13),c.layer);
+        RECT previewBox{px(107),px(68),px(453),px(180)};
+        surface::roundBox(dc,previewBox,px(11),c.paper);
+        rim(dc,previewBox,px(11),c,contrast);
         int i=0;
         for (auto a:{Action::Character,Action::Theme,Action::Pin,Action::Translate})
             icons::glyph(dc,a,px(122+26*i++),px(84),px(15),c.ink);
         icons::glyph(dc,Action::StartTyping,px(295),px(84),px(15),c.ink);
-        fill(dc,{px(319),px(80),px(385),px(103)},c.layer);
+        surface::roundBox(dc,{px(319),px(80),px(385),px(103)},px(8),c.layer);
         label(dc,{px(321),px(79),px(383),px(104)},tr(L"赏你了",L"Tip"),c.ink,font,DT_CENTER);
         icons::glyph(dc,Action::Menu,px(396),px(84),px(15),c.ink);
         icons::glyph(dc,Action::Hide,px(421),px(84),px(15),c.ink);
         label(dc,{px(122),px(108),px(408),px(140)},tr(L"写下此刻的想法…",L"Write a thought…"),c.secondary,font);
-        icons::glyph(dc,Action::Voice,px(122),px(189),px(16),c.ink);
-        icons::glyph(dc,Action::Capture,px(150),px(189),px(16),c.ink);
+        icons::glyph(dc,Action::Voice,px(122),px(149),px(16),c.ink);
+        icons::glyph(dc,Action::Capture,px(150),px(149),px(16),c.ink);
+        label(dc,{px(20),px(199),px(304),px(228)},tr(L"主题",L"Theme"),c.secondary,font);
+        label(dc,{px(324),px(199),px(540),px(228)},tr(L"语言",L"Language"),c.secondary,font);
+        fill(dc,{px(20),px(279),px(540),px(279)+1},c.edge);
     }
     static INT_PTR CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l) noexcept {
         auto self=reinterpret_cast<AppearancePanel*>(GetWindowLongPtrW(h,DWLP_USER));
@@ -402,6 +493,18 @@ struct AppearancePanel {
             return TRUE;
         }
         if (!self) return FALSE;
+        if (m==WM_DPICHANGED) {
+            self->dpi=static_cast<int>(HIWORD(w));
+            self->layout(reinterpret_cast<const RECT*>(l));
+            return TRUE;
+        }
+        if (m==WM_SETTINGCHANGE || m==WM_THEMECHANGED || m==WM_SYSCOLORCHANGE) {
+            const bool previous=self->contrast;
+            self->readContrast();
+            if (self->contrast!=previous) self->update();
+            else RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+            return TRUE;
+        }
         if (m==WM_LBUTTONDOWN && GET_Y_LPARAM(l)<self->px(51)) {
             SendMessageW(h,WM_NCLBUTTONDOWN,HTCAPTION,GetMessagePos());
             return TRUE;
@@ -425,13 +528,35 @@ struct AppearancePanel {
             auto& d=*reinterpret_cast<DRAWITEMSTRUCT*>(l);
             auto c=self->palette();
             int id=static_cast<int>(d.CtlID);
-            bool active=id==IDOK || id%10==self->selection(id/10);
+            const bool chosen=id%10==self->selection(id/10);
+            bool active=id==IDOK || chosen;
             if (d.itemState&ODS_SELECTED) active=!active;
-            fill(d.hDC,d.rcItem,active?c.selected:c.layer);
+            fill(d.hDC,d.rcItem,c.paper);
+            surface::roundBox(d.hDC,d.rcItem,self->px(9),active?c.selected:c.layer);
+            auto ink=active?c.onSelected:self->contrast?GetSysColor(COLOR_BTNTEXT):c.ink;
+            auto area=d.rcItem;
+            if (!active) surface::outline(d.hDC,area,self->px(9),self->contrast?ink:c.edge);
+            if (id>=20 && id<=22 && !self->contrast) {
+                const auto sample=palettes[id-20];
+                RECT swatch{self->px(9),self->px(9),self->px(25),self->px(25)};
+                surface::roundBox(d.hDC,swatch,self->px(8),sample.paper);
+                surface::outline(d.hDC,swatch,self->px(8),sample.edge);
+                area.left+=self->px(27);
+            }
+            if (id>=10) {
+                area.right-=self->px(19);
+                if (id<20 || self->contrast) area.left+=self->px(19);
+                if (chosen) label(d.hDC,{area.right,area.top,d.rcItem.right-self->px(3),area.bottom},
+                    L"✓",ink,self->font,DT_CENTER);
+            }
             wchar_t s[40]{};
             GetWindowTextW(d.hwndItem,s,40);
-            label(d.hDC,d.rcItem,s,active?c.onSelected:c.ink,self->font,DT_CENTER);
-            if (d.itemState&ODS_FOCUS) DrawFocusRect(d.hDC,&d.rcItem);
+            label(d.hDC,area,s,ink,self->font,DT_CENTER);
+            if (d.itemState&ODS_FOCUS) {
+                RECT focus=d.rcItem;
+                InflateRect(&focus,-self->px(3),-self->px(3));
+                surface::outline(d.hDC,focus,self->px(6),ink);
+            }
             return TRUE;
         }
         if (m==WM_PAINT) {
@@ -517,6 +642,8 @@ struct View::Impl {
     unsigned favorites = 15;
     SIZE deskSize{580,183};
     RECT sizingOrigin{};
+    SIZE dragClient{};
+    bool dragResized{};
     Palette colors = palettes[0];
     HFONT smallFont{}, largeFont{}, keyFont{};
     HBRUSH paper{};
@@ -765,28 +892,29 @@ struct View::Impl {
         saveOrder();
         reflow();
     }
+    int pendingHeight() const {
+        if (current==Page::History || (current==Page::Desk && manualSize)) return 0;
+        const auto lines=std::clamp(static_cast<int>(SendMessageW(active,EM_GETLINECOUNT,0,0)),1,16);
+        if (current==Page::Desk) {
+            int height=std::max(183,141+lines*24);
+            return height==deskSize.cy ? 0 : height;
+        }
+        int height=std::min(192,lines*24+6);
+        return height==quickHeight ? 0 : height;
+    }
     void updateQuick() {
-        if (sizingPosted || current==Page::History) return;
-        sizingPosted = PostMessageW(hwnd, resizeQuick, 0, 0) != FALSE;
+        // EDIT already tracks wrapped lines. Do not post work for same-line keystrokes.
+        if (!sizingPosted && pendingHeight())
+            sizingPosted=PostMessageW(hwnd,resizeQuick,0,0)!=FALSE;
     }
     void growQuick() {
-        if (current==Page::Desk && !manualSize) {
-            int n=std::clamp<int>(static_cast<int>(SendMessageW(desk,EM_GETLINECOUNT,0,0)),1,16);
-            int desired=std::max(183,141+n*24);
-            if (desired!=deskSize.cy) {
-                deskSize.cy=desired;
-                prepare(current);
-                SendMessageW(desk,EM_SCROLLCARET,0,0);
-            }
-            return;
-        }
-        if (current != Page::Quick) return;
-        const auto lines = std::clamp<int>(static_cast<int>(SendMessageW(quick, EM_GETLINECOUNT, 0, 0)), 1, 8);
-        const auto size = std::min(192, lines*24 + 6);
-        if (size == quickHeight) return;
-        quickHeight = size;
+        // A paste or page switch may have superseded the queued height.
+        int height=pendingHeight();
+        if (!height) return;
+        if (current==Page::Desk) deskSize.cy=height;
+        else quickHeight=height;
         prepare(current);
-        SendMessageW(quick, EM_SCROLLCARET, 0, 0);
+        SendMessageW(active,EM_SCROLLCARET,0,0);
     }
 
     void refreshStyle() {
@@ -794,21 +922,6 @@ struct View::Impl {
         RECT r{};
         GetClientRect(hwnd,&r);
         SendMessageW(hwnd,WM_SIZE,SIZE_RESTORED,MAKELPARAM(r.right,r.bottom));
-    }
-    void updateGlass() {
-        // The original Quick and Recent use 90% and 94% when glass is
-        // unavailable. A disabled compositor or high contrast stays opaque.
-        const bool compact=current!=Page::Desk && !highContrast;
-        auto backdrop=highContrast?DWMSBT_NONE:compact?DWMSBT_TRANSIENTWINDOW:DWMSBT_MAINWINDOW;
-        DwmSetWindowAttribute(hwnd,DWMWA_SYSTEMBACKDROP_TYPE,&backdrop,sizeof(backdrop));
-        BOOL composition{};
-        auto ex=GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        if (compact && SUCCEEDED(DwmIsCompositionEnabled(&composition)) && composition) {
-            if (!(ex&WS_EX_LAYERED)) SetWindowLongPtrW(hwnd,GWL_EXSTYLE,ex|WS_EX_LAYERED);
-            if (SetLayeredWindowAttributes(hwnd,0,current==Page::Quick?230:240,LWA_ALPHA)) return;
-        }
-        if (GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_LAYERED)
-            SetWindowLongPtrW(hwnd,GWL_EXSTYLE,ex&~WS_EX_LAYERED);
     }
     void updateTheme() {
         jump.stop();
@@ -824,11 +937,8 @@ struct View::Impl {
         auto newPaper = CreateSolidBrush(colors.paper);
         if (paper) DeleteObject(paper);
         paper = newPaper;
-        BOOL dark = !highContrast && theme == 1;
-        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        auto corner = DWMWCP_DONOTROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
-        updateGlass();
+        // Never animate or alpha-blend the live editor, IME or caret.
+        surface::panel(hwnd,theme==1,highContrast);
         SetWindowTextW(closeTranslation,local(L"关闭翻译",L"Close translation"));
         updateGuidance();
         updateTitle();
@@ -1100,7 +1210,6 @@ struct View::Impl {
             const bool save=enabled(Action::Save) && !*key(Action::Save);
             int left=mic?87:50;
             position(quick,left,21,width-left-(save?95:21),quickHeight);
-            updateQuick();
             if (mic) put(Action::Voice,47,15,32);
             if (save) put(Action::Save,width-90,15,74);
         } else {
@@ -1141,6 +1250,8 @@ struct View::Impl {
             auto& p=plan[i];
             SetWindowPos(p.h,nullptr,p.x,p.y,p.width,p.height,flags(p));
         }
+        // The new edit width determines word wrapping, including after DPI changes.
+        if (current==Page::Quick) updateQuick();
         RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
     }
     unsigned layoutPass{};
@@ -1155,8 +1266,7 @@ struct View::Impl {
         if (changed) {message.clear();confirmClear=false;releaseDrag();}
         current = page;
         if (changed) bindSearch(GetForegroundWindow()==hwnd && IsWindowVisible(hwnd));
-        if (changed) updateGlass();
-        updateTitle();
+        if (changed) updateTitle();
         if (page != Page::History) active = page == Page::Quick ? quick : desk;
         SIZE sz = page == Page::Quick ? SIZE{590, quickHeight + (message.empty() ? 34L : 84L)} :
             page == Page::History ? SIZE{590,64+40*std::clamp<LONG>(static_cast<LONG>(SendMessageW(list,LB_GETCOUNT,0,0)),1,5)} : deskSize;
@@ -1174,6 +1284,7 @@ struct View::Impl {
         int h = std::min<int>(px(sz.cy), work.bottom-work.top);
         int x = visible ? pt.x-w/2 : (work.left+work.right-w)/2;
         int y = visible ? pt.y-h/2 : work.top+(work.bottom-work.top-h)/(page==Page::Desk?2:3);
+        if (visible && !changed && page==Page::Quick) y=old.top;
         const auto before=layoutPass;
         SetWindowPos(hwnd, pin || page != Page::Desk ? HWND_TOPMOST : HWND_NOTOPMOST,
             std::clamp<int>(x, work.left, work.right-w), std::clamp<int>(y, work.top, work.bottom-h),
@@ -1181,6 +1292,7 @@ struct View::Impl {
         // WM_SIZE normally laid out the children synchronously. Same-size
         // page switches still need a pass when no size message was sent.
         if (layoutPass==before) layout();
+        if (changed && current==Page::Desk) updateQuick();
     }
 
     void paint(HDC dc) {
@@ -1192,9 +1304,7 @@ struct View::Impl {
         // formatter only when there's a separate status or history caption.
         const bool emptyHistory=current==Page::History && SendMessageW(list,LB_GETCOUNT,0,0)==0;
         const bool caption=emptyHistory || (current!=Page::History && !message.empty());
-        // A blank workspace has only solid, integer-aligned pixel bands.
-        // Let its native DC paint those directly until the first caption,
-        // then reuse the D2D target for subsequent frames.
+        // Keep cold-start drawing on the native DC until the first caption.
         bool d2d = (caption || canvas.target) && canvas.bind(dc,r,px(13),caption);
         auto draw = [&] {
             auto box = [&](int x, int y, int right, int bottom, COLORREF color) {
@@ -1208,21 +1318,14 @@ struct View::Impl {
                 canvas.target->BeginDraw();
                 canvas.target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
             }
-            box(0, 0, w, h, colors.ink);
-            const int inset = px(2);
-            box(px(10), inset, w-px(10), h-inset, colors.paper);
-            box(px(6), px(6), w-px(6), h-px(6), colors.paper);
-            box(inset, px(10), w-inset, h-px(10), colors.paper);
+            box(0,0,w,h,colors.paper);
             if (current == Page::Desk) {
                 for (int y = 0; y < 12; ++y) for (int x = 0; x < 28; ++x)
                     if (mark[y][x] == '#')
                         box(px(49+x*2), px(19+y*2), px(51+x*2), px(21+y*2), colors.ink);
-                const int floor=h-px((message.empty()?56:86)+previewHeight()+overflowHeight);
-                box(px(15),px(56+headerOverflow),w-px(15),floor,colors.edge);
-                box(px(15)+1,px(56+headerOverflow)+1,w-px(15),floor,colors.layer);
                 for (int i=0;i<4;++i) {
-                    int x=w-px(17-i*3), y=h-px(8+i*3);
-                    box(x,y,x+px(4),y+px(2),colors.secondary);
+                    int x=w-px(20-i*3), y=h-px(9+i*3);
+                    box(x,y,x+px(2),y+px(2),colors.secondary);
                 }
             }
             RECT line{px(20), h-px(85+overflowHeight), w-px(20), h-px(51+overflowHeight)};
@@ -1245,6 +1348,22 @@ struct View::Impl {
             return true;
         };
         if (!draw()) { d2d = false; draw(); }
+        rim(dc,r,px(16),colors,highContrast);
+        auto fieldBox=[&](RECT bounds,int radius) {
+            surface::roundBox(dc,bounds,radius,colors.layer);
+            surface::outline(dc,bounds,radius,colors.edge);
+        };
+        if (current==Page::Desk) {
+            const int floor=h-px((message.empty()?56:86)+previewHeight()+overflowHeight);
+            fieldBox({px(15),px(56+headerOverflow),w-px(15),floor},px(12));
+        } else if (current==Page::Quick) {
+            bool save=enabled(Action::Save) && !*key(Action::Save);
+            fieldBox({px(enabled(Action::Voice)?80:44),px(11),w-px(save?91:11),px(quickHeight+24)},px(12));
+        }
+        if (previewHeight()) {
+            int top=current==Page::Quick?px(quickHeight+64):h-px((message.empty()?121:151)+overflowHeight);
+            fieldBox({px(15),top-px(1),w-px(15),top+px(60)},px(8));
+        }
         if (icon && current!=Page::History) DrawIconEx(dc, px(19), px(19), icon, px(24), px(24), 0, nullptr, DI_NORMAL);
         if (current == Page::History) {
             auto heading=confirmClear?local(L"清空后无法恢复。按 Esc 取消。",L"Clearing cannot be undone. Esc cancels."):
@@ -1269,13 +1388,21 @@ struct View::Impl {
         auto bg = selected ? colors.selected : (raised ? colors.layer : colors.paper);
         auto fg = selected ? colors.onSelected : colors.ink;
         if (disabled) { bg = colors.paper; fg = colors.secondary; }
-        fill(dc, r, bg);
+        fill(dc,r,colors.paper);
+        RECT surfaceRect=r;
+        if (row) InflateRect(&surfaceRect,0,-px(2));
+        if (bg!=colors.paper) surface::roundBox(dc,surfaceRect,px(9),bg);
+        if (raised && !selected) surface::outline(dc,surfaceRect,px(9),colors.edge);
+        if (item.itemState&ODS_FOCUS) {
+            auto focus=surfaceRect;
+            InflateRect(&focus,-px(2),-px(2));
+            surface::outline(dc,focus,px(7),fg);
+        }
         if (item.hwndItem==closeTranslation) {
             for (int i=-3;i<=3;++i) for (int direction:{-1,1}) {
                 int x=(r.right+r.left)/2+px(i*2)-px(1), y=(r.top+r.bottom)/2+px(direction*i*2)-px(1);
                 fill(dc,{x,y,x+px(2),y+px(2)},fg);
             }
-            if (item.itemState&ODS_FOCUS) DrawFocusRect(dc,&r);
             return;
         }
         if (current==Page::History && action==Action::ClearRecent) {
@@ -1284,7 +1411,6 @@ struct View::Impl {
             swprintf_s(text,L"%.64s  %.32s",name,key(action));
             r.right-=px(8);
             label(dc,r,text,confirmClear?colors.ink:colors.secondary,smallFont,DT_RIGHT);
-            if (item.itemState&ODS_FOCUS) DrawFocusRect(dc,&r);
             return;
         }
         if (action==Action::ReverseTranslation || action==Action::CopyTranslation) {
@@ -1294,17 +1420,7 @@ struct View::Impl {
             icons::glyph(dc,action,px(6),px(9),px(16),fg);
             r.left+=px(29);
             label(dc,r,text,fg,smallFont);
-            if (item.itemState&ODS_FOCUS) DrawFocusRect(dc,&r);
             return;
-        }
-        if (item.hwndItem == hovered) {
-            SetDCBrushColor(dc, fg);
-            FrameRect(dc, &r, GetStockBrush(DC_BRUSH));
-        }
-        if (item.itemState & ODS_FOCUS) {
-            RECT focus = r;
-            InflateRect(&focus, -2, -2);
-            DrawFocusRect(dc, &focus);
         }
         wchar_t value[192]{};
         if (row) {
@@ -1347,7 +1463,8 @@ struct View::Impl {
         case WM_CTLCOLOREDIT: {
             auto dc = reinterpret_cast<HDC>(w);
             SetTextColor(dc, colors.ink);
-            const bool draft=reinterpret_cast<HWND>(l)==desk;
+            const auto fieldWindow=reinterpret_cast<HWND>(l);
+            const bool draft=fieldWindow==desk || fieldWindow==quick || fieldWindow==translated;
             SetBkColor(dc, draft?colors.layer:colors.paper);
             if (draft) {
                 SetDCBrushColor(dc,colors.layer);
@@ -1397,20 +1514,23 @@ struct View::Impl {
             return 0;
         case WM_WINDOWPOSCHANGING: {
             auto pos=reinterpret_cast<WINDOWPOS*>(l);
-            if (!(pos->flags&SWP_NOSIZE)) pos->flags|=SWP_NOCOPYBITS;
+            // A title-bar move may supply the unchanged dimensions. Let USER32
+            // retain the client pixels unless the layout actually changes.
+            if (!(pos->flags&SWP_NOSIZE)) {
+                RECT r{};
+                if (!GetWindowRect(hwnd,&r) || pos->cx!=r.right-r.left || pos->cy!=r.bottom-r.top)
+                    pos->flags|=SWP_NOCOPYBITS;
+            }
             break;
         }
         case WM_SIZE: {
             int width = LOWORD(l), height = HIWORD(l);
-            int s = px(4);
-            if (width > 4*s && height > 4*s) {
-                POINT edges[] = {{2*s,0},{width-2*s,0},{width-2*s,s},{width-s,s},{width-s,2*s},
-                    {width,2*s},{width,height-2*s},{width-s,height-2*s},{width-s,height-s},
-                    {width-2*s,height-s},{width-2*s,height},{2*s,height},{2*s,height-s},{s,height-s},
-                    {s,height-2*s},{0,height-2*s},{0,2*s},{s,2*s},{s,s},{2*s,s}};
-                auto shape = CreatePolygonRgn(edges, static_cast<int>(std::size(edges)), WINDING);
-                if (shape && !SetWindowRgn(hwnd, shape, FALSE)) DeleteObject(shape);
+            if (!IsRectEmpty(&sizingOrigin)) {
+                if (width==dragClient.cx && height==dragClient.cy) return 0;
+                dragClient={width,height};
+                dragResized=true;
             }
+            surface::corners(hwnd,width,height,px(16));
             layout();
             return 0;
         }
@@ -1419,9 +1539,14 @@ struct View::Impl {
             info->ptMinTrackSize = {px(328), px(183+previewHeight())};
             return 0;
         }
-        case WM_ENTERSIZEMOVE:
+        case WM_ENTERSIZEMOVE: {
             GetWindowRect(hwnd,&sizingOrigin);
+            RECT client{};
+            GetClientRect(hwnd,&client);
+            dragClient={client.right,client.bottom};
+            dragResized=false;
             break;
+        }
         case WM_SIZING: {
             manualSize=true;
             auto bounds=reinterpret_cast<RECT*>(l);
@@ -1450,6 +1575,7 @@ struct View::Impl {
         }
         case WM_EXITSIZEMOVE:
             sizingOrigin={};
+            if (!dragResized) return 0;
             if (current == Page::Desk && manualSize) {
                 RECT r{};
                 GetClientRect(hwnd, &r);
@@ -1459,10 +1585,18 @@ struct View::Impl {
             return 0;
         case WM_DPICHANGED: {
             updateDpi(HIWORD(w));
+            // Rebuild the pixel corners even if the new monitor keeps the
+            // physical size. A synchronous WM_SIZE already does that work.
+            dragClient={};
+            const auto before=layoutPass;
             auto rect = reinterpret_cast<RECT*>(l);
             SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right-rect->left, rect->bottom-rect->top,
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS);
-            layout();
+            if (layoutPass==before) {
+                RECT client{};
+                GetClientRect(hwnd,&client);
+                SendMessageW(hwnd,WM_SIZE,SIZE_RESTORED,MAKELPARAM(client.right,client.bottom));
+            }
             return 0;
         }
         case WM_SETTINGCHANGE:
@@ -1628,8 +1762,76 @@ bool View::checkLayout() {
     p.muted=true;
     SetWindowTextW(p.desk,L"Draft · 草稿");
     p.muted=false;
+    auto checkQuick=[&] {
+        auto drain=[&] {
+            MSG m{};
+            unsigned deliveries=0;
+            while (deliveries<4 && PeekMessageW(&m,window(),resizeQuick,resizeQuick,PM_REMOVE)) {
+                DispatchMessageW(&m);
+                ++deliveries;
+            }
+            return deliveries;
+        };
+        prepare(Page::Quick);
+        if (editor()!=p.quick || editor(Page::Desk)!=p.desk || editor(Page::History) ||
+            GetWindowLongPtrW(window(),GWL_EXSTYLE)&WS_EX_LAYERED || drain()>1) return false;
+        auto initial=p.layoutPass;
+        // A burst on one line must neither enqueue a resize nor relayout the window.
+        for (wchar_t c:std::wstring_view(L"快写 abc")) SendMessageW(editor(),WM_CHAR,c,1);
+        if (text()!=L"快写 abc" || drain()!=0 || p.layoutPass!=initial) return false;
+        for (wchar_t c:std::wstring_view(L"\r新\r行")) SendMessageW(editor(),WM_CHAR,c,1);
+        if (text()!=L"快写 abc\r\n新\r\n行" || drain()!=1 || p.layoutPass!=initial+1 ||
+            p.quickHeight!=78) return false;
+        text(L"");
+        if (drain()!=1 || p.quickHeight!=30) return false;
+        // A background edit must stay off the current page and grow on return.
+        SetWindowTextW(editor(Page::Desk),L"1\r\n2\r\n3");
+        if (!text().empty() || drain()!=0) return false;
+        prepare(Page::Desk);
+        if (drain()!=1 || p.deskSize.cy!=213) return false;
+        text(L"Draft · 草稿");
+        return drain()==1 && p.deskSize.cy==183;
+    };
     for (int scale:{96,120,144,192}) {
         p.updateDpi(scale);
+        auto original=std::move(p.callback);
+        p.callback=[](Action) {};
+        bool quickOK=checkQuick();
+        p.callback=std::move(original);
+        if (!quickOK) return false;
+        for (Page page:{Page::Desk,Page::Quick,Page::History}) {
+            prepare(page);
+            RECT r{};
+            GetWindowRect(window(),&r);
+            const int width=r.right-r.left,height=r.bottom-r.top;
+            auto region=CreateRectRgn(0,0,0,0);
+            bool rounded=region && GetWindowRgn(window(),region)==COMPLEXREGION &&
+                !PtInRegion(region,0,0) && !PtInRegion(region,p.px(8),0) &&
+                PtInRegion(region,p.px(18),0) && PtInRegion(region,width/2,height/2);
+            if (region) DeleteObject(region);
+            if (!rounded || (GetWindowLongPtrW(window(),GWL_EXSTYLE)&WS_EX_LAYERED)) return false;
+            auto before=p.layoutPass;
+            SendMessageW(window(),WM_ENTERSIZEMOVE,0,0);
+            for (int i=1;i<=32;++i) {
+                // A move can include the current width and height explicitly.
+                WINDOWPOS pos{window(),nullptr,r.left+i,r.top-i,width,height,SWP_NOACTIVATE|SWP_NOZORDER};
+                SendMessageW(window(),WM_WINDOWPOSCHANGING,0,reinterpret_cast<LPARAM>(&pos));
+                if (pos.flags&SWP_NOCOPYBITS) return false;
+                SendMessageW(window(),WM_SIZE,SIZE_RESTORED,MAKELPARAM(width,height));
+            }
+            SendMessageW(window(),WM_EXITSIZEMOVE,0,0);
+            if (p.layoutPass!=before) return false;
+            WINDOWPOS larger{window(),nullptr,r.left,r.top,width+1,height,SWP_NOACTIVATE|SWP_NOZORDER};
+            SendMessageW(window(),WM_WINDOWPOSCHANGING,0,reinterpret_cast<LPARAM>(&larger));
+            if (!(larger.flags&SWP_NOCOPYBITS)) return false;
+        }
+        prepare(Page::Desk);
+        RECT suggested{};
+        GetWindowRect(window(),&suggested);
+        suggested.right+=p.px(20);
+        auto before=p.layoutPass;
+        SendMessageW(window(),WM_DPICHANGED,MAKELONG(scale,scale),reinterpret_cast<LPARAM>(&suggested));
+        if (p.layoutPass!=before+1) return false;
         for (bool translated:{false,true}) {
             prepare(Page::Desk);
             translation(L"译文",translated,true,false);
@@ -1640,9 +1842,13 @@ bool View::checkLayout() {
             GetWindowRect(p.button(Action::Translate),&buttonRect);
             MapWindowPoints(nullptr,window(),reinterpret_cast<POINT*>(&buttonRect),2);
             GetClientRect(window(),&client);
-            auto pixel=base.at((buttonRect.top+1)*client.right+buttonRect.left+1);
-            if (RGB(GetBValue(pixel),GetGValue(pixel),GetRValue(pixel))!=
-                (translated?p.colors.selected:p.colors.paper)) return false;
+            auto colorAt=[&](int x,int y) {
+                auto pixel=base.at((buttonRect.top+y)*client.right+buttonRect.left+x);
+                return RGB(GetBValue(pixel),GetGValue(pixel),GetRValue(pixel));
+            };
+            // Retain the selected fill above the glyph, inset from the rounded edge.
+            if (colorAt(0,0)!=p.colors.paper ||
+                colorAt(p.px(17),p.px(3))!=(translated?p.colors.selected:p.colors.paper)) return false;
             GetWindowRect(window(),&origin);
             SendMessageW(window(),WM_ENTERSIZEMOVE,0,0);
             RECT edge=origin;
@@ -1738,7 +1944,7 @@ bool testDesign(HWND owner,bool(*render)(HWND,int)) {
     AppearancePanel::Template type;
     HFONT font=CreateFontW(-13,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
-    AppearancePanel panel{false,0,96,font};
+    AppearancePanel panel{};
     auto h=CreateDialogIndirectParamW(GetModuleHandleW(nullptr),&type.dialog,owner,AppearancePanel::proc,
         reinterpret_cast<LPARAM>(&panel));
     bool ok=h && !IsWindowVisible(h);
@@ -1747,7 +1953,34 @@ bool testDesign(HWND owner,bool(*render)(HWND,int)) {
         for (int cmd : {11,21}) SendMessageW(h,WM_COMMAND,cmd,0);
         ok=ok && panel.theme==1 && panel.english && (!render || render(h,75));
         SendMessageW(h,WM_COMMAND,3,0);
-        ok=ok && panel.theme==0;
+        ok=ok && panel.theme==0 && panel.english;
+        for (int scale:{96,120,144,192}) {
+            RECT extent{};
+            GetWindowRect(h,&extent);
+            SendMessageW(h,WM_DPICHANGED,MAKELONG(scale,scale),reinterpret_cast<LPARAM>(&extent));
+            GetWindowRect(h,&extent);
+            ok=ok && panel.dpi==scale && panel.font && panel.heading;
+            for (int lang:{10,11}) for (int choice:{20,21,22}) {
+                SendMessageW(h,WM_COMMAND,lang,0);
+                SendMessageW(h,WM_COMMAND,choice,0);
+                ok=ok && panel.english==(lang==11) && panel.theme==choice-20;
+                RECT last{};
+                for (int id:{20,21,22,10,11,3,IDCANCEL,IDOK}) {
+                    RECT box{};
+                    auto child=GetDlgItem(h,id);
+                    ok=ok && child && GetWindowRect(child,&box) && !IsRectEmpty(&box) &&
+                        box.left>extent.left && box.right<extent.right && box.bottom<extent.bottom &&
+                        (GetWindowLongW(child,GWL_STYLE)&WS_TABSTOP);
+                    if (id==3) ok=ok && box.top>last.bottom;
+                    else if (id!=20) ok=ok && box.left>last.right;
+                    last=box;
+                }
+            }
+        }
+        panel.contrast=true;
+        auto high=panel.palette();
+        ok=ok && high.paper==GetSysColor(COLOR_WINDOW) && high.selected==GetSysColor(COLOR_HIGHLIGHT)
+            && high.onSelected==GetSysColor(COLOR_HIGHLIGHTTEXT) && high.edge==GetSysColor(COLOR_WINDOWTEXT);
     }
     if (h) DestroyWindow(h);
     CommandMenu menu;
@@ -1762,7 +1995,7 @@ bool testDesign(HWND owner,bool(*render)(HWND,int)) {
     AppendMenuW(data,MF_SEPARATOR,0,nullptr);
     AppendMenuW(data,MF_STRING|MF_CHECKED,3,L"Always on top\tCtrl+T");
     AppendMenuW(data,MF_STRING,4,L"Support Lefty");
-    ok=ok && menu.build(data,{{1,Action::Desk},{2,Action::Record},{4,Action::Thanks}},{0,0}) &&
+    ok=ok && menu.build(data,{{1,Action::Desk},{2,Action::Record},{4,Action::Thanks}},{}) &&
         menu.rows.size()==5 && menu.rows[0].keys==L"Ctrl+3" && menu.rows[3].flags&MFS_CHECKED;
     if (ok && SetWindowSubclass(owner,CommandMenu::dispatch,1,reinterpret_cast<DWORD_PTR>(&menu))) {
         ok=SendMessageW(owner,WM_MENUDRAG,1,reinterpret_cast<LPARAM>(menu.menu))==MND_ENDMENU &&
@@ -1770,6 +2003,35 @@ bool testDesign(HWND owner,bool(*render)(HWND,int)) {
         RemoveWindowSubclass(owner,CommandMenu::dispatch,1);
     } else ok=false;
     DestroyMenu(data);
+    for (int dpi:{96,120,144,192}) for (bool english:{false,true}) {
+        CommandMenu tray;
+        tray.dpi=dpi;
+        HMENU sample=CreatePopupMenu();
+        for (UINT i=1;i<=14;++i) {
+            if (i==7 || i==14) AppendMenuW(sample,MF_SEPARATOR,0,nullptr);
+            AppendMenuW(sample,MF_STRING,i,i==14 ? (english?L"Quit and clear drafts":L"退出并清除记录") :
+                (english?L"Good Riddance\tCtrl+Shift+G":L"一键搞定\tCtrl+Shift+Q"));
+        }
+        MEASUREITEMSTRUCT line{ODT_MENU};
+        line.itemData=1;
+        auto measure=[&](MEASUREITEMSTRUCT& info) {
+            return CommandMenu::dispatch(owner,WM_MEASUREITEM,0,reinterpret_cast<LPARAM>(&info),
+                1,reinterpret_cast<DWORD_PTR>(&tray))==TRUE;
+        };
+        bool built=tray.build(sample,{},{0,0,tray.px(1024),tray.px(600)});
+        ok=ok && built && GetMenuItemCount(tray.menu)==16 && measure(line) &&
+            line.itemWidth<=static_cast<UINT>(tray.px(english?245:200)) &&
+            line.itemHeight==static_cast<UINT>(tray.px(26));
+        if (built && dpi==96) std::printf("tray en=%d width=%d rows=%d\n",english,tray.width,GetMenuItemCount(tray.menu));
+        line.itemData=7;
+        ok=ok && measure(line) && line.itemHeight==static_cast<UINT>(tray.px(5));
+        CommandMenu shortScreen;
+        shortScreen.dpi=dpi;
+        AppendMenuW(sample,MF_STRING,15,L"Voice Settings\tCtrl+Alt+Shift+Space");
+        ok=ok && shortScreen.build(sample,{},{0,0,tray.px(1024),tray.px(320)}) &&
+            GetMenuItemCount(shortScreen.menu)==16 && shortScreen.rows.back().keyWidth>tray.px(82);
+        DestroyMenu(sample);
+    }
     DeleteObject(font);
     return ok;
 }
@@ -1805,6 +2067,10 @@ void View::hide() {
 }
 HWND View::window() const { return impl_->hwnd; }
 HWND View::editor() const { return impl_->active; }
+bool View::composing() const { return impl_->composing; }
+HWND View::editor(Page target) const {
+    return target==Page::Desk ? impl_->desk : target==Page::Quick ? impl_->quick : nullptr;
+}
 Page View::page() const { return impl_->current; }
 std::wstring View::text() const {
     int size = GetWindowTextLengthW(editor());
@@ -1938,7 +2204,7 @@ void View::favorite(Action a,bool visible) {
     impl_->bindingsChanged();
 }
 bool View::appearanceDialog(bool& english,int& theme) {
-    AppearancePanel panel{english,std::clamp(theme,0,2),impl_->dpi,impl_->smallFont,nullptr,impl_->highContrast};
+    AppearancePanel panel{english,std::clamp(theme,0,2)};
     AppearancePanel::Template type;
     if (DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&type.dialog,window(),AppearancePanel::proc,
         reinterpret_cast<LPARAM>(&panel))!=IDOK) return false;
@@ -1954,10 +2220,17 @@ UINT View::menu(HMENU commands, HWND router, POINT anchor,bool homeMenu) {
     CommandMenu popup;
     popup.home=homeMenu;
     popup.colors=impl_->colors;
-    popup.normal=impl_->smallFont;
-    popup.smallText=impl_->keyFont;
     popup.dpi=impl_->dpi;
-    if (popup.build(commands,impl_->menuIcons,anchor)
+    auto monitor=MonitorFromPoint(anchor,MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mon{sizeof(mon)};
+    if (homeMenu) {
+        popup.normal=impl_->smallFont;
+        popup.smallText=impl_->keyFont;
+    } else {
+        UINT x{},y{};
+        if (SUCCEEDED(GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&x,&y))) popup.dpi=static_cast<int>(x);
+    }
+    if (GetMonitorInfoW(monitor,&mon) && popup.build(commands,impl_->menuIcons,mon.rcWork)
             && SetWindowSubclass(router,CommandMenu::dispatch,1,reinterpret_cast<DWORD_PTR>(&popup))) {
         auto result=TrackPopupMenu(popup.menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,anchor.x,anchor.y,0,router,nullptr);
         RemoveWindowSubclass(router,CommandMenu::dispatch,1);
