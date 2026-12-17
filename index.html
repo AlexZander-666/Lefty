@@ -7,16 +7,12 @@
   <meta name="description" content="左助（Léfty）是 Windows 和 macOS 上的双语快写助手。随手记下想法，还能从屏幕取词，在本机整理草稿。">
   <title>左助 · Léfty</title>
   <link rel="icon" href="mark.svg?v=bolt16">
-  <link rel="stylesheet" href="style.css?v=studio2">
-  <link rel="stylesheet" href="preview.css?v=studio2">
-  <script defer src="downloads.js?v=win133"></script>
-  <script defer src="app.js?v=win133"></script>
-  <script defer src="preview.js?v=studio2"></script>
-  <script defer src="galaxy.js?v=studio2"></script>
+  <link rel="stylesheet" href="style.css?v=direct3">
+  <script defer src="downloads.js?v=direct3"></script>
+  <script defer src="app.js?v=direct3"></script>
+  <script defer src="galaxy.js?v=direct3"></script>
   <style>
     [hidden] { display: none !important; }
-    #home .release-link { color: #d2ebff; min-height: 44px; margin-left: 10px; }
-    #home .release-link:hover { color: white; text-decoration: underline; }
     #mac-guide .release-info { padding: 16px 18px; margin: 0 0 18px; border: 1px solid #ade5ff42; border-radius: 14px; background:#ade5ff0a; }
     #mac-guide .release-info strong { color: var(--accent); }
     #mac-guide .release-info a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
@@ -32,12 +28,11 @@
     @media (max-width: 710px) {
       body { --strip: 100px; }
       .direct { gap: 10px; padding: 0 10px; font-size: 14px; }
-      .direct div { flex: 1; max-width: 360px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+      .direct div { flex: 1; max-width: 100%; }
       .direct div a { padding: 0 2px; font-size: clamp(11px,3.3vw,14px); }
     }
   </style>
-  <link rel="stylesheet" href="surfaces.css?v=direct-two">
-  <!-- Lefty website delivery: GitHub Pages and Cloudflare Pages -->
+  <link rel="stylesheet" href="surfaces.css?v=direct3">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -48,25 +43,24 @@
     <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
     <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5.5 5.5L20 6"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4a1 1 0 0 1 1.5-.87l13 8a1 1 0 0 1 0 1.74l-13 8A1 1 0 0 1 6 20Z"/></symbol>
-    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.5" d="M8 5v14M16 5v14"/></symbol>
-    <symbol id="pointer" viewBox="0 0 24 24"><path d="M4 4l6 17 3-7 7-3Z M14 15l6 6M12 3v2m9 5h1m-3-7-2 2"/></symbol>
     <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
     <symbol id="keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></symbol>
   </svg>
 
   <header class="direct">
     <div>
-      <a data-direct="mac" rel="noreferrer" href="https://cnb.cool/lefty-downloads/lefty/-/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip">macOS</a>
-      <a data-direct="win" rel="noreferrer" href="https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64.zip" data-en="Windows Full">Windows 完整版</a>
+      <a data-direct="mac" rel="noreferrer" href="https://gh-proxy.com/https://github.com/AlexZander-666/Lefty/releases/download/v1.3.2/Lefty-v1.3.2-macos-universal.zip">macOS</a>
+      <a data-direct="win" rel="noreferrer" href="https://gh-proxy.com/https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64.zip" data-en="Windows Full">Windows 完整版</a>
+      <a data-direct="lite" rel="noreferrer" href="https://gh-proxy.com/https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64-lite.zip" data-en="Windows Lite">Windows 精简版</a>
     </div>
   </header>
   <canvas id="galaxy" aria-hidden="true"></canvas>
   <nav aria-label="星系导航">
-    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Support">支持左助</span></button>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me!">点我！</span></button>
     <a class="star" href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><span>GitHub</span></a>
-    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Support">支持左助</span></button>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me!">点我！</span></button>
     <a class="star" href="#alex" aria-haspopup="dialog"><span data-en="About Alex">关于 Alex</span></a>
-    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Support">支持左助</span></button>
+    <button class="star support-star" type="button" aria-haspopup="dialog"><span data-en="Click me!">点我！</span></button>
     <button class="star" type="button" id="watch" aria-haspopup="dialog" aria-controls="tutorial"><span data-en="Tutorial">视频教程</span></button>
   </nav>
   <main>
@@ -76,10 +70,10 @@
           <h1><a href="#home" aria-label="左助 · Léfty">
             <img class="brand-mark" src="mark.svg?v=bolt16" width="24" height="24" alt="">
             <img class="wordmark" src="lefty-wordmark.svg?v=bolt16" width="84" height="36" alt="Léfty">
-            <span data-en="">左助</span>
-          </a><span class="intro" data-en="Quick notes &amp; screenshots">随手快写，随时截图</span></h1>
+          </a></h1>
           <div class="platforms" role="group" aria-label="下载选项">
-            <button type="button" data-os="win" aria-pressed="true"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M2 4.6 10.2 3.5v7.7H2zm9.6-1.3L22 1.8v9.4H11.6zM2 12.6h8.2v7.8L2 19.3zm9.6 0H22v9.5l-10.4-1.5z"/></svg>Windows</button>
+            <button type="button" data-os="win" aria-pressed="true" aria-label="Windows 完整版" data-label="Windows Full"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M2 4.6 10.2 3.5v7.7H2zm9.6-1.3L22 1.8v9.4H11.6zM2 12.6h8.2v7.8L2 19.3zm9.6 0H22v9.5l-10.4-1.5z"/></svg>Windows<span class="edition-detail" data-en="Full">完整版</span></button>
+            <button type="button" data-os="lite" aria-pressed="false" aria-label="Windows 精简版" data-label="Windows Lite"><span class="edition-detail">Windows</span><span data-en="Lite">精简版</span></button>
             <button type="button" data-os="mac" aria-pressed="false"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16.8.8c.1 1.4-.5 2.7-1.3 3.7-.9 1-2.2 1.7-3.5 1.6-.2-1.3.5-2.7 1.3-3.6.9-1 2.4-1.7 3.5-1.7ZM20.8 8c-3.7 2.2-3.4 7.3.6 8.9-.4 1.2-1 2.4-1.9 3.6-1 1.4-1.9 2.7-3.4 2.7s-2-.9-3.9-.9-2.5.9-3.9.9c-1.5 0-2.6-1.5-3.5-2.8-3.2-4.6-3.6-10.4-.5-13.1 1.1-1 2.4-1.5 3.8-1.5 1.5 0 3 1 4 1 1 0 2.9-1.2 4.6-1.1A5 5 0 0 1 20.8 8Z"/></svg>macOS</button>
             <button type="button" data-os="source" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-en="Source">源码</span></button>
           </div>
@@ -91,11 +85,7 @@
         </div>
       </div>
       <div class="access">
-        <a id="lite-direct" class="release-link" rel="noreferrer" href="https://github.com/AlexZander-666/Lefty/releases/download/v1.3.3/Lefty-v1.3.3-win-x64-lite.zip" data-en="Lite · Needs .NET 8">精简版 · 需 .NET 8</a>
-        <a data-for="mac" hidden class="release-link" href="#features" data-en="Mac 1.3.2 · What’s new">Mac 1.3.2 更新</a>
-        <a data-for="win" id="try" href="#preview" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#pointer"/></svg><span data-en="Try a demo">交互演示</span></a>
         <button type="button" id="language" lang="en" aria-label="Switch to English"><span>English</span></button>
-        <button type="button" id="motion" aria-label="暂停星系" hidden><svg aria-hidden="true"><use href="#pause"/></svg></button>
       </div>
       <p hidden id="fallback" role="status" data-en="Command selected. Copy it manually.">命令已选中，请手动复制。</p>
       <noscript>请启用 JavaScript 以切换平台和复制命令。</noscript>
@@ -123,13 +113,14 @@
     </div>
     <div class="film-note">
       <span data-en="Recorded on Windows.">视频在 Windows 上录制。</span>
-      <a href="#preview" data-en="Try the new controls">体验新版操作</a>
+      <a href="#features" data-en="Guide">使用指南</a>
+      <a href="lefty-link.mp4" target="_blank" rel="noopener" data-en="Link downloads · Preview">链接下载 · 工作版预告</a>
     </div>
   </dialog>
   <dialog id="support" aria-labelledby="support-title">
     <form method="dialog"><button type="submit" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <div class="spark" aria-hidden="true">✦</div>
-    <h2 id="support-title" data-en="Support Léfty">支持左助</h2>
+    <h2 id="support-title" data-en="Click me!">点我！</h2>
     <p id="support-status" role="status"></p>
     <a href="https://github.com/AlexZander-666/Lefty" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg><span data-en="Star Lefty on GitHub">去 GitHub 点 Star</span></a>
     <small data-en="Optional · Sign in on GitHub and select Star.">自愿参与 · 登录 GitHub 后点击 Star</small>
@@ -139,78 +130,14 @@
     <section id="features" class="inner" hidden>
       <h1 id="features-title" tabindex="-1" data-en="Explore Léfty">体验左助</h1>
       <div class="editions" data-for="win">
-        <a href="#preview" data-en="Interactive demo">交互演示</a>
         <a href="#features" data-en="Guide">使用指南</a>
         <button type="button" id="demo-watch" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#play"/></svg><span data-en="Tutorial">视频教程</span></button>
       </div>
-      <div id="preview" hidden>
-        <p class="notice" data-en="Windows preview with sample content. The published build may differ.">Windows 新版预览，使用示例内容。公开下载版的操作可能不同。</p>
-        <div class="scenes" role="group" aria-labelledby="features-title">
-          <button type="button" aria-pressed="true" aria-controls="annotate" data-en="Annotate">截图标注</button>
-          <button type="button" aria-pressed="false" aria-controls="stitch" data-en="Long shot">滚动长截图</button>
-          <button type="button" aria-pressed="false" aria-controls="arrange" data-en="Move tools">拖动图标</button>
-        </div>
-        <div class="scene" id="annotate">
-          <div class="stage">
-            <div class="selection">
-              <canvas id="sample" width="960" height="384" aria-label="天台观星示例图" data-label="Rooftop stargazing sample"></canvas>
-              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-            </div>
-            <div class="ink-tools">
-              <button type="button" data-mark="box" aria-label="框出月亮" data-label="Outline the moon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/></svg></button>
-              <button type="button" data-mark="pen" aria-label="画笔" data-label="Pen"><svg viewBox="0 0 24 24"><path d="m4 15 12-12 5 5L9 20l-6 1zM14 5l5 5"/></svg></button>
-              <button type="button" data-mark="arrow" aria-label="箭头" data-label="Arrow"><svg viewBox="0 0 24 24"><path d="M4 20 20 4M8 4h12v12"/></svg></button>
-              <button type="button" data-mark="text" aria-label="添加文字 (T)" data-label="Add text (T)"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M12 4v16m-3 0h6"/></svg></button>
-              <button type="button" data-mark="mosaic" aria-label="马赛克 (M)" data-label="Mosaic (M)"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><path fill="currentColor" stroke="none" d="M3 3h6v6H3zm12 0h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zm12 0h6v6h-6z"/></svg></button>
-              <button type="button" id="undo-mark" disabled aria-label="撤销" data-label="Undo"><svg viewBox="0 0 24 24"><path d="m9 4-6 6 6 6m-6-6h11a6 6 0 0 1 3 11"/></svg></button>
-              <button type="button" id="save-sample" aria-label="保存示例 PNG" data-label="Save sample PNG"><svg><use href="#download-icon"/></svg></button>
-            </div>
-          </div>
-          <p class="try-note" role="status" data-en="Try the tools on the sample. The last icon saves a PNG.">点图标给示例图加标注，最右侧图标可保存 PNG。</p>
-          <p class="keys" data-en="In Léfty, press Ctrl+4 and drag to select an area. T adds text, M applies mosaic and Ctrl+S saves a PNG.">在左助按 Ctrl+4 框选区域，T 插入文字，M 打马赛克，Ctrl+S 保存 PNG。</p>
-        </div>
-        <div class="scene" id="stitch" hidden>
-          <div class="stage">
-            <div id="feed" tabindex="0" role="region" aria-label="向下滚动观星计划" data-label="Scroll down the observing plan" aria-describedby="scroll-tip">
-              <ol class="plan">
-                <li><time>18:30</time><span data-en="Pack camera">收拾相机</span></li>
-                <li><time>18:45</time><span data-en="Meet the team">和朋友集合</span></li>
-                <li><time>19:00</time><span data-en="Go upstairs">前往天台</span></li>
-                <li><time>19:15</time><span data-en="Check clouds">观察云量</span></li>
-                <li><time>19:40</time><span data-en="Set tripod">架好三脚架</span></li>
-                <li><time>20:05</time><span data-en="Find Polaris">找北极星</span></li>
-                <li><time>20:30</time><span data-en="Focus lens">校准焦点</span></li>
-                <li><time>20:50</time><span data-en="Test shot">测试曝光</span></li>
-                <li><time>21:12</time><span data-en="Start shoot">拍摄星轨</span></li>
-                <li><time>21:45</time><span data-en="Review shots">检查照片</span></li>
-                <li><time>22:00</time><span data-en="Pack up">收好设备</span></li>
-              </ol>
-            </div>
-            <div id="rail" aria-hidden="true"><div id="strip"></div></div>
-          </div>
-          <p class="try-note" id="scroll-tip" role="status" data-en="Scroll the list on the left. Green outlines the latest view on the right.">在左侧列表里向下滚动。右侧长图中，绿框标出最新一屏。</p>
-          <p class="keys" data-en="In Léfty, press Ctrl+Shift+4 or S in capture mode. Select the page and scroll down. Enter finishes and Esc cancels.">在左助按 Ctrl+Shift+4，或在截图时按 S。框选正文并向下滚动，Enter 完成，Esc 取消。</p>
-        </div>
-        <div class="scene" id="arrange" hidden>
-          <div class="stage">
-            <div class="desk-demo">
-              <div class="desk-top"><img src="lefty-wordmark.svg?v=bolt16" alt="Léfty" width="65" height="28"><span aria-hidden="true">•••</span></div>
-              <div class="draft"><span data-en="Saturday, 21:12">周六 21:12</span><br><span data-en="Stargazing on the roof.">一起去天台看星星。</span></div>
-              <div id="dock" class="slot"><span data-en="Drop here">拖到首页</span></div>
-            </div>
-            <div class="menu-demo">
-              <strong data-en="More Goodies">还有呢</strong>
-              <div id="drawer" class="slot"><span data-en="Return here">拖回菜单</span>
-                <button id="token" type="button" aria-describedby="drag-tip"><svg aria-hidden="true"><use href="#keyboard"/></svg><span data-en="Go for It">真敲了啊</span></button>
-              </div>
-              <span data-en="Lefty">Lefty</span>
-              <span data-en="Animated Tour">动画教程</span>
-            </div>
-          </div>
-          <p class="try-note" role="status" id="drag-tip" data-en="Drag Go for It to the workspace or back to More Goodies. A tap moves it too.">把「真敲了啊」拖到首页或拖回「还有呢」，也可点按移动。</p>
-          <p class="keys" data-en="In Léfty, drag tools between More Goodies and either toolbar. Go for It prepares typing. Confirm with Ctrl+F in the target field.">在左助可把菜单项拖到上栏或下栏。点「真敲了啊」只准备输入，仍需在目标框按 Ctrl+F 确认。</p>
-        </div>
-      </div>
+      <details>
+        <summary data-en="Coming soon · Download from Link">工作版预告 · 链接下载</summary>
+        <p data-en="Not in the public releases yet. In the Windows preview, press Ctrl+Shift+X, paste a public link you have permission to save and press Enter. Choose video, audio, subtitles or all. Esc cancels a download.">当前正式版尚未提供。在 Windows 工作版按 Ctrl+Shift+X，粘贴有权保存的公开链接并回车，可选视频、音频、字幕或全部。下载中按 Esc 取消。</p>
+        <a href="lefty-link.mp4" target="_blank" rel="noopener" data-en="Watch the preview (00:35)">观看宣传片（00:35）</a>
+      </details>
       <div id="mac-guide" data-for="mac" hidden>
         <div class="release-info">
           <strong data-en="Mac 1.3.2 · Universal">Mac 1.3.2 · 通用版</strong>
@@ -220,7 +147,7 @@
         </div>
         <details open>
           <summary><span data-en="Keep writing as the note grows">快写换行时，窗口向下展开</span></summary>
-          <p data-en="Press Control+1 to write. Typing on one line keeps the controls in place. Control+S saves and copies your note. Control+2 opens recent notes.">按 ⌃1 打开「说写就写」。同一行输入不再反复调整窗口，换行时优先向下展开。按 ⌃S 保存并复制，⌃2 找回最近记录。</p>
+          <p data-en="Press Control+Space to open the launcher or Control+1 to write. Typing on one line keeps the controls in place. Control+S saves and copies your note. Control+2 opens recent notes.">按 ⌃空格唤出小左，按 ⌃1 打开「说写就写」。同一行输入不再反复调整窗口，换行时优先向下展开。按 ⌃S 保存并复制，⌃2 找回最近记录。</p>
         </details>
         <details>
           <summary><span data-en="Capture without closing other tools">听写或设置时也能截图</span></summary>
@@ -229,7 +156,7 @@
         <details>
           <summary><span data-en="Dictate into the original draft">听写回到原来的输入位置</span></summary>
           <p data-en="Install a voice pack in Settings, then press Control+W to start and stop. If you change the draft or selection, review the transcript before copying it. Command+Z undoes an insertion.">从菜单栏「设置」安装语音包。按 ⌃W 开始录音，再按一次转写。切换窗口后仍会核对原稿和选区，位置已变化时保留结果供复制。按 ⌘Z 可撤销插入。</p>
-          <a href="https://cnb.cool/lefty-downloads/lefty" target="_blank" rel="noreferrer" data-en="Voice models · China mirror ↗">语音模型国内镜像 ↗</a>
+          <a href="https://github.com/AlexZander-666/Lefty/blob/v1.3.3/docs/licenses/Voice.md" target="_blank" rel="noreferrer" data-en="Voice models and checksums ↗">语音模型与校验值 ↗</a>
         </details>
         <details>
           <summary><span data-en="Menu bar and appearance">菜单栏与外观</span></summary>
@@ -299,7 +226,7 @@
         </details>
         <details>
           <summary><span data-en="Record a video or animation">录制视频和动图</span></summary>
-          <p data-en="On Windows, select a region, choose Roll Camera (R) and click Start recording. The built-in encoder saves silent MP4 at 24 fps in Videos/Lefty. For audio or animation, Lefty looks for a local FFmpeg and offers to download and verify Gyan 9.1 if needed. If NAudio.Wasapi is missing for audio, Lefty offers a separate download. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 上框选后选「开录」（R），点「开始录制」。默认使用系统编码器录制每秒 24 帧的无声 MP4，自动保存到「视频」下的 Lefty 文件夹。录制声音或动图时会自动检查本机 FFmpeg，缺少时可按提示直接下载并校验 Gyan 9.1。录音还需 NAudio.Wasapi，缺少时也会提示下载。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
+          <p data-en="On Windows, press Ctrl+Shift+3 to record a region or select a capture area, choose Roll Camera (R) and click Start recording. The built-in encoder saves silent MP4 at 24 fps in Videos/Lefty. For audio or animation, Lefty looks for a local FFmpeg and offers to download and verify Gyan 9.1 if needed. If NAudio.Wasapi is missing for audio, Lefty offers a separate download. Mac supports silent GIF and APNG clips up to five seconds and uses the system tool for video.">Windows 按 Ctrl+Shift+3 可直接框选录屏，也可以在截图框选后选「开录」（R），点「开始录制」。默认使用系统编码器录制每秒 24 帧的无声 MP4，自动保存到「视频」下的 Lefty 文件夹。录制声音或动图时会自动检查本机 FFmpeg，缺少时可按提示直接下载并校验 Gyan 9.1。录音还需 NAudio.Wasapi，缺少时也会提示下载。Mac 可录制最长 5 秒的无声 GIF 和 APNG，视频录制调用系统工具。</p>
         </details>
         <details>
           <summary><span data-en="Dictate offline">离线听写</span></summary>
@@ -360,14 +287,13 @@
     <form method="dialog"><button type="submit" id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button></form>
     <h2 id="help-title" data-en="Downloads">下载左助</h2>
     <label data-for="mac" hidden style="display:block;margin-bottom:8px"><input type="checkbox" id="auto-route"> <span data-en="Auto-select a route and verify SHA-256">自动选线并校验 SHA-256</span></label>
-    <a data-for="mac" hidden href="https://cnb.cool/lefty-downloads/lefty/-/releases" target="_blank" rel="noreferrer" data-en="China mirror ↗">国内镜像站 ↗</a>
     <div class="downloads" aria-live="polite">
       <a hidden data-package="win"><span data-en="Windows x64 · Full">Windows x64 · 完整版</span><small></small></a>
       <a hidden data-package="lite"><span data-en="Windows x64 · Lite">Windows x64 · 精简版</span><small></small></a>
       <a hidden data-package="mac"><span data-en="macOS · Universal">macOS · 通用版</span><small></small></a>
       <a hidden data-package="source"><span data-en="Source code · GitHub">源码 · GitHub</span><small></small></a>
     </div>
-    <small hidden id="lite-note" data-en="Both C# editions download directly from GitHub. Full includes offline translation and the .NET 8 Desktop Runtime. Lite requires the .NET 8 Desktop Runtime x64 and omits translation.">C# 两版均从 GitHub 直下。完整版自带离线翻译和运行时。精简版需安装 .NET 8 Desktop Runtime x64，不含翻译。</small>
+    <small hidden id="lite-note" data-en="Full includes offline translation. Lite v1.3.3 requires the .NET 8 Desktop Runtime x64. Check the release notes for newer builds.">完整版含离线翻译。精简版 v1.3.3 需安装 .NET 8 Desktop Runtime x64，新版请查看发布说明。</small>
     <small hidden id="mac-note" data-en="The macOS package is currently unavailable.">Mac 安装包暂不可用。</small>
     <small data-for="mac" hidden data-en="macOS 13+ · Apple silicon and Intel. Ad hoc signed, not notarized by Apple.">macOS 13 及以上 · 支持 Apple 芯片和 Intel。临时签名，未经 Apple 公证。</small>
     <details class="models">
@@ -382,7 +308,7 @@
     <a hidden id="save-zip" data-en="Save verified ZIP">保存已校验的 ZIP</a>
     <div hidden id="manual" style="margin-top:12px">
       <small data-en="Direct links (manual verification)">手动直链（需自行校验）</small>
-      <a id="domestic" target="_blank" rel="noreferrer">腾讯 CNB</a> ·
+      <a id="domestic" target="_blank" rel="noreferrer">GH-Proxy</a> ·
       <a id="official" target="_blank" rel="noreferrer">GitHub</a>
     </div>
   </dialog>

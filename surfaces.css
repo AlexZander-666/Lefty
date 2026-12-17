@@ -17,7 +17,7 @@ body .direct {
   border-radius: 24px;
   box-shadow: var(--frost-shadow);
 }
-body .direct div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+body .direct div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 body .direct div a, #copy, #support a, .editions a, .editions button {
   border-radius: 17px;
   transition: background-color .18s, box-shadow .18s, color .18s;
@@ -32,8 +32,8 @@ body .direct div a { background:#9ad9ff10; border-color:#bbe3ff38; }
 #home .platforms button { padding:0 13px; min-height:34px; border-radius:18px; transition:background-color .18s; }
 #home .platforms [aria-pressed=true] { background:#b7e2ff2b; box-shadow:inset 0 1px #ffffff24; }
 #home .platforms [aria-pressed=true]::after { display:none; }
-#home .access { gap:12px; }
-#home #language, #home .release-link { margin-left:0; }
+#home .access { justify-content:center; }
+#home #language { margin:0; padding:0 16px; }
 dialog, #tutorial, #reader { border-radius:26px; box-shadow:var(--frost-shadow); border-color:var(--frost-edge); }
 dialog form button, #dismiss { border-radius:50%; background:#b2ddff15; }
 .downloads a, .models a {
@@ -65,7 +65,9 @@ dialog form button, #dismiss { border-radius:50%; background:#b2ddff15; }
 @media (max-width:710px) {
   body { --strip:74px; }
   body .direct { font-size:13px; }
-  body .direct div a { padding:0 8px; font-size:12px; line-height:1.25; text-align:center; }
+  body .direct div { grid-template-columns:minmax(62px,.68fr) repeat(2,minmax(0,1fr)); gap:5px; }
+  body .direct div a { padding:0 5px; font-size:12px; line-height:1.25; text-align:center; }
+  #home .edition-detail { display:none; }
   #home .platforms button { padding:0 8px; font-size:12px; }
   #home .access { gap:10px; }
   #home .command { border-radius:21px; }
@@ -76,11 +78,13 @@ dialog form button, #dismiss { border-radius:50%; background:#b2ddff15; }
   #home .platforms button { padding:0 7px; font-size:11px; gap:4px; }
   #home .platforms button svg { width:14px; height:14px; }
   #home h1 a { gap:4px; }
-  #home h1 a span { display:none; }
   #home .wordmark { width:64px; }
   #home .brand-mark { width:20px; height:20px; }
 }
 @media (max-width:360px) {
+  body .direct div a { padding:0 2px; font-size:11px; }
+  #home .platforms button { padding:0 5px; }
+  #home .wordmark { width:46px; }
   #home .platforms button svg { display:none; }
   #home .access { gap:6px; }
 }
